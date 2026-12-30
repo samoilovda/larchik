@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="more_actions">More actions</string>
+    <string name="move">Move</string>
+    <string name="copy">Copy</string>
+    <string name="rename">Rename</string>
+    <string name="properties">Properties</string>
+    <string name="erase">Delete for good</string>
+    <string name="erase_one">Delete %1$s for good?</string>
+    <string name="erase_sure">Delete %1$d items for good?</string>
+    <string name="for_good">This cannot be undone.</string>
+    <string name="find_hint">Part of a name, or *.pdf</string>
+    <string name="from">from %1$s</string>
+    <string name="copy_here">Copy here</string>
+    <string name="move_here">Move here</string>
+    <string name="moving">Moving…</string>
+    <string name="copying">Copying…</string>
+    <string name="deleting">Deleting…</string>
+    <string name="restoring">Bringing back…</string>
+    <string name="moved">Moved: %1$d</string>
+    <string name="copied">Copied: %1$d</string>
+    <string name="restored">Brought back: %1$d</string>
+    <string name="trash">Trash</string>
+    <string name="in_trash">In the trash: %1$d</string>
+    <string name="bring_back">Bring back</string>
+    <string name="empty_trash">Empty</string>
+    <string name="empty_sure">Empty the trash?</string>
+    <string name="trash_empty">The trash is empty. What you delete waits here for %1$d days.</string>
+    <string name="trash_holds">%1$s. Each file goes for good after %2$d days.</string>
+    <string name="trash_from">%1$s · days left: %2$d</string>
+    <string name="into_itself">A folder cannot go into itself.</string>
+    <string name="originals_stay">The copies are in place, but these changed on the way, so the originals stayed too:
+%1$s</string>
+    <string name="bad_name">This name does not work: no \\ / : * ? \" &lt; &gt; |, no dot at the end, and not too long.</string>
+    <string name="not_renamed">It was not renamed.</string>
+    <string name="not_erased">Not deleted:
+%1$s</string>
+    <string name="system_folder">The Android folder belongs to the system and stays where it is.</string>
+    <string name="merge_one">There is already a folder named %1$s</string>
+    <string name="merge_many">Folders with the same names: %1$d</string>
+    <string name="merge_text">They can become one. Nothing is replaced: if two different files have one name, both stay.</string>
+    <string name="merge">Make them one</string>
+    <string name="keep_both">Keep both</string>
+    <string name="path">Where</string>
+    <string name="size">Size</string>
+    <string name="bytes">%1$s (%2$s bytes)</string>
+    <string name="inside">Inside</string>
+    <string name="dimensions">Dimensions</string>
+    <string name="encoding">Encoding</string>
+    <string name="modified">Changed</string>
+    <string name="kind">Kind</string>
+    <string name="sha256">SHA-256</string>
+    <string name="count_sha">Count SHA-256</string>
+    <string name="counting">Counting…</string>
+</resources>

@@ -1,0 +1,17 @@
+diff --git a/CPP/7zip/UI/Common/ExtractingFilePath.cpp b/CPP/7zip/UI/Common/ExtractingFilePath.cpp
+index c1c7688..6eab29d 100644
+--- a/CPP/7zip/UI/Common/ExtractingFilePath.cpp
++++ b/CPP/7zip/UI/Common/ExtractingFilePath.cpp
+@@ -27,7 +27,11 @@ static void ReplaceIncorrectChars(UString &s)
+     {
+       wchar_t c = s[i];
+       if (
+-          #ifdef _WIN32
++          #ifdef __ANDROID__
++          // Phone storage takes the same names as Windows, though paths are as in Unix.
++          c == '\\' ||
++          #endif
++          #if defined(_WIN32) || defined(__ANDROID__)
+           c == ':' || c == '*' || c == '?' || c < 0x20 || c == '<' || c == '>' || c == '|' || c == '"'
+           || c == '/'
+           // || c == 0x202E // RLO

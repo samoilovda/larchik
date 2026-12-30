@@ -1,0 +1,24 @@
+[package]
+name = "archiver-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Only Rust decoders: the point of this program is that a hostile archive cannot corrupt its memory.
+[dependencies]
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress", "aes256", "bzip2", "deflate", "ppmd", "util"] }
+zip = { version = "9.10", default-features = false, features = ["aes-crypto", "bzip2", "deflate-flate2-zlib-rs", "deflate64", "lzma", "ppmd", "xz"] }
+tar = { version = "0.4", default-features = false }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+bzip2 = "0.6"
+lzma-rust2 = { version = "0.27", features = ["std", "xz"] }
+ruzstd = "0.9"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+overflow-checks = true

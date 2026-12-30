@@ -1,0 +1,8 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.jks
+app/src/main/jniLibs/
+.DS_Store
+__pycache__/

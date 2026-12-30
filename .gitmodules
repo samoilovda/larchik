@@ -1,0 +1,5 @@
+[submodule "third_party/7zip"]
+	path = third_party/7zip
+	url = https://github.com/ip7z/7zip
+	ignore = dirty
+	shallow = true

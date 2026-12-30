@@ -1,0 +1,46 @@
+# Larchik
+
+An archiver and file manager for Android that reads old file names. [По-русски](README.ru.md)
+
+![A Russian archive with names in DOS 866, saving it with readable names, file actions, and the light theme](docs/screens.png)
+
+- **Names in old encodings read right.** Russian, Chinese, Japanese, Korean and some fifteen other languages are recognised from the names themselves; you can also choose by a live example.
+- **Saves such an archive with readable names**: a new ZIP beside the old one that any phone or computer reads.
+- **Opens** 7z, ZIP, tar (gz, bz2, xz, zst, lzma), RAR, ISO, CAB, ARJ, LZH and more, also in pieces and with passwords. **Creates** 7z and ZIP, also in pieces and encrypted.
+- **Tests an archive** without writing anything, and says so when a format has no checksums to go by.
+- **Shows** pictures, PDF and texts itself, in old encodings too.
+- **Files**: move, copy, rename, search, a trash that keeps things for 30 days. Merging folders never replaces a file. When files go to another storage, the original is deleted only after the copy has been checked.
+- **No internet permission.** Under 5 MB.
+
+Android 11 or newer, arm64. English and Russian.
+
+> Version 0.1.0 is the first public one, tested on one phone (Poco F5) and an emulator. Keep copies of what matters.
+
+## How it is made
+
+| Part | Where | What it does |
+|---|---|---|
+| Rust core | `core/` | reads 7z, ZIP and tar, creates 7z and ZIP |
+| 7-Zip 26.07 | `third_party/7zip`, changed by `native/patches` | reads everything else, RAR included |
+| The app | `app/` | Kotlin and Jetpack Compose: screens, encodings, files, work in the background |
+
+Both cores are separate programs, so an archive that breaks one does not take the app down. The Rust core makes no links and writes nothing outside the target folder.
+
+## Building
+
+You need the Android SDK with NDK 28.2.13676358, JDK 25, and Rust from rustup with the `aarch64-linux-android` target. The scripts are written for a Mac with Apple silicon.
+
+```bash
+git clone --recurse-submodules https://github.com/samoilovda/larchik && cd larchik
+```
+```bash
+native/build-7zz.sh && native/build-core.sh && ./gradlew assembleRelease
+```
+
+The APK is signed with your debug key.
+
+Tests: `tests/core/run.sh` checks the Rust core against 7-Zip both ways, with damaged archives among others; `./gradlew testDebugUnitTest` checks the rest. Known limits are listed in the [Russian README](README.ru.md#известные-ограничения).
+
+## Licence
+
+[MIT](LICENSE) for Larchik's own code. 7-Zip is under the GNU LGPL, and its RAR decoder also under the unRAR restriction: **it may not be used to develop a RAR (WinRAR) compatible archiver**. Letter frequencies are under CC BY-SA 4.0. Details in [THIRD_PARTY.md](THIRD_PARTY.md).

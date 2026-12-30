@@ -1,0 +1,101 @@
+diff --git a/CPP/Common/StringConvert.cpp b/CPP/Common/StringConvert.cpp
+index 79ff9e0..72b4f01 100644
+--- a/CPP/Common/StringConvert.cpp
++++ b/CPP/Common/StringConvert.cpp
+@@ -5,8 +5,10 @@
+ #include "StringConvert.h"
+ 
+ #ifndef _WIN32
+-// #include <stdio.h>
++#include <stdio.h>
+ #include <stdlib.h>
++#include <string.h>
++#include "../../C/CpuArch.h"
+ #endif
+ 
+ #if !defined(_WIN32) || defined(ENV_HAVE_LOCALE)
+@@ -259,11 +261,84 @@ static void MultiByteToUnicodeString2_Native(UString &dest, const AString &src)
+ 
+ bool g_ForceToUTF8 = true; // false;
+ 
++/* Android has no legacy code pages in libc, but the app has them in Java.
++   ARCHIVER_CODEPAGE says how to read names an archive does not declare:
++     raw   every byte that is not a plain character becomes U+2800 + byte,
++           so the app sees what is stored and can guess the encoding;
++     path  a table of 65536 UTF-16LE units made by the app: [byte] for one byte
++           characters, [lead * 256 + trail] for two byte ones, 0 for none.
++   -mcp=99999 applies it to all undeclared names (zip, tar). Other formats have
++   no such switch: there it applies to names that are not valid UTF-8. */
++static const UINT k_CodePage_App = 99999;
++
++static const Byte *GetAppTable(bool &raw)
++{
++  static Byte *table = NULL;
++  static int state = 0; // 1: raw, 2: table, 3: none
++  if (state == 0)
++  {
++    state = 3;
++    const char *path = getenv("ARCHIVER_CODEPAGE");
++    if (path && strcmp(path, "raw") == 0)
++      state = 1;
++    else if (path)
++    {
++      FILE *f = fopen(path, "rb");
++      if (f)
++      {
++        const size_t size = 65536 * 2;
++        table = (Byte *)malloc(size);
++        if (table && fread(table, 1, size, f) == size)
++          state = 2;
++        fclose(f);
++      }
++    }
++  }
++  raw = (state == 1);
++  return state == 2 ? table : NULL;
++}
++
++static bool ConvertWithAppTable(UString &dest, const AString &src, UINT codePage)
++{
++  if (codePage != k_CodePage_App)
++    if ((codePage != CP_OEMCP && codePage != CP_ACP) || CheckUTF8_AString(src))
++      return false;
++  bool raw;
++  const Byte *table = GetAppTable(raw);
++  if (!table && !raw)
++    return false;
++  const unsigned len = src.Len();
++  wchar_t *d = dest.GetBuf(len);
++  unsigned n = 0;
++  for (unsigned i = 0; i < len; i++)
++  {
++    const unsigned c = (Byte)src[i];
++    if (raw)
++    {
++      // '\\' can be the second byte of a character, and 7-Zip replaces it.
++      d[n++] = (wchar_t)(c < 0x20 || c >= 0x7F || c == 0x5C ? 0x2800 + c : c);
++      continue;
++    }
++    unsigned u = c < 0x80 ? c : GetUi16(table + c * 2);
++    if (u == 0 && i + 1 < len)
++    {
++      u = GetUi16(table + ((c << 8) + (Byte)src[i + 1]) * 2);
++      if (u != 0)
++        i++;
++    }
++    d[n++] = (wchar_t)(u == 0 ? 0xFFFD : u);
++  }
++  dest.ReleaseBuf_SetEnd(n);
++  return true;
++}
++
+ void MultiByteToUnicodeString2(UString &dest, const AString &src, UINT codePage)
+ {
+   dest.Empty();
+   if (src.IsEmpty())
+     return;
++  if (ConvertWithAppTable(dest, src, codePage))
++    return;
+ 
+   if (codePage == CP_UTF8 || g_ForceToUTF8)
+   {

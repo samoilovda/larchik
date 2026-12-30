@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="more_actions">Ещё действия</string>
+    <string name="move">Переместить</string>
+    <string name="copy">Копировать</string>
+    <string name="rename">Переименовать</string>
+    <string name="properties">Свойства</string>
+    <string name="erase">Удалить совсем</string>
+    <string name="erase_one">Удалить %1$s совсем?</string>
+    <string name="erase_sure">Удалить совсем: %1$d?</string>
+    <string name="for_good">Вернуть будет нельзя.</string>
+    <string name="find_hint">Часть имени или *.pdf</string>
+    <string name="from">из %1$s</string>
+    <string name="copy_here">Копировать сюда</string>
+    <string name="move_here">Переместить сюда</string>
+    <string name="moving">Перемещаю…</string>
+    <string name="copying">Копирую…</string>
+    <string name="deleting">Удаляю…</string>
+    <string name="restoring">Возвращаю…</string>
+    <string name="moved">Перемещено: %1$d</string>
+    <string name="copied">Скопировано: %1$d</string>
+    <string name="restored">Возвращено: %1$d</string>
+    <string name="trash">Корзина</string>
+    <string name="in_trash">В корзине: %1$d</string>
+    <string name="bring_back">Вернуть</string>
+    <string name="empty_trash">Очистить</string>
+    <string name="empty_sure">Очистить корзину?</string>
+    <string name="trash_empty">В корзине пусто. Удалённое хранится здесь %1$d дней.</string>
+    <string name="trash_holds">%1$s. Каждый файл удалится совсем через %2$d дней.</string>
+    <string name="trash_from">%1$s · осталось дней: %2$d</string>
+    <string name="into_itself">Папку нельзя положить в саму себя.</string>
+    <string name="originals_stay">Копии на месте, но эти файлы изменились по дороге, поэтому исходные тоже остались:
+%1$s</string>
+    <string name="bad_name">Такое имя не подойдёт: нельзя \\ / : * ? \" &lt; &gt; |, точку в конце и слишком длинное.</string>
+    <string name="not_renamed">Переименовать не получилось.</string>
+    <string name="not_erased">Не удалось удалить:
+%1$s</string>
+    <string name="system_folder">Папка Android принадлежит системе, её нельзя трогать.</string>
+    <string name="merge_one">Папка «%1$s» здесь уже есть</string>
+    <string name="merge_many">Папок с такими же именами: %1$d</string>
+    <string name="merge_text">Их можно объединить. Ничего не заменится: если у двух разных файлов одно имя, останутся оба.</string>
+    <string name="merge">Объединить</string>
+    <string name="keep_both">Оставить обе</string>
+    <string name="path">Где лежит</string>
+    <string name="size">Размер</string>
+    <string name="bytes">%1$s (%2$s байт)</string>
+    <string name="inside">Внутри</string>
+    <string name="dimensions">Размер снимка</string>
+    <string name="encoding">Кодировка</string>
+    <string name="modified">Изменён</string>
+    <string name="kind">Тип</string>
+    <string name="sha256">SHA-256</string>
+    <string name="count_sha">Посчитать SHA-256</string>
+    <string name="counting">Считаю…</string>
+</resources>

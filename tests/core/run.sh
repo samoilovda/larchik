@@ -1,0 +1,12 @@
+#!/bin/sh
+# Checks the Rust core on this Mac: its own tests, then against 7-Zip built from the same sources as the app's.
+set -eu
+root=$(cd "$(dirname "$0")/../.." && pwd)
+PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"
+export PATH CARGO_TARGET_DIR="$root/build/rust"
+cd "$root/core" && cargo test -q && cargo build --release -q
+if [ ! -x "$root/build/7zz-mac/7zz" ]; then
+  mkdir -p "$root/build/7zz-mac"
+  make -C "$root/third_party/7zip/CPP/7zip/Bundles/Alone2" -j8 -f ../../cmpl_mac_arm64.mak O="$root/build/7zz-mac" > "$root/build/7zz-mac/build.log" 2>&1
+fi
+python3 "$root/tests/core/compare.py" "$CARGO_TARGET_DIR/release/archiver-core" "$root/build/7zz-mac/7zz" "$root/build/compare"

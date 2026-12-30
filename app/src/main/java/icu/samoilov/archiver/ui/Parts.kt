@@ -1,0 +1,233 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+
+package icu.samoilov.archiver.ui
+
+import android.content.Context
+import android.text.format.DateUtils
+import android.text.format.Formatter
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import icu.samoilov.archiver.ArchiverModel
+import icu.samoilov.archiver.R
+import icu.samoilov.archiver.Preview
+import icu.samoilov.archiver.Storage
+import java.io.File
+import java.text.NumberFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** With large text two things side by side do not fit any more. */
+@Composable
+fun largeText() = LocalConfiguration.current.fontScale >= 1.3f
+
+@Composable
+fun Bar(title: String, back: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
+    title = { Text(title, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
+    navigationIcon = { if (back != null) BackButton(back) },
+    actions = actions,
+)
+
+@Composable
+fun BackButton(back: () -> Unit) = IconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) }
+
+/** Takes the place of the title while something is picked. */
+@Composable
+fun PickedBar(model: ArchiverModel, all: List<String>, actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
+    title = { Text(stringResource(R.string.picked, model.selected.size), maxLines = 1) },
+    navigationIcon = { IconButton(model::dropPicked) { Icon(Icons.Outlined.Close, stringResource(R.string.drop_picked)) } },
+    actions = { actions(); IconButton({ model.pick(all) }) { Icon(Icons.Outlined.SelectAll, stringResource(R.string.pick_all)) } },
+)
+
+/** Shortcuts at the top of the storage, one line for all of them. */
+@Composable
+fun QuickFolders(folders: List<Storage.Card>, go: (File) -> Unit) = Row(
+    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp),
+) { folders.forEach { SuggestionChip({ go(it.folder) }, { Text(it.name) }) } }
+
+/** The order stays for every list and for the next start. */
+@Composable
+fun OrderButton(order: ArchiverModel.Order, change: (ArchiverModel.Order) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ open = true }) { Icon(Icons.AutoMirrored.Outlined.Sort, stringResource(R.string.order)) }
+        DropdownMenu(open, { open = false }) {
+            for ((value, label) in listOf(ArchiverModel.Order.Name to R.string.by_name, ArchiverModel.Order.Date to R.string.by_date, ArchiverModel.Order.Size to R.string.by_size)) DropdownMenuItem(
+                { Text(stringResource(label)) }, { open = false; change(value) }, Modifier.semantics { selected = value == order },
+                trailingIcon = { if (value == order) Icon(Icons.Outlined.Check, null) },
+            )
+        }
+    }
+}
+
+/** Switches every list between a calm one and one with all there is to know. */
+@Composable
+fun DetailsButton(detailed: Boolean, change: (Boolean) -> Unit) = IconToggleButton(detailed, change) {
+    Icon(if (detailed) Icons.Outlined.ViewAgenda else Icons.Outlined.ViewHeadline, stringResource(R.string.detailed))
+}
+
+/** What stays under the thumb: one main action, the rest around it. */
+@Composable
+fun Bottom(content: @Composable ColumnScope.() -> Unit) = Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    Column(Modifier.fillMaxWidth()) {
+        HorizontalDivider()
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp, 8.dp), Arrangement.spacedBy(if (largeText()) 8.dp else 0.dp), content = content)
+    }
+}
+
+/** Two buttons in a row, or one under the other when the text is large. The main one is by the thumb. */
+@Composable
+fun Buttons(other: @Composable (Modifier) -> Unit, main: @Composable (Modifier) -> Unit) =
+    if (largeText()) { main(Modifier.fillMaxWidth()); other(Modifier.fillMaxWidth()) }
+    else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) { other(Modifier.weight(1f)); main(Modifier.weight(1f)) }
+
+/** The folders above this one, each a way back to it. */
+@Composable
+fun Crumbs(above: List<Pair<String, () -> Unit>>) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(above.size, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        above.forEach { (name, go) ->
+            Text(
+                name, Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = go).heightIn(min = 44.dp).wrapContentHeight().padding(horizontal = 8.dp),
+                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+            )
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * One file or folder.
+ * @param size stands to the right, so sizes are easy to compare
+ * @param picked null while nothing is being picked
+ * @param onPick a tap on the picture or a long press anywhere, null where there is nothing to pick for
+ * @param picture stands for the tile
+ */
+@Composable
+fun FileRow(
+    name: String, folder: Boolean, details: String, size: String = "", locked: Boolean = false, detailed: Boolean = false,
+    picked: Boolean? = null, card: Boolean = false, onPick: (() -> Unit)? = null, onHold: (() -> Unit)? = onPick, picture: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+) = Column(
+    Modifier.background(if (picked == true) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background)
+        .combinedClickable(onLongClick = onHold, onClick = onClick).semantics { if (picked != null) selected = picked },
+) {
+    val large = largeText()
+    val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = if (detailed) 11.sp else 12.sp, letterSpacing = 0.sp)
+    val faint = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().heightIn(min = if (detailed) 44.dp else 60.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        val choose = stringResource(R.string.choose, name)
+        val pick = when {
+            onPick == null -> Modifier
+            picked != null -> Modifier.toggleable(picked, role = Role.Checkbox) { onPick() }
+            else -> Modifier.clickable(role = Role.Checkbox, onClick = onPick)
+        }.then(if (onPick == null) Modifier else Modifier.semantics { contentDescription = choose })
+        Box(Modifier.width(if (detailed) 48.dp else 68.dp).heightIn(min = if (detailed) 44.dp else 60.dp).then(pick), Alignment.Center) {
+            if (picked != null) Checkbox(picked, null) else if (picture != null) picture() else Tile(name, folder, locked, small = detailed, card)
+        }
+        Column(Modifier.weight(1f).padding(vertical = if (detailed) 4.dp else 8.dp)) {
+            Text(name, style = if (detailed) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, maxLines = if (detailed && !large) 1 else 3, overflow = TextOverflow.MiddleEllipsis)
+            val under = listOf(if (large) size else "", details).filter { it.isNotEmpty() }.joinToString(" · ")
+            if (under.isNotEmpty()) Text(under, style = if (detailed) mono else MaterialTheme.typography.bodySmall, color = faint)
+        }
+        if (size.isNotEmpty() && !large) Text(size, Modifier.padding(start = 12.dp), style = mono, color = faint, maxLines = 1)
+    }
+    HorizontalDivider(Modifier.padding(start = if (detailed) 48.dp else 68.dp))
+}
+
+/** What the file is, at a glance: its extension in a square, or a picture where there is none. */
+@Composable
+fun Tile(name: String, folder: Boolean, locked: Boolean, small: Boolean, card: Boolean) {
+    val archive = !folder && icu.samoilov.archiver.Storage.isArchive(name)
+    val colors = MaterialTheme.colorScheme
+    val (paper, ink) = when {
+        folder -> folderColors()
+        archive -> colors.primaryContainer to colors.onPrimaryContainer
+        Preview.isPicture(name) -> colors.tertiaryContainer to colors.onTertiaryContainer
+        else -> colors.surfaceVariant to colors.onSurfaceVariant
+    }
+    val kind = name.substringAfterLast('.', "").takeIf { !folder && it.length in 1..4 && it.all(Char::isLetterOrDigit) }
+    val lockedText = stringResource(R.string.locked)
+    Box(if (locked) Modifier.semantics { contentDescription = lockedText } else Modifier) {
+        Box(Modifier.size(if (small) 28.dp else 40.dp).background(paper, RoundedCornerShape(if (small) 6.dp else 8.dp)), Alignment.Center) {
+            if (kind == null) Icon(if (card) Icons.Outlined.SdCard else if (folder) Icons.Outlined.Folder else Icons.AutoMirrored.Outlined.InsertDriveFile, null, Modifier.size(if (small) 18.dp else 22.dp), ink)
+            // A picture made of letters: it does not grow with the text, and the name says the same.
+            else Text(
+                kind.uppercase(), Modifier.clearAndSetSemantics {}, ink, maxLines = 1, softWrap = false,
+                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (if (small) 9.dp else 12.dp).toSp() }, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 0.sp,
+            )
+        }
+        if (locked) Icon(
+            Icons.Outlined.Lock, null, Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(if (small) 14.dp else 18.dp).background(colors.background, RoundedCornerShape(50)).padding(2.dp), colors.primary,
+        )
+    }
+}
+
+/** One line above a detailed list that sums it up. */
+@Composable
+fun Summary(text: String) = Text(
+    text, Modifier.fillMaxWidth().padding(16.dp, 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 0.sp),
+)
+
+@Composable
+fun Nothing(text: String, modifier: Modifier) = Box(modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
+    Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** The chest from the icon, where a screen would otherwise be only words. */
+@Composable
+fun Mark() = Icon(painterResource(R.drawable.ic_box), null, Modifier.size(96.dp), MaterialTheme.colorScheme.primary)
+
+fun size(context: Context, bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
+/** 1.2 of 3.4 GB */
+@Composable
+fun moved(done: Long, total: Long): String = stringResource(R.string.size_of, Storage.inUnitOf(done, total), size(LocalContext.current, total))
+fun number(value: Long): String = NumberFormat.getIntegerInstance().format(value)
+
+fun date(context: Context, time: Long): String =
+    if (DateUtils.isToday(time)) DateUtils.formatDateTime(context, time, DateUtils.FORMAT_SHOW_TIME)
+    else DateUtils.formatDateTime(context, time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
+
+private val exact = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+fun exactDate(time: Long): String = exact.format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()))
+
+/** Download/Письма, and the plain words for the storage itself. */
+@Composable
+fun place(folder: File): String {
+    val context = LocalContext.current
+    return remember(folder, context) { Storage.place(context, folder) }
+}
