@@ -12,7 +12,9 @@ An archiver and file manager for Android that reads old file names. [По-рус
 - **Files**: move, copy, rename, search, a trash that keeps things for 30 days. Merging folders never replaces a file. When files go to another storage, the original is deleted only after the copy has been checked.
 - **No internet permission.** Under 5 MB.
 
-Android 11 or newer, arm64. English and Russian.
+**[Download the APK](https://github.com/samoilovda/larchik/releases)**, about 5 MB. Android 11 or newer, arm64. English and Russian.
+
+The certificate it is signed with has the SHA-256 `4849fee2fdf6621160eda7f5f9545454c741aca310f370d5d597dfe2c714d4a3`.
 
 > Version 0.1.0 is the first public one, tested on one phone (Poco F5) and an emulator. Keep copies of what matters.
 
@@ -37,7 +39,7 @@ git clone --recurse-submodules https://github.com/samoilovda/larchik && cd larch
 native/build-7zz.sh && native/build-core.sh && ./gradlew assembleRelease
 ```
 
-The APK is signed with your debug key.
+The APK is signed with your debug key, so it does not install over the one from the releases.
 
 Tests: `tests/core/run.sh` checks the Rust core against 7-Zip both ways, with damaged archives among others; `./gradlew testDebugUnitTest` checks the rest. Known limits are listed in the [Russian README](README.ru.md#известные-ограничения).
 
