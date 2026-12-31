@@ -1,7 +1,7 @@
 use crate::proto::{Fail, Progress, available_memory_kb};
 use crate::time;
 use sevenz_rust2::encoder_options::{AesEncoderOptions, Lzma2Options};
-use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderMethod, Password, SourceReader};
+use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, Password, SourceReader};
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -21,11 +21,25 @@ const BLOCK: u64 = 256 << 20;
 const SMALL: u64 = 16 << 20;
 const BATCH: u64 = 64 << 20;
 
+/// What is packed as well as it can be: pressing it again takes time and battery and gives next to nothing.
+const PACKED: [&str; 33] = [
+    "jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "avif", "mp4", "m4v", "mov", "mkv", "webm", "3gp", "mp3", "m4a", "aac", "ogg", "oga", "opus",
+    "flac", "zip", "7z", "rar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "lzma",
+];
+
 struct Item {
     path: PathBuf,
     name: String,
     folder: bool,
     size: u64,
+}
+
+impl Item {
+    /// Whether to put it in as it is. At the highest levels everything is pressed: there every byte counts.
+    fn stored(&self, level: u32) -> bool {
+        let packed = || Path::new(&self.name).extension().is_some_and(|e| PACKED.iter().any(|kind| e.eq_ignore_ascii_case(kind)));
+        level == 0 || level < 7 && packed()
+    }
 }
 
 pub fn create(target: &Path, level: u32, size: u64, password: &str, sources: &[String]) -> Result<(), Fail> {
@@ -181,24 +195,30 @@ fn sevenz(target: Pieces, level: u32, password: &str, items: Vec<Item>, progress
     options.set_dictionary_size(dictionary as u32);
 
     let mut writer = ArchiveWriter::new(BufWriter::with_capacity(256 * 1024, target)).map_err(broken)?;
-    let mut methods = Vec::new();
-    if !password.is_empty() {
-        methods.push(AesEncoderOptions::new(Password::from(password)).into());
-    }
-    methods.push(if level == 0 { EncoderMethod::COPY.into() } else { options.into() });
-    writer.set_content_methods(methods);
+    let methods = |stored: bool| {
+        let mut methods: Vec<EncoderConfiguration> = Vec::new();
+        if !password.is_empty() {
+            methods.push(AesEncoderOptions::new(Password::from(password)).into());
+        }
+        methods.push(if stored { EncoderMethod::COPY.into() } else { options.clone().into() });
+        methods
+    };
+    writer.set_content_methods(methods(level == 0));
     writer.set_encrypt_header(!password.is_empty());
 
     let (mut files, rest): (Vec<_>, Vec<_>) = items.into_iter().partition(|item| !item.folder && item.size > 0);
     // Alike files side by side compress better.
-    files.sort_by_cached_key(|item| Path::new(&item.name).extension().map(|e| e.to_ascii_lowercase()));
+    files.sort_by_cached_key(|item| (item.stored(level), Path::new(&item.name).extension().map(|e| e.to_ascii_lowercase())));
     for item in rest {
         writer.push_archive_entry(ArchiveEntry::from_path(&item.path, item.name), None::<File>).map_err(broken)?;
     }
     let mut files = files.into_iter().peekable();
-    while files.peek().is_some() {
+    while let Some(first) = files.peek() {
+        // A block is packed in one way.
+        let stored = first.stored(level);
+        writer.set_content_methods(methods(stored));
         let (mut entries, mut readers, mut size) = (Vec::new(), Vec::new(), 0);
-        while let Some(item) = files.next_if(|item| size == 0 || size + item.size <= BLOCK) {
+        while let Some(item) = files.next_if(|item| item.stored(level) == stored && (size == 0 || size + item.size <= BLOCK)) {
             size += item.size;
             readers.push(SourceReader::new(Later { path: item.path.clone(), file: None, progress: progress.clone() }));
             entries.push(ArchiveEntry::from_path(&item.path, item.name));
@@ -250,9 +270,10 @@ fn zip(target: Pieces, level: u32, password: &str, items: Vec<Item>, progress: R
 fn options(item: &Item, level: u32) -> Result<FullFileOptions<'static, 'static>, Fail> {
     let modified = fs::metadata(&item.path)?.modified().ok();
     let seconds = modified.and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok()).map(|time| time.as_secs() as i64);
+    let stored = item.stored(level);
     let mut options = SimpleFileOptions::default()
-        .compression_method(if level == 0 { CompressionMethod::Stored } else { CompressionMethod::Deflated })
-        .compression_level((level > 0).then_some(level.min(9) as i64))
+        .compression_method(if stored { CompressionMethod::Stored } else { CompressionMethod::Deflated })
+        .compression_level((!stored).then_some(level.min(9) as i64))
         // A file may grow while it is read, so the room for big sizes is taken early.
         .large_file(item.size >= u32::MAX as u64 - (64 << 20));
     if let Some([year, month, day, hour, minute, second]) = seconds.and_then(time::to_local) {

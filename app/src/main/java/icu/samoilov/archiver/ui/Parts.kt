@@ -69,7 +69,7 @@ fun BackButton(back: () -> Unit) = IconButton(back) { Icon(Icons.AutoMirrored.Ou
 fun PickedBar(model: ArchiverModel, all: List<String>, actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
     title = { Text(stringResource(R.string.picked, model.selected.size), maxLines = 1) },
     navigationIcon = { IconButton(model::dropPicked) { Icon(Icons.Outlined.Close, stringResource(R.string.drop_picked)) } },
-    actions = { actions(); IconButton({ model.pick(all) }) { Icon(Icons.Outlined.SelectAll, stringResource(R.string.pick_all)) } },
+    actions = { actions(); IconButton({ model.invert(all) }) { Icon(Icons.Outlined.FlipToBack, stringResource(R.string.invert)) }; IconButton({ model.pick(all) }) { Icon(Icons.Outlined.SelectAll, stringResource(R.string.pick_all)) } },
 )
 
 /** Shortcuts at the top of the storage, one line for all of them. */
@@ -85,8 +85,12 @@ fun OrderButton(order: ArchiverModel.Order, change: (ArchiverModel.Order) -> Uni
     Box {
         IconButton({ open = true }) { Icon(Icons.AutoMirrored.Outlined.Sort, stringResource(R.string.order)) }
         DropdownMenu(open, { open = false }) {
-            for ((value, label) in listOf(ArchiverModel.Order.Name to R.string.by_name, ArchiverModel.Order.Date to R.string.by_date, ArchiverModel.Order.Size to R.string.by_size)) DropdownMenuItem(
-                { Text(stringResource(label)) }, { open = false; change(value) }, Modifier.semantics { selected = value == order },
+            for (value in ArchiverModel.Order.entries) DropdownMenuItem(
+                { Text(stringResource(when (value) {
+                    ArchiverModel.Order.Name -> R.string.by_name; ArchiverModel.Order.NameBack -> R.string.by_name_back
+                    ArchiverModel.Order.Date -> R.string.by_date; ArchiverModel.Order.DateBack -> R.string.by_date_back
+                    ArchiverModel.Order.Size -> R.string.by_size; ArchiverModel.Order.SizeBack -> R.string.by_size_back
+                })) }, { open = false; change(value) }, Modifier.semantics { selected = value == order },
                 trailingIcon = { if (value == order) Icon(Icons.Outlined.Check, null) },
             )
         }

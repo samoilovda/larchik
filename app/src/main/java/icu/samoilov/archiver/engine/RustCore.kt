@@ -2,6 +2,7 @@ package icu.samoilov.archiver.engine
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import icu.samoilov.archiver.Storage
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -27,17 +28,19 @@ class RustCore(private val program: Program, private val languages: () -> List<S
             // A lone backslash is no letter, and any encoding reads it the same.
             val choice = open.any { name -> name.any { it.code >= RAW_LETTERS } }
             val names = if (choice) encoding ?: NameDetector.detect(open, languages()) else null
-            Archive(source, stored.map { it.entry(names) }, names, password, damaged = result.code == PARTLY, Archive.Core.Rust, NameDetector.sample(open))
+            Archive(source, stored.map { it.entry(names) }, names, password, damaged = result.code == PARTLY, Archive.Core.Rust, NameDetector.samples(open))
         }
     }
 
-    suspend fun extract(archive: Archive, target: File, paths: List<String>, progress: (Step) -> Unit) {
+    /** @param flat all into [target] itself, without folders */
+    suspend fun extract(archive: Archive, target: File, paths: List<String>, flat: Boolean = false, progress: (Step) -> Unit) {
         val picked = paths.toSet()
-        val wanted = archive.entries.filter { picked.isEmpty() || it.path.within(picked) }
+        val wanted = archive.entries.filter { (picked.isEmpty() || it.path.within(picked)) && !(flat && it.isFolder) }
+        val names = wanted.map { it.path }.let { all -> if (flat) Storage.apart(all.map { Storage.safe(it.substringAfterLast('/')) }) else all }
         val size = wanted.sumOf { it.size ?: 0 }
         val problems = mutableListOf<String>()
         var links = false
-        val result = run(listOf("extract", archive.file.path, target.path), archive.password, wanted.map { "${it.index}\t${escape(it.path)}" }) { fields ->
+        val result = run(listOf("extract", archive.file.path, target.path), archive.password, wanted.zip(names) { entry, name -> "${entry.index}\t${escape(name)}" }) { fields ->
             when (fields[0]) {
                 "P" -> progress(step(fields, size))
                 "X" -> problems += fields[1]

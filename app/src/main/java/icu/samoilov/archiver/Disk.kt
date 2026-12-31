@@ -4,6 +4,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
@@ -100,6 +101,13 @@ object Disk {
         }
     }
 
+    /** As much as there is, up to all of [buffer]. Java's own readNBytes is only in Android 13. */
+    fun InputStream.fill(buffer: ByteArray): Int {
+        var at = 0
+        while (at < buffer.size) { val count = read(buffer, at, buffer.size - at); if (count < 0) break; at += count }
+        return at
+    }
+
     private suspend fun same(a: File, b: File): Boolean {
         val (one, two) = attributes(a) to attributes(b)
         if (!one.isRegularFile || !two.isRegularFile || one.size() != two.size() || Files.isSameFile(a.toPath(), b.toPath())) return false
@@ -107,8 +115,8 @@ object Disk {
             val (x, y) = ByteArray(1 shl 18) to ByteArray(1 shl 18)
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val count = first.readNBytes(x, 0, x.size)
-                if (second.readNBytes(y, 0, y.size) != count || !x.contentEquals(y)) return false
+                val count = first.fill(x)
+                if (second.fill(y) != count || !x.contentEquals(y)) return false
                 if (count < x.size) return true
             }
         } }

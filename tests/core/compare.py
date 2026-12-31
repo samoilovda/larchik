@@ -255,6 +255,19 @@ for ext in ("7z", "zip"):
     got = {k: v for k, v in tree(work / "out" / pair.name).items() if v is not None}
     check(f"files of one name in a {ext}", code == 0 and got == {"x/same.txt": b"first", "same.txt": b"first", "same (2).txt": b"second"}, f"{code} {got} {err}")
 
+# what is packed already goes in as it is, but not at the highest level
+mixed = work / "mixed"; mixed.mkdir(); photo = os.urandom(300_000)
+(mixed / "a.JPG").write_bytes(photo); (mixed / "b.txt").write_bytes(b"text " * 60_000); (mixed / "c.mp4").write_bytes(photo[::-1])
+for ext, level, password in ((e, l, p) for e in ("7z", "zip") for l in (5, 9) for p in ("", "Пароль 1")):
+    a = work / f"mixed-{level}{'-p' if password else ''}.{ext}"
+    code, _, err = run("create", a, level, 0, stdin="\n".join([esc(password), esc(str(mixed))]) + "\n")
+    listed = subprocess.run([seven, "l", "-slt", "-ba", f"-p{password}", str(a)], capture_output=True, text=True).stdout
+    how = {b.split("\n")[0].split("/")[-1]: next(l for l in b.split("\n") if l.startswith("Method")) for b in listed.split("Path = ") if "Method" in b and "Attributes = D" not in b}
+    stored = {n: not any(m in how.get(n, "Deflate") for m in ("LZMA", "Deflate")) for n in ("a.JPG", "b.txt", "c.mp4")}
+    check(f"{a.name} packs what is worth it", code == 0 and stored == {"a.JPG": level < 9, "b.txt": False, "c.mp4": level < 9}, f"{code} {how} {err}")
+    extract(a, work / "out" / a.name, password)
+    check(f"{a.name} comes back the same", all((work / "out" / a.name / "mixed" / f.name).read_bytes() == f.read_bytes() for f in mixed.iterdir()))
+
 # names in a new ZIP say what they are written in, so any phone or Windows reads them
 named = work / "Имена 日本.txt"; named.write_text("1"); os.utime(named, (1_700_000_000, 1_700_000_000))
 run("create", work / "names.zip", 5, 0, stdin=f"\n{esc(str(named))}\n")

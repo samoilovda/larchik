@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -81,7 +83,11 @@ fun FilesScreen(model: ArchiverModel, folder: File, snackbar: @Composable () -> 
     var naming by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
-            if (model.selected.isNotEmpty()) PickedBar(model, files.map { it.path }) { if (model.choosing) OrderButton(model.order, model::sortBy) }
+            if (model.selected.isNotEmpty()) PickedBar(model, files.map { it.path }) {
+                val single = model.selected.singleOrNull()
+                if (search != null && single != null && !model.choosing) IconButton({ model.reveal(File(single)) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.show_in_folder)) }
+                if (model.choosing) OrderButton(model.order, model::sortBy)
+            }
             else Bar(if (model.choosing) stringResource(R.string.choose_files) else model.title(folder), { model.back() }) {
                 IconButton({ if (search == null) actions.startSearch() else actions.endSearch() }) { Icon(if (search == null) Icons.Outlined.Search else Icons.Outlined.SearchOff, stringResource(if (search == null) R.string.find else R.string.stop_finding)) }
                 OrderButton(model.order, model::sortBy)
@@ -96,18 +102,13 @@ fun FilesScreen(model: ArchiverModel, folder: File, snackbar: @Composable () -> 
             when {
                 carried != null && !model.choosing -> CarryBar(actions, carried)
                 model.selected.isNotEmpty() -> PickedActions(model)
-                actions.thrown.isNotEmpty() -> Bottom {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.in_trash, actions.thrown.size), Modifier.weight(1f))
-                        TextButton(actions::undo) { Text(stringResource(R.string.bring_back)) }
-                    }
-                }
+                actions.thrown.isNotEmpty() -> Bottom { Undo(actions) }
             }
         },
         snackbarHost = snackbar,
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            if (search != null) SearchField(search.text, actions::find)
+            if (search != null) SearchField(search.text, model.selected.isNotEmpty(), actions::find)
             else if (folder != model.root) Crumbs(generateSequence(model.up(folder), model::up).toList().asReversed().map { up -> model.title(up) to { model.browse(up, model.choosing) } })
             if (carried != null) Places(actions.places.filter { it != folder && it.isDirectory }, model)
             if (top && model.quick.isNotEmpty()) QuickFolders(model.quick) { model.browse(it, model.choosing) }
@@ -120,7 +121,9 @@ fun FilesScreen(model: ArchiverModel, folder: File, snackbar: @Composable () -> 
             when {
                 files.isEmpty() && cards.isEmpty() -> if (search == null || search.text.isNotBlank() && !search.running) Nothing(stringResource(if (search == null) R.string.empty else R.string.not_found), Modifier)
                 else -> key(folder, search?.text) {
-                    LazyColumn(Modifier.fillMaxSize(), if (search == null) model.list(folder.path) else rememberLazyListState()) {
+                    val state = if (search == null) model.list(folder.path) else rememberLazyListState()
+                    model.revealed?.let { wanted -> LaunchedEffect(wanted, files) { files.indexOf(wanted).takeIf { it >= 0 }?.let { model.revealed = null; state.scrollToItem(maxOf(0, cards.size + it - 2)) } } }
+                    LazyColumn(Modifier.fillMaxSize(), state) {
                         items(cards, key = { it.folder.path }) { FileRow(it.name, true, stringResource(R.string.free, size(context, it.folder.usableSpace)), detailed = detailed, card = true) { model.browse(it.folder, model.choosing) } }
                         items(files, key = { it.path }) { file ->
                             // Out of the folder it lies in, a name says too little.
@@ -133,6 +136,13 @@ fun FilesScreen(model: ArchiverModel, folder: File, snackbar: @Composable () -> 
         }
     }
     if (naming) NameDialog(R.string.new_folder, "", { naming = false }, actions::newFolder)
+}
+
+/** Just thrown away, and one tap brings it back. */
+@Composable
+fun Undo(actions: FileActions) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Text(stringResource(R.string.in_trash, actions.thrown.size), Modifier.weight(1f))
+    TextButton(actions::undo) { Text(stringResource(R.string.bring_back)) }
 }
 
 @Composable
@@ -149,11 +159,11 @@ private fun OneFile(model: ArchiverModel, file: File, where: String?, all: List<
     val details = if (detailed) listOfNotNull(toSeconds(modified), facts?.dimensions, facts?.files?.let { pluralStringResource(R.plurals.files, it, it) }, where) else listOfNotNull(where, date(context, modified))
     val thumbnail = !detailed && !folder && (Preview.isPicture(file.name) || isVideo(file.name))
     FileRow(
-        file.name, folder, details.joinToString(" · "), if (folder) facts?.let { number(it.size) }.orEmpty() else if (detailed) number(length) else size(context, length),
+        file.name, folder, details.joinToString(" · "), if (folder) facts?.let { number(it.size) } ?: model.weights[file]?.let { size(context, it) }.orEmpty() else if (detailed) number(length) else size(context, length),
         detailed = detailed, picked = if (picking && !carrying) model.isPicked(file.path) else null,
         onPick = if (carrying) null else ({ model.toggle(file.path) }),
         // The first one and the last one: everything between goes with them.
-        onHold = if (carrying) null else ({ if (model.selected.isEmpty() || file.path in model.selected) model.toggle(file.path) else model.pickUpTo(file.path, all.map { it.path }) }),
+        onHold = if (carrying) null else ({ model.hold(file.path, all.map { it.path }) }),
         picture = if (thumbnail) ({ Thumbnail(file, modified) }) else null,
     ) { if (model.selected.isNotEmpty() && !carrying && !(model.choosing && folder)) model.toggle(file.path) else model.openFile(file) }
 }
@@ -193,11 +203,15 @@ fun More(items: @Composable MoreScope.() -> Unit) {
 }
 
 @Composable
-private fun SearchField(text: String, change: (String) -> Unit) {
+fun SearchField(text: String, picking: Boolean, change: (String) -> Unit) {
     val focus = remember { FocusRequester() }
     // Not when coming back to what has been found.
     LaunchedEffect(Unit) { if (text.isEmpty()) focus.requestFocus() }
-    OutlinedTextField(text, change, Modifier.fillMaxWidth().padding(16.dp, 4.dp).focusRequester(focus), placeholder = { Text(stringResource(R.string.find_hint)) }, singleLine = true)
+    // The buttons for what is picked are behind the keyboard.
+    val focused = LocalFocusManager.current
+    LaunchedEffect(picking) { if (picking) focused.clearFocus() }
+    OutlinedTextField(text, change, Modifier.fillMaxWidth().padding(16.dp, 4.dp).focusRequester(focus), placeholder = { Text(stringResource(R.string.find_hint)) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focused.clearFocus() }))
 }
 
 /** Where files went before, one tap away. */
@@ -232,6 +246,7 @@ private fun PickedActions(model: ArchiverModel) = Bottom {
         Act(R.string.delete, Icons.Outlined.DeleteOutline, actions::throwAway)
         More {
             if (picked.size <= ArchiverModel.SHARED && remember(picked) { picked.all { File(it).isFile } }) item(R.string.share, Icons.Outlined.Share) { model.shareSelected() }
+            else item(R.string.compress_share, Icons.Outlined.Share) { model.compressSelected(share = true) }
             if (single != null) item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { renaming = single }
             if (single != null) item(R.string.properties, Icons.Outlined.Info) { actions.properties = single }
             if (single != null && !single.isDirectory && !Storage.isArchive(single.name)) item(R.string.open_as_archive, Icons.Outlined.FolderZip) { model.openArchive(single) }
@@ -239,16 +254,16 @@ private fun PickedActions(model: ArchiverModel) = Bottom {
         }
     }
     if (!model.choosing && picked.all(Storage::isArchive)) Buttons(
-        { OutlinedButton(model::compressSelected, it) { Text(stringResource(R.string.compress, picked.size)) } },
+        { OutlinedButton({ model.compressSelected() }, it) { Text(stringResource(R.string.compress, picked.size)) } },
         { Button(model::extractSelected, it) { Text(stringResource(R.string.extract_selected, picked.size)) } },
-    ) else Button(model::compressSelected, Modifier.fillMaxWidth()) { Text(stringResource(R.string.compress, picked.size)) }
+    ) else Button({ model.compressSelected() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.compress, picked.size)) }
     renaming?.let { file -> NameDialog(R.string.rename, file.name, { renaming = null }) { actions.rename(file, it) } }
     if (erasing) Sure(single?.let { stringResource(R.string.erase_one, it.name) } ?: stringResource(R.string.erase_sure, picked.size), R.string.erase, { erasing = false }, actions::eraseSelected)
 }
 
 /** A picture with a word under it: a bin is plain to all, an arrow over a folder is not. */
 @Composable
-private fun RowScope.Act(@StringRes label: Int, icon: ImageVector, act: () -> Unit) = Column(
+fun RowScope.Act(@StringRes label: Int, icon: ImageVector, act: () -> Unit) = Column(
     Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = act).heightIn(min = 48.dp).padding(4.dp), Arrangement.Center, Alignment.CenterHorizontally,
 ) {
     Icon(icon, null)
@@ -307,6 +322,9 @@ private fun Properties(model: ArchiverModel, file: File, close: () -> Unit) {
     val facts by produceState<FileActions.Facts?>(null, file) { value = model.actions.facts(file) }
     var sum by remember(file) { mutableStateOf<String?>(null) }
     var counting by remember(file) { mutableStateOf(false) }
+    /** What came of comparing, and whether it is good news. */
+    var verdict by remember(file) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val count = { act: suspend () -> Unit -> counting = true; scope.launch { try { act() } catch (_: java.io.IOException) { sum = "—" }; counting = false }; Unit }
     AlertDialog(
         onDismissRequest = close, title = { Text(file.name, maxLines = 3, overflow = TextOverflow.MiddleEllipsis) },
         text = {
@@ -328,8 +346,22 @@ private fun Properties(model: ArchiverModel, file: File, close: () -> Unit) {
                     Fact(R.string.modified, toSeconds(remember(file) { file.lastModified() }))
                     if (!folder) {
                         Fact(R.string.kind, Storage.mime(file.name))
+                        val words = LocalResources.current
                         sum?.let { Fact(R.string.sha256, it) }
-                        if (sum == null) TextButton({ counting = true; scope.launch { sum = try { model.actions.sha256(file) } catch (_: java.io.IOException) { "—" }; counting = false } }, enabled = !counting, contentPadding = PaddingValues(0.dp)) { Text(stringResource(if (counting) R.string.counting else R.string.count_sha)) }
+                        verdict?.let { (text, good) -> Text(text, color = if (good) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error) }
+                        if (counting) Text(stringResource(R.string.counting), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else Column {
+                            sum?.let { counted -> TextButton({ model.actions.copy(counted) }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.copy_sum)) } }
+                                ?: TextButton({ count { sum = model.actions.sum(file, "SHA-256") } }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.count_sum)) }
+                            TextButton({
+                                val copied = model.actions.copiedSum()
+                                if (copied == null) verdict = words.getString(R.string.no_sum) to false
+                                else count {
+                                    val own = model.actions.sum(file, copied.algorithm)
+                                    verdict = if (own == copied.value) words.getString(R.string.sums_match, copied.algorithm) to true else words.getString(R.string.sums_differ, copied.algorithm) to false
+                                }
+                            }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.compare_sum)) }
+                        }
                     }
                 }
             }

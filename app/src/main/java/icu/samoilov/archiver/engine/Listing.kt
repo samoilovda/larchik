@@ -29,6 +29,10 @@ object Listing {
         return entries
     }
 
+    /** Files anywhere in the archive whose names fit. One path may be there twice, and lists need them all different. */
+    fun find(entries: List<Entry>, fits: (String) -> Boolean): List<Entry> =
+        entries.asSequence().filter { !it.isFolder && fits(it.path.substringAfterLast('/')) }.distinctBy { it.path }.toList()
+
     class Totals(var files: Int = 0, var size: Long = 0)
 
     /** How much is in each folder that [folder] shows. */

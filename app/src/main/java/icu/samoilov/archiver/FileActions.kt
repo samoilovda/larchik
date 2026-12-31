@@ -1,6 +1,8 @@
 package icu.samoilov.archiver
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.text.format.Formatter
@@ -144,8 +146,10 @@ class FileActions(private val app: Application, private val model: ArchiverModel
 
     // --- the trash
 
-    fun throwAway() {
-        val files = picked() ?: return
+    /** @param chosen when it is more than what is picked: an archive goes with all its pieces */
+    fun throwAway(chosen: List<File>? = null) {
+        if (picked() == null) return
+        val files = chosen ?: picked() ?: return
         model.work(R.string.deleting) {
             val gone = mutableListOf<Trash.Thrown>()
             try {
@@ -262,8 +266,14 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         return if (options.outWidth > 0) "${options.outWidth}×${options.outHeight}" else null
     }
 
-    suspend fun sha256(file: File): String = withContext(Dispatchers.IO) {
-        val digest = MessageDigest.getInstance("SHA-256")
+    /** A sum among other words: sites and sha256sum put a name beside it. */
+    class Sum(val algorithm: String, val value: String)
+    fun copiedSum(): Sum? = app.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.let { sumIn(it.toString()) }
+
+    fun copy(text: String) = app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
+
+    suspend fun sum(file: File, algorithm: String): String = withContext(Dispatchers.IO) {
+        val digest = MessageDigest.getInstance(algorithm)
         file.inputStream().use { input ->
             val buffer = ByteArray(1 shl 20)
             while (true) {
@@ -277,6 +287,11 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     }
 
     companion object {
+        private val sums = mapOf(32 to "MD5", 40 to "SHA-1", 64 to "SHA-256", 128 to "SHA-512")
+        /** What it was counted with is told by its length. The strongest one when there are several. */
+        fun sumIn(text: String): Sum? = Regex("""(?<![0-9a-zA-Z])[0-9a-fA-F]{32,128}(?![0-9a-zA-Z])""").findAll(text.take(10_000))
+            .mapNotNull { found -> sums[found.value.length]?.let { Sum(it, found.value.lowercase()) } }.maxByOrNull { it.value.length }
+
         private const val PLACES = 6
         const val FOUND = 500
 
