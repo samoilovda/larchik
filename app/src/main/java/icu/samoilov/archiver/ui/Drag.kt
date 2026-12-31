@@ -43,6 +43,7 @@ import icu.samoilov.archiver.Panel
 import icu.samoilov.archiver.Storage
 import icu.samoilov.archiver.Transfer
 import icu.samoilov.archiver.destination
+import icu.samoilov.archiver.accepts
 import icu.samoilov.archiver.drag
 import icu.samoilov.archiver.R
 import kotlinx.coroutines.CoroutineScope
@@ -173,7 +174,7 @@ internal class Drag(private val model: ArchiverModel, private val panel: Panel, 
 
     fun highlight() {
         val row = hit(point)?.let(::File)
-        target = panel.destination(source, row, row != null && directory(row))
+        target = if (panel.accepts(source)) panel.archive?.source else panel.destination(source, row, row != null && directory(row))
     }
 
     override fun onMoved(event: DragAndDropEvent) {
@@ -197,6 +198,7 @@ internal class Drag(private val model: ArchiverModel, private val panel: Panel, 
     override fun onDrop(event: DragAndDropEvent): Boolean {
         if (model.busy != null || model.askPassword != null) return false
         onMoved(event)
+        if (panel.accepts(source)) { model.addAcross(source!!, panel); return true }
         val into = target ?: return false
         val drag = event.toAndroidDragEvent()
         if (drag.localState == null) return drag.external(activity ?: return false, model, into)
@@ -247,11 +249,11 @@ internal fun DragArea(model: ArchiverModel, panel: Panel, modifier: Modifier, co
         Modifier.onGloballyPositioned { bounds = it.boundsInRoot() }.source(view, scope)
             .dragAndDropTarget({
                 val event = it.toAndroidDragEvent()
-                model.busy == null && panel.archive == null && (event.localState is Transfer ||
-                    event.localState == null && event.clipDescription?.hasMimeType("*/*") == true)
+                model.busy == null && (panel.accepts(event.localState as? Transfer) || panel.archive == null && (event.localState is Transfer ||
+                    event.localState == null && event.clipDescription?.hasMimeType("*/*") == true))
             }, drag)
     }
-    Box(modifier.then(input).then(if (drag.target != null && drag.target == panel.folder) Modifier.border(3.dp, MaterialTheme.colorScheme.tertiary) else Modifier)) {
+    Box(modifier.then(input).then(if (drag.target != null && (drag.target == panel.folder || drag.target == panel.archive?.source)) Modifier.border(3.dp, MaterialTheme.colorScheme.tertiary) else Modifier)) {
         content(drag)
         drag.Menu()
     }

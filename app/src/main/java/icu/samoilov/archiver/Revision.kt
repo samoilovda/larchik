@@ -2,7 +2,10 @@ package icu.samoilov.archiver
 
 import icu.samoilov.archiver.engine.Archive
 import icu.samoilov.archiver.engine.Entry
+import icu.samoilov.archiver.engine.within
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -21,6 +24,39 @@ class Revision private constructor(val archive: Archive, private val edits: List
 
     fun remove(path: String) = Revision(archive, edits + Change(path.trim('/'), emptyList()))
     fun undo(index: Int) = Revision(archive, edits.toMutableList().apply { removeAt(index) })
+
+    internal suspend fun edit(paths: Set<String>, restore: Boolean): Revision {
+        val context = currentCoroutineContext()
+        if (!restore) {
+            val removed = rows.mapNotNullTo(hashSetOf()) { row ->
+                context.ensureActive()
+                row.entry.path.takeIf { row.state == State.Removed }
+            }
+            return Revision(archive, edits + paths.mapNotNull {
+                context.ensureActive()
+                if (it in removed) null else Change(it, emptyList())
+            })
+        }
+        // A folder may only exist in the names of its children.
+        val keys = paths.mapTo(hashSetOf()) { context.ensureActive(); it.storageKey() }
+        val undo = rows.mapNotNullTo(hashSetOf()) { row ->
+            context.ensureActive()
+            row.change?.takeIf { row.entry.path.storageKey().within(keys) }
+        }
+        return Revision(archive, edits.filterIndexed { i, _ -> context.ensureActive(); i !in undo })
+    }
+
+    internal suspend fun states(): Map<String, State> {
+        val states = hashMapOf<String, State>()
+        for (row in rows) {
+            currentCoroutineContext().ensureActive()
+            val path = row.entry.path.trimEnd('/')
+            states[path] = row.state
+            val index = row.change ?: continue
+            if (row.state == State.Removed && edits[index].files.isEmpty()) states[edits[index].path] = State.Removed
+        }
+        return states
+    }
 
     private suspend fun change(path: String, root: File): Change {
         require(path.split('/').none { it == ".." || it == "." || it.isEmpty() })

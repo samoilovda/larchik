@@ -92,7 +92,7 @@ private val seconds = DateTimeFormatter.ofPattern("dd.MM.yy HH:mm:ss")
 private fun toSeconds(time: Long): String = seconds.format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()))
 
 @Composable
-internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> Unit)?, switch: @Composable () -> Unit, frame: Frame) {
+internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> Unit)?, menu: @Composable MoreScope.() -> Unit, switch: @Composable () -> Unit, frame: Frame) {
     val folder = model.folder ?: return
     val actions = model.actions
     val search = actions.search
@@ -104,7 +104,7 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
             if (search == null) actions.startSearch() else actions.endSearch()
         }
     }
-    if (model.active.picking) PickedBar(model, remember(files) { files.map { it.path } }) {
+    if (model.active.picking) PickedBar(model, remember(files) { files.map { it.path } }, menu) {
         switch()
         val single = model.selected.singleOrNull()
         if (search != null && single != null && !model.choosing) Tool(Icons.Outlined.FolderOpen, stringResource(R.string.show_in_folder)) { model.reveal(File(single)) }
@@ -119,6 +119,7 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
         OrderButton(model.order, model::sortBy)
         if (extra == null) ViewButton(model)
         More {
+            menu()
             if (!model.choosing) {
                 if (carried == null) item(R.string.select_files, Icons.Outlined.CheckBoxOutlineBlank) { model.active.selecting = true }
                 item(R.string.new_folder, Icons.Outlined.CreateNewFolder) { keys.naming = "" }
@@ -146,6 +147,12 @@ internal fun FilesBottom(model: ArchiverModel, wide: Boolean) {
     val actions = model.actions
     val carried = actions.carried
     when {
+        model.adding != null -> Bottom {
+            Buttons(
+                { OutlinedButton(model::cancelAdding, it) { Text(stringResource(R.string.cancel)) } },
+                { Button(model::addSelected, it, enabled = model.selected.isNotEmpty()) { Text(stringResource(R.string.add_files)) } },
+            )
+        }
         carried != null && !model.choosing -> CarryBar(actions, carried, model.folder ?: return)
         model.selected.isNotEmpty() -> PickedActions(model, wide)
         actions.thrown.isNotEmpty() -> Bottom { Undo(actions) }
@@ -486,6 +493,7 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
             val files by key(picked) { produceState(false) { value = withContext(Dispatchers.IO) { picked.all { ensureActive(); File(it).isFile } } } }
             if (files && single != null && single.appFile()) item(R.string.install, Icons.Outlined.InstallMobile) { model.openArchive(single) }
             if (files && archives) item(R.string.inside_archives, Icons.Outlined.Search, model::searchInside)
+            if (files) item(R.string.make_sums, Icons.Outlined.Tag, model::makeSums)
             if (files) item(R.string.share, Icons.Outlined.Share) { model.shareSelected() }
             if (!files || picked.size > ArchiverModel.SHARED) item(R.string.compress_share, Icons.Outlined.Share) { model.compressSelected(share = true) }
             if (single != null && (actions.search?.info ?: model.page.info)[single]?.folder == true) Pin(model, single)

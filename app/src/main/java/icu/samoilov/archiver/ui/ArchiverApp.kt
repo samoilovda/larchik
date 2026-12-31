@@ -46,6 +46,8 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         val picker = model.picker
         val result = model.result
         val viewing = model.viewing
+        val compare = model.comparison
+        val sums = model.sums
         // What was on screen stays there until the next folder is read: an empty screen in between would blink.
         var home by remember(model.active) { mutableStateOf(model.active.start) }
         if (folder == null || model.page.files != null) SideEffect { home = model.active.start }
@@ -56,7 +58,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
             viewing is ArchiverModel.Pictures -> Screen.Pictures
             viewing is ArchiverModel.Document -> Screen.Pdf
             viewing is ArchiverModel.Page -> Screen.Text
-            result != null -> Screen.Blocked
+            result != null || compare != null || sums != null -> Screen.Blocked
             archive != null -> Screen.Archive
             inside != null -> Screen.Hits
             model.actions.trash != null || !model.hasAccess -> Screen.Blocked
@@ -71,6 +73,8 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
                     viewing is ArchiverModel.Pictures -> PicturesScreen(model, viewing, host)
                     viewing is ArchiverModel.Document -> DocumentScreen(model, viewing, host)
                     viewing is ArchiverModel.Page -> PageScreen(model, viewing, host)
+                    sums != null -> SumsScreen(model, sums, host)
+                    compare != null -> CompareScreen(model, compare, host)
                     // One archive needs no access to all the files: it is read from a copy and goes to Downloads.
                     !model.hasAccess && result == null && archive == null && folder == null -> Access(askAccess, model::openUri) { model.receive(it, compress = true) }
                     result != null -> ResultScreen(model, result, host)

@@ -43,6 +43,7 @@ internal class Panel {
     val lists = HashMap<String, LazyListState>()
     fun list(of: String) = lists.getOrPut(of, ::LazyListState)
 
+    var revision by mutableStateOf<Revision?>(null)
     var archive by mutableStateOf<ArchiverModel.OpenArchive?>(null)
     val start get() = folder == null && archive == null
     /** Somebody went back to the recent archives here, and it is not a pane that has not been used yet. */
@@ -53,7 +54,7 @@ internal class Panel {
     var inside by mutableStateOf<Inside?>(null)
 
     val copies = mutableSetOf<File>()
-    fun forget() { nested.clear(); innerPaths.clear(); copies.clear() }
+    fun forget() { revision = null; nested.clear(); innerPaths.clear(); copies.clear() }
 
     fun leave(open: ArchiverModel.OpenArchive) {
         archive = open.outer

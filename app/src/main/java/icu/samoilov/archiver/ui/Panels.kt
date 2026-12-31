@@ -34,6 +34,7 @@ import icu.samoilov.archiver.Panel
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Transfer
 import icu.samoilov.archiver.destination
+import icu.samoilov.archiver.accepts
 
 internal val LocalCompact = compositionLocalOf { false }
 
@@ -44,14 +45,14 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
     val compact = with(LocalDensity.current) { window.height.toDp() < 500.dp }
     val active = model.active
     val open = active.archive
-    val panels = model.panels.visible(both)
+    val panels = if (model.adding != null) listOf(active) else model.panels.visible(both)
     if (both && panels.size == 1) {
         if (model.busy == null) LaunchedEffect(active) { model.showOther() }
         if (active.start) { HomeScreen(model, snackbar, wide); return }
     }
 
     val rows = panels.associateWith { panel ->
-        key(panel) { panel.archive?.let { archiveRows(model, it) } }
+        key(panel) { panel.archive?.let { archiveRows(model, it, panel.revision) } }
     }
     val width = with(LocalDensity.current) {
         val insets = WindowInsets.safeDrawing
@@ -64,9 +65,17 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
         item(label, icon, model::nextView)
         if (both) item(R.string.one_panel, Icons.Outlined.CropSquare) { model.split(false) }
     })
+    val menu: @Composable MoreScope.() -> Unit = {
+        if (both && panels.none { it.start }) item(R.string.compare_panels, Icons.Outlined.CompareArrows, model::compare)
+    }
     val switch = @Composable {
         if (both && active.selected.isNotEmpty() && model.actions.carried == null) {
             val transfer = remember(active, active.selected, active.archive) { Transfer(active, active.selected) }
+            if (model.panels.other.accepts(transfer)) {
+                val target = model.panels.other.archive!!
+                Across(R.string.copy, R.string.copy_other, target.source.name, target.source.path + "/" + target.path,
+                    144.dp, active === model.panels.both.first()) { model.across(transfer, true) }
+            }
             model.panels.other.destination(transfer)?.let { target ->
                 // Up to five icons and the selection count share the bar with the two buttons.
                 val room = ((width - 400.dp) / 2).coerceIn(80.dp, 240.dp)
@@ -88,9 +97,9 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
             topBar = { key(active) { Column {
                 when {
-                    open != null -> ArchiveTop(model, open, rows.getValue(active)!!, extra, switch, frame)
+                    open != null -> ArchiveTop(model, open, rows.getValue(active)!!, extra, menu, switch, frame)
                     active.start -> RecentTop(model, wide, both)
-                    else -> FilesTop(model, extra, switch, frame)
+                    else -> FilesTop(model, extra, menu, switch, frame)
                 }
                 if (both && active.picking) Heads(model, pathsOnly = true) {}
             } } },

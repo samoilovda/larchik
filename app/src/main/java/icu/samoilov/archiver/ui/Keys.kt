@@ -32,13 +32,13 @@ import kotlinx.coroutines.withContext
 internal enum class Screen { Files, Recent, Archive, Hits, Pictures, Pdf, Text, Blocked }
 internal enum class Command {
     Left, Right, Up, Down, Home, End, PageUp, PageDown, Open, Toggle, All, Switch, Parent, CopyAcross, MoveAcross,
-    Copy, Cut, Paste, Rename, Delete, Find, NewFolder, Escape, List, Ignore;
+    Copy, Cut, Paste, Rename, Delete, Find, ComparePanels, NextMatch, PreviousMatch, NewFolder, Escape, List, Ignore;
     val movement get() = this <= PageDown
 }
 
 internal fun command(
     code: Int, screen: Screen, ctrl: Boolean = false, shift: Boolean = false, alt: Boolean = false,
-    both: Boolean = false, field: Boolean = false, button: Boolean = false, busy: Boolean = false, repeat: Boolean = false, grid: Boolean = false,
+    both: Boolean = false, field: Boolean = false, button: Boolean = false, busy: Boolean = false, repeat: Boolean = false, grid: Boolean = false, revising: Boolean = false,
 ): Command? {
     if (screen == Screen.Blocked || code == KEYCODE_BACK) return null
     val enter = code == KEYCODE_ENTER || code == KEYCODE_NUMPAD_ENTER || code == KEYCODE_DPAD_CENTER
@@ -47,6 +47,9 @@ internal fun command(
     val archive = screen == Screen.Archive
     val action = when {
         plain && code == KEYCODE_ESCAPE -> Command.Escape
+        screen == Screen.Text && ctrl && !shift && !alt && code == KEYCODE_F -> Command.Find
+        screen == Screen.Text && field && enter && !ctrl && !alt -> if (shift) Command.PreviousMatch else Command.NextMatch
+        ctrl && !shift && !alt && both && (files || archive) && code == KEYCODE_D -> Command.ComparePanels
         field -> if (plain && (enter || code == KEYCODE_DPAD_DOWN)) Command.List else null
         button && plain && (enter || code == KEYCODE_SPACE || code in KEYCODE_DPAD_UP..KEYCODE_DPAD_RIGHT) -> null
         screen == Screen.Pictures -> when {
@@ -73,7 +76,7 @@ internal fun command(
             KEYCODE_A -> Command.All
             KEYCODE_C -> Command.Copy.takeUnless { archive }
             KEYCODE_X -> Command.Cut.takeUnless { archive }
-            KEYCODE_V -> Command.Paste.takeIf { files }
+            KEYCODE_V -> Command.Paste.takeIf { files || archive && revising }
             else -> null
         }
         alt && !ctrl && !shift && code == KEYCODE_DPAD_UP -> Command.Parent
@@ -160,6 +163,8 @@ internal class Keys {
     var search: FocusRequester? = null
     var list: KeyList? = null
     var pager: PagerState? = null
+    var text: ((Command) -> Unit)? = null
+    var findingText = false
     var mouse = false
 }
 
@@ -334,8 +339,8 @@ internal fun Modifier.keyboard(model: ArchiverModel, keys: Keys, both: Boolean, 
         val code = event.keyCode
         val busy = model.busy != null
         val action = if (event.action != ACTION_DOWN || event.isMetaPressed || keys.menu != null) null else command(
-            code, screen, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed, both, keys.field != null,
-            keys.tabbed && keys.row == null, busy, event.repeatCount != 0, keys.list?.state is LazyGridState,
+            code, screen, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed, both, keys.field != null || keys.findingText,
+            keys.tabbed && keys.row == null, busy, event.repeatCount != 0, keys.list?.state is LazyGridState, model.active.revision != null,
         )
         if (action == null && event.action == ACTION_DOWN && code == KEYCODE_TAB) keys.tabbed = true
         if (action != null && action != Command.Ignore) {
@@ -380,7 +385,8 @@ internal fun Modifier.keyboard(model: ArchiverModel, keys: Keys, both: Boolean, 
 
 private fun Keys.execute(model: ArchiverModel, action: Command, shift: Boolean, both: Boolean, screen: Screen) = with(model) {
     if (viewing != null) {
-        if (action == Command.Escape) back()
+        if (screen == Screen.Text) text?.invoke(action)
+        else if (action == Command.Escape) back()
         else pager?.let { it.requestScrollToPage(action.move(it.currentPage, it.pageCount - 1, 1)) }
         return
     }
@@ -389,6 +395,7 @@ private fun Keys.execute(model: ArchiverModel, action: Command, shift: Boolean, 
     val carrying = actions.carried != null
     visible = true
     when (action) {
+        Command.ComparePanels -> compare()
         Command.Switch -> activate(panels.other)
         Command.Escape -> when {
             screen == Screen.Hits -> back()
@@ -397,6 +404,7 @@ private fun Keys.execute(model: ArchiverModel, action: Command, shift: Boolean, 
             open == null && actions.search != null -> actions.endSearch()
             selected.isNotEmpty() -> dropPicked()
             carrying -> actions.dropCarried()
+            active.revision != null -> leaveRevision()
         }
         Command.Parent -> if (screen == Screen.Hits) back() else upLevel(both)
         Command.Find -> when {
@@ -409,7 +417,7 @@ private fun Keys.execute(model: ArchiverModel, action: Command, shift: Boolean, 
             else -> actions.startSearch()
         }
         Command.NewFolder -> naming = ""
-        Command.Paste -> actions.put()
+        Command.Paste -> if (active.revision != null) pasteIntoCopy() else actions.put()
         else -> {
             if (rows == null || rows.current == null && (rows.key in active.cursors || revealed != null)) return
             val at = rows.here()

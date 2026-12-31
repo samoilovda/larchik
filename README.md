@@ -33,6 +33,18 @@ The certificate it is signed with has the SHA-256 `4849fee2fdf6621160eda7f5f9545
 
 > Version 0.1.1 is an early one, tested on one phone (Poco F5) and an emulator. Keep copies of what matters.
 
+## Changed ZIP copies and comparisons
+
+In a ZIP, choose **Make a changed copy**. Select entries to remove or put back. Add files to the current folder from the picker or the other pane. **Save a new archive** leaves the original in place. Split, damaged and password-protected archives cannot be edited.
+
+With two panes open, press **Ctrl+D** to compare folders or archives. The arrow points from the source to the destination. Swap the sides to reverse it. Only checked new and changed rows in the current filters are copied, and only into a folder. Previous versions go to the trash. Undo restores them beside the new files.
+
+## Text, tables and checksums
+
+Use **Ctrl+F** in text, **Enter** or **Shift+Enter** to move between matches and **Esc** to close search. CSV and TSV files open as tables. Choose a separator, tap a cell to read or copy it, or switch to text.
+
+Select files and choose **Make a .sha256**. Open a `.sha256`, `.sha256sum` or `sha256sum.txt` file in its folder to check the files listed in it. Problems appear first.
+
 ## Keyboard and mouse
 
 | Keys | Action |

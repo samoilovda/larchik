@@ -22,9 +22,12 @@ internal class Transfer(val from: Panel, paths: Collection<String>) {
 
 internal fun Panel.drag(path: String) = Transfer(this, if (path in selected) selected else listOf(path))
 
+internal fun Panel.accepts(transfer: Transfer?) = revision != null && archive != null &&
+    transfer != null && transfer.from !== this && transfer.from.revision == null && transfer.paths.isNotEmpty()
+
 /** A folder row takes the drop itself. A file row stands for the folder it lies in: a full list leaves no other place to aim at. */
 internal fun Panel.destination(transfer: Transfer?, row: File? = null, directory: Boolean = false): File? {
-    if (archive != null || choosing || folder == null) return null
+    if (transfer?.from?.revision != null || archive != null || choosing || folder == null) return null
     val into = if (directory) row else folder.takeIf { transfer == null || transfer.from !== this }
     if (into == null) return null
     return into.takeIf { transfer == null || transfer.allows(it) }

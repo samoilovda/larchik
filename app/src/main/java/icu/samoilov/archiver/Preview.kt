@@ -26,7 +26,9 @@ object Preview {
 
     private fun kind(name: String) = name.substringAfterLast('.', "").lowercase()
     fun isPicture(name: String) = kind(name) in pictures
-    fun isText(name: String) = kind(name) in texts || name.substringAfterLast('/').lowercase() in setOf("readme", "license", "changelog")
+    fun isTable(name: String) = kind(name) in setOf("csv", "tsv")
+    fun isSum(name: String) = kind(name) in setOf("sha256", "sha256sum") || name.substringAfterLast('/').equals("sha256sum.txt", true)
+    fun isText(name: String) = isSum(name) || kind(name) in texts || name.substringAfterLast('/').lowercase() in setOf("readme", "license", "changelog")
 
     fun hasColumns(name: String) = kind(name) in columns
 
@@ -77,6 +79,18 @@ object Preview {
         val lines: List<String> = whole.lines()
         /** For the screen. */
         val rows: List<String> = if (lines.none { it.length > LINE }) lines else lines.flatMap { if (it.length > LINE) it.chunked(LINE) else listOf(it) }
+        val offsets = IntArray(rows.size).also { starts ->
+            var at = 0
+            rows.forEachIndexed { i, row ->
+                starts[i] = at
+                at += row.length
+                if (whole.getOrNull(at) == '\r') at++
+                if (whole.getOrNull(at) == '\n') at++
+            }
+        }
+
+        fun rowAt(offset: Int) = offsets.binarySearch(offset).let { if (it >= 0) it else -it - 2 }
+
         /** Read in a wrong encoding it has holes, and saving it would lose what was there. */
         val broken = '\uFFFD' in whole
     }

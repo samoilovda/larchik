@@ -19,7 +19,8 @@ object Compare {
     data class Folder(val root: File) : Side
     data class Inside(val entries: List<Entry>, val path: String = "") : Side
     enum class Verdict { OnlyLeft, OnlyRight, Different, Same, Unsure }
-    data class Item(val path: String, val folder: Boolean, val size: Long?, val crc: Long? = null, val file: File? = null)
+    data class Item(val path: String, val folder: Boolean, val size: Long?, val crc: Long? = null, val file: File? = null,
+        val modified: Long? = null, val date: String? = null)
     data class Row(val left: Item?, val right: Item?, val verdict: Verdict)
     class Result(val rows: List<Row>) {
         val counts = rows.groupingBy { it.verdict }.eachCount()
@@ -74,9 +75,10 @@ object Compare {
                 fun path(file: File) = file.relativeTo(side.root).invariantSeparatorsPath
                 walk(side.root, { tree.add(Item(path(it), true, null, file = it), failed = true) }) { file, info ->
                     if (file != side.root) {
+                        if (file.name.startsWith(".larchik-", true)) return@walk false
                         val name = path(file)
                         progress(name)
-                        tree.add(Item(name, info.isDirectory, info.size(), file = file))
+                        tree.add(Item(name, info.isDirectory, info.size(), file = file, modified = info.lastModifiedTime().toMillis()))
                     }
                     true
                 }
@@ -89,7 +91,7 @@ object Compare {
                     val path = entry.path.removePrefix(prefix).trimEnd('/')
                     if (path.isEmpty()) continue
                     progress(path)
-                    tree.add(Item(path, entry.isFolder, entry.size, entry.crc?.takeIf { it.length == 8 }?.toLongOrNull(16)))
+                    tree.add(Item(path, entry.isFolder, entry.size, entry.crc?.takeIf { it.length == 8 }?.toLongOrNull(16), date = entry.modified))
                 }
             }
         }
@@ -97,7 +99,7 @@ object Compare {
         return tree
     }
 
-    suspend fun compare(left: Side, right: Side, progress: (String) -> Unit = {}): Result = withContext(Dispatchers.IO) {
+    suspend fun compare(left: Side, right: Side, completed: (Row) -> Unit = {}, progress: (String) -> Unit = {}): Result = withContext(Dispatchers.IO) {
         val a = tree(left, progress)
         val b = tree(right, progress)
         val buffer = ByteArray(64 * 1024)
@@ -145,7 +147,7 @@ object Compare {
                     }
                 }
             }
-            Row(x, y, verdict)
+            Row(x, y, verdict).also(completed)
         }
         Result(rows)
     }

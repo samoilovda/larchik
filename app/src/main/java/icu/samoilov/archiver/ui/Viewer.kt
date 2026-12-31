@@ -8,28 +8,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.Rotate90DegreesCw
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,32 +35,27 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import icu.samoilov.archiver.ArchiverModel
-import icu.samoilov.archiver.Preview
 import icu.samoilov.archiver.R
+import icu.samoilov.archiver.Preview
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** What can be done with the thing on show. */
 @Composable
-private fun Actions(model: ArchiverModel, item: ArchiverModel.Shown, more: @Composable MoreScope.() -> Unit = {}) {
+internal fun Actions(model: ArchiverModel, item: ArchiverModel.Shown, more: @Composable MoreScope.() -> Unit = {}) {
     Tool(Icons.Outlined.Share, stringResource(R.string.share)) { model.shareShown(item) }
     // A file of the phone is where it should be already.
     item.entry?.let { entry -> Tool(Icons.Outlined.SaveAlt, stringResource(R.string.extract_shown)) { model.extractShown(entry) } }
@@ -129,7 +117,7 @@ private fun Leaves(
             },
             navigationIcon = { BackButton { model.back() } },
             actions = {
-                if (!pages) ArchiverModel.photoKey(shown, model.result)?.let { key ->
+                if (!pages && model.comparison == null) ArchiverModel.photoKey(shown, model.result)?.let { key ->
                     val picked = model.isPicked(key)
                     Tool(if (picked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, stringResource(R.string.pick_photo), checked = picked) { model.toggle(key) }
                 }
@@ -233,43 +221,4 @@ private const val CLOSER = 3f
 private fun Modifier.turned(quarters: Int) = layout { inner, room ->
     val it = inner.measure(if (quarters % 2 == 0) room else Constraints.fixed(room.maxHeight, room.maxWidth))
     layout(room.maxWidth, room.maxHeight) { it.placeWithLayer((room.maxWidth - it.width) / 2, (room.maxHeight - it.height) / 2) { rotationZ = 90f * quarters } }
-}
-
-/** A text in whatever encoding it was written. */
-@Composable
-fun PageScreen(model: ArchiverModel, page: ArchiverModel.Page, snackbar: @Composable () -> Unit) = Scaffold(
-    topBar = { Bar(page.item.name, { model.back() }) { Actions(model, page.item) {
-        DropdownMenuItem({ Text(stringResource(R.string.wrap)) }, { model.wrapLines(!model.wrap) }, Modifier.semantics { selected = model.wrap }, leadingIcon = { Checkbox(model.wrap, null) })
-        if (page.whole) {
-            item(R.string.copy_text, Icons.Outlined.ContentCopy, model::copyText)
-            if (page.text.old) item(R.string.save_utf8, Icons.Outlined.Translate, model::saveUtf8)
-        }
-    } } },
-    snackbarHost = snackbar,
-) { padding ->
-    val context = LocalContext.current
-    Column(Modifier.padding(padding).fillMaxSize()) {
-        page.text.encoding?.let { Encodings(it, page.text.samples, R.string.text_in, R.string.text_title, model::readAs) }
-        if (!page.whole) Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            FilterChip(!page.end, { if (page.end) model.readFrom(false) }, { Text(stringResource(R.string.text_start)) })
-            FilterChip(page.end, { if (!page.end) model.readFrom(true) }, { Text(stringResource(R.string.text_end)) })
-            Text(stringResource(R.string.text_part, size(context, page.bytes.size.toLong()), size(context, page.size)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        val wrap = model.wrap
-        // Columns only stand under each other in letters of one width.
-        val style = LocalTextStyle.current.let { if (!wrap || Preview.hasColumns(page.item.name)) it.copy(fontFamily = FontFamily.Monospace) else it }
-        val rows = page.text.rows
-        val list = key(page.file, page.end) { rememberLazyListState() }
-        SelectionContainer {
-            if (wrap) LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(16.dp, 8.dp)) { items(rows) { Text(it, style = style) } }
-            else {
-                val measurer = rememberTextMeasurer()
-                // A list does not know how wide the rows out of sight are.
-                val width = remember(rows, style) { rows.sortedByDescending { it.length }.take(3).maxOf { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width } }
-                Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
-                    LazyColumn(Modifier.fillMaxHeight().width(with(LocalDensity.current) { width.toDp() } + 40.dp), list, contentPadding = PaddingValues(16.dp, 8.dp)) { items(rows) { Text(it, style = style, softWrap = false, maxLines = 1) } }
-                }
-            }
-        }
-    }
 }

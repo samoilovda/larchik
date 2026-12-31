@@ -2,6 +2,9 @@
 
 package icu.samoilov.archiver.ui
 
+import icu.samoilov.archiver.Revision
+import androidx.compose.ui.text.style.TextDecoration
+
 import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -233,7 +236,7 @@ fun Crumbs(above: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier,
 @Composable
 fun FileRow(
     name: String, folder: Boolean, details: String, modifier: Modifier = Modifier, size: String = "", locked: Boolean = false, detailed: Boolean = false,
-    picked: Boolean? = null, card: Boolean = false, onPick: (() -> Unit)? = null, onHold: (() -> Unit)? = onPick, picture: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+    picked: Boolean? = null, card: Boolean = false, change: Revision.State? = null, onPick: (() -> Unit)? = null, onHold: (() -> Unit)? = onPick, picture: (@Composable () -> Unit)? = null, onClick: () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -256,7 +259,13 @@ fun FileRow(
                 if (picked != null) Checkbox(picked, null) else if (picture != null) picture() else Tile(name, folder, locked, small = detailed, card)
             }
             Column(Modifier.weight(1f).padding(vertical = if (detailed || compact) 4.dp else 8.dp)) {
-                Text(name, style = if (detailed) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, maxLines = if ((detailed || compact) && !large) 1 else 3, overflow = TextOverflow.MiddleEllipsis)
+                when (change) {
+                    Revision.State.New -> Text(stringResource(R.string.entry_new), color = colors.primary, style = MaterialTheme.typography.labelMedium)
+                    Revision.State.Replaced -> Text(stringResource(R.string.entry_replaced), color = colors.tertiary, style = MaterialTheme.typography.labelMedium)
+                    Revision.State.Removed -> Text(stringResource(R.string.entry_removed), color = colors.error, style = MaterialTheme.typography.labelMedium)
+                    else -> Unit
+                }
+                Text(name, textDecoration = if (change == Revision.State.Removed) TextDecoration.LineThrough else null, style = if (detailed) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, maxLines = if ((detailed || compact) && !large) 1 else 3, overflow = TextOverflow.MiddleEllipsis)
                 val under = listOf(if (large) size else "", details).filter { it.isNotEmpty() }.joinToString(" · ")
                 if (under.isNotEmpty()) Text(under, maxLines = if (compact && !large) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = faint)
             }

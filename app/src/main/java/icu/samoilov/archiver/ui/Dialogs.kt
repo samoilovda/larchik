@@ -46,6 +46,12 @@ private const val PROBLEMS = 20
 @Composable
 fun Dialogs(model: ArchiverModel) {
     InstallDialogs(model)
+    if (model.dropping) AlertDialog(
+        onDismissRequest = { model.dropping = false },
+        title = { Text(stringResource(R.string.drop_question)) },
+        confirmButton = { TextButton(model::dropRevision) { Text(stringResource(R.string.drop_changes)) } },
+        dismissButton = { TextButton({ model.dropping = false }) { Text(stringResource(R.string.cancel)) } },
+    )
     // Out of the way while a folder is being chosen for the archive.
     if (model.picker == null) model.creating?.let { CreateDialog(model, it) }
     // The work waits for the password, and its late window would cover the question.
@@ -155,6 +161,23 @@ fun Dialogs(model: ArchiverModel) {
 @Composable
 private fun CreateDialog(model: ArchiverModel, new: ArchiverModel.NewArchive) {
     val context = LocalContext.current
+    if (new.revising) {
+        AlertDialog(
+            onDismissRequest = model::dropNew,
+            title = { Text(stringResource(R.string.save_copy)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(new.stem, { model.change(new.copy(name = it)) }, label = { Text(stringResource(R.string.name)) },
+                        suffix = { Text(new.suffix) }, singleLine = true)
+                    Where(new.home, Modifier.fillMaxWidth(), model.hasAccess) { model.pickFolder(null) }
+                    Text(stringResource(R.string.keep_old))
+                }
+            },
+            confirmButton = { TextButton(model::create, enabled = new.ready) { Text(stringResource(R.string.save)) } },
+            dismissButton = { TextButton(model::dropNew) { Text(stringResource(R.string.cancel)) } },
+        )
+        return
+    }
     val inside by produceState<Triple<Int, Long, Boolean>?>(null, new.sources) {
         value = withContext(Dispatchers.IO) {
             var files = 0

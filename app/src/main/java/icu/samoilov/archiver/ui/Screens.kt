@@ -3,7 +3,10 @@
 package icu.samoilov.archiver.ui
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import icu.samoilov.archiver.Revision
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -212,10 +215,17 @@ internal fun InsideScreen(model: ArchiverModel, search: Inside, snackbar: @Compo
 
 internal class ArchiveRows(
     val open: ArchiverModel.OpenArchive, val shown: List<Entry>, val searching: Boolean, val totals: Map<String, Listing.Totals>?, val found: List<Entry>?,
+    val states: Map<String, Revision.State>,
 )
 
 @Composable
-internal fun archiveRows(model: ArchiverModel, open: ArchiverModel.OpenArchive): ArchiveRows {
+internal fun archiveRows(model: ArchiverModel, original: ArchiverModel.OpenArchive, revision: Revision?): ArchiveRows {
+    val preview by key(revision) { produceState<Pair<List<Entry>, Map<String, Revision.State>>?>(null) {
+        if (revision != null) value = withContext(Dispatchers.Default) {
+            revision.rows.map { ensureActive(); it.entry } to revision.states()
+        }
+    } }
+    val open = remember(original, preview) { preview?.let { original.copy(content = original.content.copy(entries = it.first)) } ?: original }
     val finding = open.finding
     val wanted = finding?.trim().orEmpty()
     var here by remember(open.content, open.path, model.order) { mutableStateOf<List<Entry>?>(null) }
@@ -234,7 +244,7 @@ internal fun archiveRows(model: ArchiverModel, open: ArchiverModel.OpenArchive):
     }
     val shown = if (wanted.isEmpty()) here.orEmpty() else found.orEmpty()
     val searching = if (wanted.isEmpty()) here == null else found == null
-    return ArchiveRows(open, shown, searching, totals, found)
+    return ArchiveRows(open, shown, searching, totals, found, preview?.second.orEmpty())
 }
 
 private fun above(model: ArchiverModel, open: ArchiverModel.OpenArchive): List<Pair<String, () -> Unit>> {
@@ -246,12 +256,12 @@ private fun above(model: ArchiverModel, open: ArchiverModel.OpenArchive): List<P
 }
 
 @Composable
-internal fun ArchiveTop(model: ArchiverModel, open: ArchiverModel.OpenArchive, rows: ArchiveRows, extra: (@Composable MoreScope.() -> Unit)?, switch: @Composable () -> Unit, frame: Frame) {
+internal fun ArchiveTop(model: ArchiverModel, open: ArchiverModel.OpenArchive, rows: ArchiveRows, extra: (@Composable MoreScope.() -> Unit)?, menu: @Composable MoreScope.() -> Unit, switch: @Composable () -> Unit, frame: Frame) {
     val finding = open.finding
     val wanted = finding?.trim().orEmpty()
     val shown = rows.shown
     val picking = model.selected.isNotEmpty()
-    if (picking) PickedBar(model, remember(shown) { shown.map { it.path } }) {
+    if (picking) PickedBar(model, remember(shown) { shown.map { it.path } }, menu) {
         switch()
         val single = model.selected.singleOrNull()
         if (wanted.isNotEmpty() && single != null) Tool(Icons.Outlined.FolderOpen, stringResource(R.string.show_in_folder)) { model.reveal(single) }
@@ -265,6 +275,13 @@ internal fun ArchiveTop(model: ArchiverModel, open: ArchiverModel.OpenArchive, r
         if (extra == null) ViewButton(model)
         More {
             extra?.invoke(this)
+            menu()
+            if (model.active.revision != null) {
+                if (model.actions.carried?.copy == true) item(R.string.copy_here, Icons.Outlined.ContentPaste, model::pasteIntoCopy)
+                item(R.string.end_changes, Icons.Outlined.Close, model::leaveRevision)
+                return@More
+            }
+            item(R.string.change_zip, Icons.Outlined.Edit, model::revise)
             if (open.source.appFile()) item(R.string.install, Icons.Outlined.InstallMobile) {
                 model.work(R.string.opening) { model.installs.review(open.source) {} }
             }
@@ -277,6 +294,7 @@ internal fun ArchiveTop(model: ArchiverModel, open: ArchiverModel.OpenArchive, r
 
 @Composable
 internal fun ArchiveBottom(model: ArchiverModel, open: ArchiverModel.OpenArchive, rows: ArchiveRows) {
+    model.active.revision?.let { Changes(model, it); return }
     val context = LocalContext.current
     val finding = open.finding
     val found = rows.found
@@ -351,6 +369,28 @@ internal fun ArchiveBottom(model: ArchiverModel, open: ArchiverModel.OpenArchive
 }
 
 @Composable
+private fun Changes(model: ArchiverModel, revision: Revision) = Bottom {
+    if (model.selected.isNotEmpty()) {
+        val remove = RowAction(R.string.remove_entry, Icons.Outlined.RemoveCircleOutline) { model.edit(false) }
+        val restore = RowAction(R.string.put_back, Icons.Outlined.Restore) { model.edit(true) }
+        RowMenu(listOf(remove, restore))
+        Buttons(
+            { OutlinedButton(restore.act, it) { Text(stringResource(restore.label)) } },
+            { Button(remove.act, it) { Text(stringResource(remove.label)) } },
+        )
+    } else {
+        val counts = revision.counts
+        Text(stringResource(R.string.change_count, counts[Revision.State.New] ?: 0, counts[Revision.State.Replaced] ?: 0,
+            counts[Revision.State.Removed] ?: 0), style = MaterialTheme.typography.bodySmall)
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), model::addShared)
+        Buttons(
+            { OutlinedButton({ if (model.hasAccess) model.chooseAdd() else picker.launch(arrayOf("*/*")) }, it) { Text(stringResource(R.string.add_files)) } },
+            { Button(model::nameCopy, it) { Text(stringResource(R.string.save_copy)) } },
+        )
+    }
+}
+
+@Composable
 internal fun ArchiveList(model: ArchiverModel, panel: Panel, rows: ArchiveRows, crumbs: Boolean, drag: Drag) {
     val open = rows.open
     val context = LocalContext.current
@@ -375,7 +415,7 @@ internal fun ArchiveList(model: ArchiverModel, panel: Panel, rows: ArchiveRows, 
             Text(stringResource(R.string.found, shown.size), color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!picking) TextButton({ model.activate(panel); model.pick(shown.map { it.path }) }) { Text(stringResource(R.string.pick_found, shown.size)) }
         }
-        open.content.encoding?.let {
+        if (panel.revision == null) open.content.encoding?.let {
             // One under the other when they do not fit: past the edge nobody would look for the button.
             FlowRow {
                 Encodings(it, open.content.samples, R.string.names, R.string.names_title, { encoding -> model.activate(panel); model.chooseEncoding(encoding) })
@@ -409,7 +449,7 @@ internal fun ArchiveList(model: ArchiverModel, panel: Panel, rows: ArchiveRows, 
                         else -> entry.modified.orEmpty()
                     },
                     size = if (bytes == null || entry.isFolder && !detailed && model.order.by != ArchiverModel.By.Size) "" else if (detailed) exactSize(bytes) else size(context, bytes),
-                    modifier = Modifier.row(list, model, entry.path), locked = entry.encrypted, detailed = detailed, picked = if (picking) panel.isPicked(entry.path) else null, onPick = { model.activate(panel); model.toggle(entry.path) }, onHold = { model.activate(panel); model.hold(entry.path, paths) },
+                    change = display.states[entry.path], modifier = Modifier.row(list, model, entry.path), locked = entry.encrypted, detailed = detailed, picked = if (picking) panel.isPicked(entry.path) else null, onPick = { model.activate(panel); model.toggle(entry.path) }, onHold = { model.activate(panel); model.hold(entry.path, paths) },
                 ) { model.activate(panel); if (picking && !keys.mouse) model.toggle(entry.path) else model.openEntry(entry, shown) }
             }
         }

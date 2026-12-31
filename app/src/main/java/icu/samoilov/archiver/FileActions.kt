@@ -43,7 +43,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     var askMerge by mutableStateOf<Ask?>(null); private set
 
     /** Just thrown away, and one tap brings it back. */
-    var thrown by mutableStateOf<List<Trash.Thrown>>(emptyList()); private set
+    var thrown by mutableStateOf<List<Trash.Thrown>>(emptyList()); internal set
     /** What is in the trash, or null when it is not on screen. */
     var trash by mutableStateOf<List<Trash.Thrown>?>(null); private set
 
