@@ -78,7 +78,7 @@ fn watch() {
         let now = STEPS.load(Relaxed);
         if now == usize::MAX { return; }
         idle = if now == last { idle + 1 } else { 0 };
-        if idle >= 8 {
+        if idle >= 60 {
             problem("The PDF took too long to read.");
             std::process::exit(4);
         }

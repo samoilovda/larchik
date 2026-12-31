@@ -102,7 +102,7 @@ pub fn load(path: &str, left: &mut usize) -> Result<(Document, Vec<Page>)> {
     let mut bytes = Vec::with_capacity(len as usize);
     file.take(*left as u64 + 1).read_to_end(&mut bytes)?;
     *left = left.checked_sub(bytes.len()).ok_or(LARGE)?;
-    let options = LoadOptions { strict: true, ..LoadOptions::with_max_decompressed_size(STREAM) };
+    let options = LoadOptions { strict: false, ..LoadOptions::with_max_decompressed_size(STREAM) };
     let mut doc = Document::load_mem_with_options(&bytes, options)?;
     drop(bytes);
     if doc.trailer.has(b"Encrypt") || doc.was_encrypted() {
