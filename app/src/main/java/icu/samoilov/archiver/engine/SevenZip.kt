@@ -14,7 +14,7 @@ class SevenZip(private val program: Program, private val cache: File, private va
         if (encoding != null) return raw.copy(encoding = encoding)
         val found = withContext(Dispatchers.Default) { NameDetector.detect(raw.entries.map { it.path }, languages()) }
         return when {
-            found != null -> list(file, password, table(found)).copy(encoding = found, sample = NameDetector.sample(raw.entries.map { it.path }))
+            found != null -> list(file, password, table(found)).copy(encoding = found, samples = NameDetector.samples(raw.entries.map { it.path }))
             raw.entries.any { NameDetector.isRaw(it.path) } -> list(file, password, null)
             else -> raw
         }

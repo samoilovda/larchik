@@ -80,7 +80,7 @@ enum class NameEncoding(val charsetName: String, val label: String) {
         return text.toString()
     }
 
-    /** What [sample] says in this encoding, see [Archive.sample]. */
+    /** What [sample] says in this encoding, see [Archive.samples]. */
     fun read(sample: String): String = decode(NameDetector.bytes(sample)).orEmpty().replace('\\', '/').trimEnd('/').substringAfterLast('/').ifEmpty { "\uFFFD" }
 
     companion object { val available by lazy { entries.filter { it.charset != null } } }

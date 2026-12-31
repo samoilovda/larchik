@@ -1,5 +1,7 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.Entry
+import icu.samoilov.archiver.engine.Archive
 import icu.samoilov.archiver.engine.Listing
 import icu.samoilov.archiver.engine.NameDetector
 import icu.samoilov.archiver.engine.NameEncoding
@@ -78,5 +80,22 @@ class NameEncodingTest {
         assertEquals(listOf("a/b"), Listing.children(entries, "a").map { it.path })
         assertEquals("a/b/c = d.txt", Listing.children(entries, "a/b").single().path)
         assertEquals(true, entries.last().encrypted)
+    }
+
+    @Test fun samplesFromDifferentFolders() {
+        fun raw(name: String) = NameDetector.raw(name.toByteArray(NameEncoding.CyrillicDos.charset!!))
+        val names = listOf("А/Договор аренды.txt", "А/Акт сверки счетов.txt", "Б/Смета.txt", "Б/readme.txt", "В/Смета.txt", "plain/a.txt").map(::raw)
+        val samples = NameDetector.samples(names).map(NameEncoding.CyrillicDos::read)
+        assertEquals(3, samples.size); assertEquals(3, samples.distinct().size); assertEquals(true, "Смета.txt" in samples)
+        assertEquals(emptyList<String>(), NameDetector.samples(listOf("a.txt")))
+    }
+
+    @Test fun orderInAnArchive() {
+        fun entry(path: String, size: Long) = Entry(path, false, size, "2026-01-0$size", false)
+        val open = ArchiverModel.OpenArchive(java.io.File("a.zip"), java.io.File("."), Archive(java.io.File("a.zip"), listOf(entry("small/1.pdf", 1), entry("big/2.PDF", 5), entry("a.txt", 3), entry("b.txt", 4), entry("small/1.pdf", 1)), null, null, false, Archive.Core.Rust))
+        fun shown(order: ArchiverModel.Order) = open.shown(order).map { it.path }
+        assertEquals(listOf("big", "small", "a.txt", "b.txt"), shown(ArchiverModel.Order.Name)); assertEquals(listOf("small", "big", "b.txt", "a.txt"), shown(ArchiverModel.Order.NameBack))
+        assertEquals(listOf("big", "small", "b.txt", "a.txt"), shown(ArchiverModel.Order.Size)); assertEquals(listOf("small", "big", "a.txt", "b.txt"), shown(ArchiverModel.Order.SizeBack))
+        assertEquals(listOf("big/2.PDF", "small/1.pdf"), open.copy(finding = "*.pdf").found(ArchiverModel.Order.Name).map { it.path })
     }
 }

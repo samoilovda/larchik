@@ -27,7 +27,7 @@ class RustCore(private val program: Program, private val languages: () -> List<S
             // A lone backslash is no letter, and any encoding reads it the same.
             val choice = open.any { name -> name.any { it.code >= RAW_LETTERS } }
             val names = if (choice) encoding ?: NameDetector.detect(open, languages()) else null
-            Archive(source, stored.map { it.entry(names) }, names, password, damaged = result.code == PARTLY, Archive.Core.Rust, NameDetector.sample(open))
+            Archive(source, stored.map { it.entry(names) }, names, password, damaged = result.code == PARTLY, Archive.Core.Rust, NameDetector.samples(open))
         }
     }
 

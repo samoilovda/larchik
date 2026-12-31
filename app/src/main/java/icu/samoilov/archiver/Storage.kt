@@ -46,6 +46,46 @@ object Storage {
         return pieces.isNotEmpty() && pieces.last().length() == pieces.first().length()
     }
 
+    /** How the pieces of one archive are called: Photo.7z.001 and Photo.7z.002, book.part1.rar and book.part2.rar. */
+    private val numbered = Regex("""^(.+\.)(\d{3})()$|^(.+\.part)(\d+)(\.rar)$""", RegexOption.IGNORE_CASE)
+
+    /** The pieces known to be missing: there are later ones. Whether the last one here is the last nobody can tell. */
+    fun gaps(first: File): List<String> {
+        val (head, number, tail) = numbered.find(first.name)?.groupValues?.drop(1)?.chunked(3)?.first { it[0].isNotEmpty() } ?: return emptyList()
+        val all = first.parentFile?.list().orEmpty().mapNotNull { name ->
+            if (name.length < head.length + tail.length || !name.startsWith(head, ignoreCase = true) || !name.endsWith(tail, ignoreCase = true)) null
+            else name.substring(head.length, name.length - tail.length).takeIf { it.length in 1..4 && (tail.isNotEmpty() || it.length == 3) && it.all(Char::isDigit) }?.toInt()
+        }.toSet()
+        val last = (all + number.toInt()).max()
+        return (1..last).filter { it !in all && it != number.toInt() }.map { head + it.toString().padStart(number.length, '0') + tail }
+    }
+
+    /** The archive with all the pieces that lie beside it: one of them alone is of no use to anybody. */
+    fun pieces(first: File): List<File> {
+        if (!isSplit(first)) return listOf(first)
+        val name = first.name
+        val base = Regex.escape(name.replace(split, "").let { if (it == name) first.nameWithoutExtension else it })
+        val own = when {
+            name.endsWith(".001") -> Regex("""$base\.\d{3}""", RegexOption.IGNORE_CASE)
+            split.containsMatchIn(name) -> Regex("""$base\.part\d+\.rar""", RegexOption.IGNORE_CASE)
+            else -> Regex("""$base\.[rsz]\d\d""", RegexOption.IGNORE_CASE)
+        }
+        return listOf(first) + first.parentFile?.listFiles().orEmpty().filter { it != first && it.isFile && own.matches(it.name) }.sortedWith(compareBy(natural) { it.name })
+    }
+
+    /** Moves all the files below [from] into [into], which has no folders. Files of one name all stay. */
+    fun flatten(from: File, into: File) {
+        val next = HashMap<String, Int>()
+        for (file in from.walk().onEnter { it != into }.filter { it.isFile }.sortedWith(compareBy(natural) { it.path }).toList()) {
+            val dot = file.name.lastIndexOf('.').takeIf { it > 0 } ?: file.name.length
+            val key = file.name.lowercase()
+            // Counting on from the last number: a thousand files of one name would try them all over again.
+            val target = generateSequence(next[key] ?: 1) { it + 1 }.map { it to if (it == 1) into.resolve(file.name) else free(into, "${file.name.take(dot)} ($it)${file.name.drop(dot)}") }.first { !it.second.exists() }
+            next[key] = target.first + 1
+            if (!file.renameTo(target.second)) throw java.io.IOException("${file.name}: cannot be moved")
+        }
+    }
+
     /** Archives anywhere on the phone, the newest first. */
     fun recent(context: Context): List<Found> {
         val found = LinkedHashMap<String, Found>()

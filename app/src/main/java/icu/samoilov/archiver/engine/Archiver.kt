@@ -1,5 +1,6 @@
 package icu.samoilov.archiver.engine
 
+import icu.samoilov.archiver.Disk.fill
 import java.io.File
 
 class PasswordNeeded(val wrong: Boolean) : Exception()
@@ -35,8 +36,8 @@ data class Archive(
     /** Not all of it could be read: [entries] is what is left. */
     val damaged: Boolean,
     val core: Core,
-    /** A stored name to try encodings on, see [NameDetector.isRaw]. */
-    val sample: String? = null,
+    /** Stored names to try encodings on, see [NameDetector.isRaw]. */
+    val samples: List<String> = emptyList(),
 ) {
     /** The files among [paths] and in the folders among them, or all when it is empty. */
     fun files(paths: Collection<String>): List<Entry> {
@@ -87,7 +88,7 @@ class Archiver(programs: File, cache: File, languages: () -> List<String>) {
     /** Is there something to tell a spoilt file by? A tar has nothing, unless what it is packed with does. */
     fun hasSums(archive: Archive): Boolean {
         if (archive.entries.none { !it.isFolder && it.size != 0L && it.crc == null && !it.encrypted }) return true
-        val head = archive.file.inputStream().use { it.readNBytes(6) }
+        val head = archive.file.inputStream().use { input -> ByteArray(6).let { it.copyOf(input.fill(it)) } }
         fun starts(vararg mark: Int) = head.size >= mark.size && mark.indices.all { head[it].toInt() and 0xFF == mark[it] }
         return archive.core == Archive.Core.Rust && (starts(0x1F, 0x8B) || starts(0x42, 0x5A, 0x68) || starts(0xFD, 0x37, 0x7A, 0x58, 0x5A))
     }

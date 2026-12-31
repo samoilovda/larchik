@@ -143,9 +143,15 @@ object NameDetector {
     /** The bytes behind a name listed raw. */
     fun bytes(name: String) = ByteArray(name.length) { i -> name[i].code.let { if (it < 0x80) it else it - RAW_BASE }.toByte() }
 
-    /** The raw name that tells the most about its encoding: the one with the most letters to guess. */
-    fun sample(names: List<String>): String? =
-        names.asSequence().map { it.trimEnd('/').substringAfterLast('/') }.filter(::isRaw).maxByOrNull { name -> name.take(40).filter { it.code >= RAW_BASE + 0x80 }.toSet().size }
+    /** The raw names that tell the most about their encoding, those with the most letters to guess. Each from a folder of its own while there are any. */
+    fun samples(names: List<String>, most: Int = SAMPLES): List<String> {
+        val telling = names.asSequence().map { it.trimEnd('/') }.filter { isRaw(it.substringAfterLast('/')) }.distinct()
+            .map { path -> path to path.substringAfterLast('/').take(40).filter { it.code >= RAW_BASE + 0x80 }.toSet().size }.sortedByDescending { it.second }.map { it.first }.toList()
+        val folders = HashSet<String>()
+        val (first, rest) = telling.partition { folders.add(it.substringBeforeLast('/', "")) }
+        return (first + rest).asSequence().map { it.substringAfterLast('/') }.distinct().take(most).toList()
+    }
+    private const val SAMPLES = 3
 
     private fun split(bytes: ByteArray): List<ByteArray> {
         val parts = mutableListOf<ByteArray>()

@@ -76,6 +76,15 @@ fun Dialogs(model: ArchiverModel) {
             dismissButton = { TextButton({ model.answerPassword(null) }) { Text(stringResource(if (ask.archive != null) R.string.skip else R.string.cancel)) } },
         )
     }
+    model.gaps?.let { gaps ->
+        AlertDialog(
+            onDismissRequest = { model.gaps = null },
+            title = { Text(stringResource(R.string.gaps_title)) },
+            text = { Text(stringResource(R.string.gaps_text, model.listed(gaps.names))) },
+            confirmButton = { TextButton({ model.gaps = null; gaps.again() }) { Text(stringResource(R.string.again)) } },
+            dismissButton = { TextButton({ model.gaps = null; gaps.anyway() }) { Text(stringResource(R.string.open_anyway)) } },
+        )
+    }
     model.tested?.let { tested ->
         AlertDialog(
             onDismissRequest = { model.tested = null },
@@ -143,7 +152,7 @@ private fun CreateDialog(model: ArchiverModel, new: ArchiverModel.NewArchive) {
             }
         },
         confirmButton = {
-            TextButton(model::create, enabled = goodName(new.name)) { Text(stringResource(R.string.compress_now)) }
+            TextButton(model::create, enabled = goodName(new.name)) { Text(stringResource(if (new.share) R.string.compress_share else R.string.compress_now)) }
         },
         dismissButton = { TextButton(model::dropNew) { Text(stringResource(R.string.cancel)) } },
     )

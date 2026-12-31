@@ -6,18 +6,23 @@ import androidx.compose.ui.graphics.asImageBitmap
 import icu.samoilov.archiver.engine.NameDetector
 import icu.samoilov.archiver.engine.NameEncoding
 import java.io.File
+import java.io.RandomAccessFile
 
 /** What the app shows itself, so that nothing from an archive has to go to another app. */
 object Preview {
     private const val SIDE = 2400
-    /** Longer texts are for an app made for them. */
+    /** Of longer texts the beginning or the end is shown. */
     const val TEXT = 2L shl 20
+    /** Longer lines are shown in several: one of a megabyte would stop the screen. */
+    private const val LINE = 2000
 
     private val pictures = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
-    private val texts = setOf("txt", "md", "log", "csv", "tsv", "json", "xml", "ini", "cfg", "conf", "nfo", "diz", "srt", "yml", "yaml", "lrc", "cue", "m3u", "m3u8")
+    private val texts = setOf("txt", "md", "log", "csv", "tsv", "json", "xml", "ini", "cfg", "conf", "nfo", "diz", "srt", "yml", "yaml", "lrc", "cue", "m3u", "m3u8",
+        "css", "js", "py", "kt", "kts", "java", "c", "h", "cpp", "hpp", "cs", "go", "rs", "rb", "php", "sh", "bat", "cmd", "ps1", "sql", "toml", "properties", "gradle", "diff", "patch", "vtt", "ass")
 
     /** Columns and indents only show in letters of one width. */
-    private val columns = setOf("log", "json", "csv", "tsv", "xml", "ini", "cfg", "conf", "yml", "yaml", "nfo", "diz")
+    private val columns = setOf("log", "json", "csv", "tsv", "xml", "ini", "cfg", "conf", "yml", "yaml", "nfo", "diz",
+        "css", "js", "py", "kt", "kts", "java", "c", "h", "cpp", "hpp", "cs", "go", "rs", "rb", "php", "sh", "bat", "cmd", "ps1", "sql", "toml", "properties", "gradle", "diff", "patch")
 
     private fun kind(name: String) = name.substringAfterLast('.', "").lowercase()
     fun isPicture(name: String) = kind(name) in pictures
@@ -27,7 +32,7 @@ object Preview {
 
     fun isPdf(name: String) = kind(name) == "pdf"
     /** Whether it is worth trying: what is inside may still turn out to be something else. */
-    fun shows(name: String, size: Long) = isPicture(name) || isPdf(name) || isText(name) && size <= TEXT
+    fun shows(name: String) = isPicture(name) || isPdf(name) || isText(name)
 
     /** @return null for a file that only looks like a picture. */
     fun picture(file: File): ImageBitmap? = try {
@@ -40,8 +45,48 @@ object Preview {
         }.asImageBitmap()
     } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
 
-    /** @property sample a line to try encodings on, null when the text says itself what it is in */
-    class Text(val lines: List<String>, val encoding: NameEncoding?, val sample: String?)
+    /**
+     * The whole file, or [most] bytes from its beginning or [end], cut between lines.
+     * What is left out would only be half a letter or half a line.
+     */
+    fun bytes(file: File, end: Boolean = false, most: Int = TEXT.toInt()): ByteArray = RandomAccessFile(file, "r").use { input ->
+        val size = input.length()
+        if (size <= most) return ByteArray(size.toInt()).also(input::readFully)
+        val mark = ByteArray(2).also(input::readFully)
+        // Two bytes to a letter: a line does not end at just any byte 10.
+        val wide = mark[0] == 0xFF.toByte() && mark[1] == 0xFE.toByte() || mark[0] == 0xFE.toByte() && mark[1] == 0xFF.toByte()
+        val from = if (!end) 0 else (size - most).let { if (wide) it + it % 2 else it }
+        input.seek(from)
+        val part = ByteArray(minOf(most.toLong(), size - from).toInt()).also(input::readFully)
+        when {
+            wide -> if (end) mark + part else part.copyOf(part.size - part.size % 2)
+            end -> {
+                val line = part.indexOf('\n'.code.toByte())
+                // A line without an end is cut at the first byte that begins a letter.
+                part.copyOfRange(if (line in 0 until part.lastIndex) line + 1 else part.indices.first { it > 3 || part[it].toInt() and 0xC0 != 0x80 }, part.size)
+            }
+            else -> {
+                val line = part.lastIndexOf('\n'.code.toByte())
+                part.copyOf(if (line > 0) line else (part.lastIndex downTo part.size - 4).firstOrNull { part[it].toInt() and 0xC0 != 0x80 } ?: part.size)
+            }
+        }
+    }
+
+    /** @property whole the text as it is. @property samples lines to try encodings on, none when the text says itself what it is in. @property old not in UTF-8 */
+    class Text(val whole: String, val encoding: NameEncoding?, val samples: List<String>, val old: Boolean) {
+        val lines: List<String> = whole.lines()
+        /** For the screen. */
+        val rows: List<String> = if (lines.none { it.length > LINE }) lines else lines.flatMap { if (it.length > LINE) it.chunked(LINE) else listOf(it) }
+        /** Read in a wrong encoding it has holes, and saving it would lose what was there. */
+        val broken = '\uFFFD' in whole
+    }
+
+    /** What to write for a new file in UTF-8. Excel only believes a table with a mark, and an XML says itself what it is in. */
+    fun toUtf8(name: String, text: String): ByteArray = when (kind(name)) {
+        "csv", "tsv" -> byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + text.toByteArray()
+        "xml" -> text.replaceFirst(Regex("""^(\s*<\?xml[^>]*?encoding\s*=\s*["'])[^"']*"""), "$1UTF-8").toByteArray()
+        else -> text.toByteArray()
+    }
 
     /** @param chosen what the user picked, or null to detect it */
     fun text(bytes: ByteArray, languages: List<String>, chosen: NameEncoding? = null): Text {
@@ -52,10 +97,10 @@ object Preview {
             starts(0xFE, 0xFF) -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
             else -> NameEncoding.Utf8.decode(bytes).takeIf { chosen == null }
         }
-        if (declared != null) return Text(declared.lines(), null, null)
+        if (declared != null) return Text(declared, null, emptyList(), starts(0xFF, 0xFE) || starts(0xFE, 0xFF))
         // To the detector a line is a name like any other.
         val raw = NameDetector.raw(bytes).lines().map { it.trim() }.filter(NameDetector::isRaw)
         val encoding = chosen ?: NameDetector.detect(raw.take(400), languages) ?: NameEncoding.Utf8
-        return Text(encoding.decode(bytes).orEmpty().ifEmpty { String(bytes) }.lines(), encoding, NameDetector.sample(raw.take(400).map { it.replace('/', ' ').take(80) }))
+        return Text(encoding.decode(bytes).orEmpty().ifEmpty { String(bytes) }, encoding, NameDetector.samples(raw.take(400).map { it.replace('/', ' ').take(80) }), encoding != NameEncoding.Utf8)
     }
 }
