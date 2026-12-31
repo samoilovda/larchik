@@ -74,7 +74,7 @@ private val seconds = DateTimeFormatter.ofPattern("dd.MM.yy HH:mm:ss")
 private fun toSeconds(time: Long): String = seconds.format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()))
 
 @Composable
-internal fun FilesTop(model: ArchiverModel, switch: @Composable () -> Unit) {
+internal fun FilesTop(model: ArchiverModel, tight: Boolean, switch: @Composable () -> Unit, frame: Frame) {
     val folder = model.folder ?: return
     val actions = model.actions
     val search = actions.search
@@ -88,18 +88,22 @@ internal fun FilesTop(model: ArchiverModel, switch: @Composable () -> Unit) {
         if (search != null && single != null && !model.choosing) IconButton({ model.reveal(File(single)) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.show_in_folder)) }
         if (model.choosing) OrderButton(model.order, model::sortBy)
     }
-    else Bar(if (model.choosing) stringResource(R.string.choose_files) else model.title(folder), { model.back() }) {
+    else frame(if (model.choosing) stringResource(R.string.choose_files) else model.title(folder), above(model, folder)) {
         switch()
         IconButton({ if (search == null) actions.startSearch() else actions.endSearch() }) { Icon(if (search == null) Icons.Outlined.Search else Icons.Outlined.SearchOff, stringResource(if (search == null) R.string.find else R.string.stop_finding)) }
         OrderButton(model.order, model::sortBy)
-        DetailsButton(detailed, model::showDetails)
+        if (!tight) DetailsButton(detailed, model::showDetails)
         if (!model.choosing) More {
             item(R.string.new_folder, Icons.Outlined.CreateNewFolder) { naming = true }
             if (carried == null) item(R.string.trash, Icons.Outlined.DeleteOutline) { actions.openTrash() }
+            if (tight) rest(model)
         }
     }
     if (naming) NameDialog(R.string.new_folder, "", { naming = false }, actions::newFolder)
 }
+
+private fun above(model: ArchiverModel, folder: File) =
+    generateSequence(model.up(folder), model::up).toList().asReversed().map { up -> model.title(up) to { model.browse(up, model.choosing) } }
 
 @Composable
 internal fun FilesBottom(model: ArchiverModel) {
@@ -113,7 +117,7 @@ internal fun FilesBottom(model: ArchiverModel) {
 }
 
 @Composable
-internal fun FileList(model: ArchiverModel, panel: Panel, both: Boolean, drag: Drag) {
+internal fun FileList(model: ArchiverModel, panel: Panel, crumbs: Boolean, drag: Drag) {
     val at = panel.folder ?: return
     val held = remember { arrayOf<Pair<File, FolderPage>?>(null) }
     val unread = panel.page.files == null && panel.search == null
@@ -133,7 +137,7 @@ internal fun FileList(model: ArchiverModel, panel: Panel, both: Boolean, drag: D
     val files = read.orEmpty()
     val info = search?.info ?: page.info
     if (search != null) SearchField(search.text, panel.selected.isNotEmpty()) { model.activate(panel); actions.find(panel, it) }
-    else if (!both && folder != model.root) Crumbs(generateSequence(model.up(folder), model::up).toList().asReversed().map { up -> model.title(up) to { model.activate(panel); model.browse(up, model.choosing) } })
+    else if (crumbs && folder != model.root) Crumbs(above(model, folder))
     if (carried != null && panel === model.active) {
         val places by produceState(emptyList<File>(), actions.places, folder) {
             value = withContext(Dispatchers.IO) { actions.places.filter { it != folder && it.isDirectory } }

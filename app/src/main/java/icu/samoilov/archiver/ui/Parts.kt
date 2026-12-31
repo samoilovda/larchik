@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import icu.samoilov.archiver.ArchiverModel
@@ -55,10 +56,19 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun largeText() = LocalConfiguration.current.fontScale >= 1.3f
 
+internal val LocalBarHeight = compositionLocalOf { 56.dp }
+/** How much of the screen the buttons at the bottom take, in pixels. */
+internal val LocalBottomHeight = staticCompositionLocalOf { mutableIntStateOf(0) }
+
 @Composable
-fun Bar(title: String, back: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
-    expandedHeight = if (LocalCompact.current) 48.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
-    title = { Text(title, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
+fun Bar(title: String, back: (() -> Unit)?, above: List<Pair<String, () -> Unit>> = emptyList(), actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
+    expandedHeight = LocalBarHeight.current,
+    title = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (above.isNotEmpty()) Crumbs(above, Modifier.weight(1f, fill = false))
+            Text(title, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        }
+    },
     navigationIcon = { if (back != null) BackButton(back) },
     actions = actions,
 )
@@ -69,7 +79,7 @@ fun BackButton(back: () -> Unit) = IconButton(back) { Icon(Icons.AutoMirrored.Ou
 /** Takes the place of the title while something is picked. */
 @Composable
 fun PickedBar(model: ArchiverModel, all: List<String>, actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
-    expandedHeight = if (LocalCompact.current) 48.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
+    expandedHeight = LocalBarHeight.current,
     title = { Text(stringResource(R.string.picked, model.selected.size), maxLines = 1) },
     navigationIcon = { IconButton(model::dropPicked) { Icon(Icons.Outlined.Close, stringResource(R.string.drop_picked)) } },
     actions = { actions(); IconButton({ model.invert(all) }) { Icon(Icons.Outlined.FlipToBack, stringResource(R.string.invert)) }; IconButton({ model.pick(all) }) { Icon(Icons.Outlined.SelectAll, if (model.archive == null && model.actions.search != null) stringResource(R.string.pick_found, all.size) else stringResource(R.string.pick_all)) } },
@@ -109,10 +119,12 @@ fun DetailsButton(detailed: Boolean, change: (Boolean) -> Unit) = IconToggleButt
 /** What stays under the thumb: one main action, the rest around it. */
 @Composable
 fun Bottom(content: @Composable ColumnScope.() -> Unit) = Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-    Column(Modifier.fillMaxWidth()) {
+    val height = LocalBottomHeight.current
+    DisposableEffect(height) { onDispose { height.intValue = 0 } }
+    Column(Modifier.onSizeChanged { height.intValue = it.height }) { Column(Modifier.fillMaxWidth()) {
         HorizontalDivider()
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp, 8.dp), Arrangement.spacedBy(if (largeText()) 8.dp else 0.dp), content = content)
-    }
+    } }
 }
 
 /** Two buttons in a row, or one under the other when the text is large. The main one is by the thumb. */
@@ -123,10 +135,10 @@ fun Buttons(other: @Composable (Modifier) -> Unit, main: @Composable (Modifier) 
 
 /** The folders above this one, each a way back to it. */
 @Composable
-fun Crumbs(above: List<Pair<String, () -> Unit>>) {
+fun Crumbs(above: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier.fillMaxWidth()) {
     val scroll = rememberScrollState()
     LaunchedEffect(above.size, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-    Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.horizontalScroll(scroll).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         above.forEach { (name, go) ->
             Text(
                 name, Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = go).heightIn(min = 44.dp).wrapContentHeight().padding(horizontal = 8.dp),

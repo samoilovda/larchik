@@ -197,8 +197,16 @@ internal fun archiveRows(model: ArchiverModel, open: ArchiverModel.OpenArchive):
     return ArchiveRows(open, shown, searching, totals, found)
 }
 
+private fun above(model: ArchiverModel, open: ArchiverModel.OpenArchive): List<Pair<String, () -> Unit>> {
+    // The archives this one was found in come first.
+    val outer = generateSequence(open.outer) { it.outer }.toList().asReversed().map { it.source.name to { model.goOut(it) } }
+    if (open.path.isEmpty()) return outer
+    val names = open.path.split('/').dropLast(1)
+    return outer + (open.source.name to { model.goTo("") }) + names.mapIndexed { i, name -> name to { model.goTo(names.take(i + 1).joinToString("/")) } }
+}
+
 @Composable
-internal fun ArchiveTop(model: ArchiverModel, open: ArchiverModel.OpenArchive, rows: ArchiveRows, switch: @Composable () -> Unit) {
+internal fun ArchiveTop(model: ArchiverModel, open: ArchiverModel.OpenArchive, rows: ArchiveRows, tight: Boolean, switch: @Composable () -> Unit, frame: Frame) {
     val finding = open.finding
     val wanted = finding?.trim().orEmpty()
     val shown = rows.shown
@@ -209,12 +217,13 @@ internal fun ArchiveTop(model: ArchiverModel, open: ArchiverModel.OpenArchive, r
         val single = model.selected.singleOrNull()
         if (wanted.isNotEmpty() && single != null) IconButton({ model.reveal(single) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.show_in_folder)) }
     }
-    else Bar(open.path.substringAfterLast('/').ifEmpty { open.source.name }, { model.back() }) {
+    else frame(open.path.substringAfterLast('/').ifEmpty { open.source.name }, above(model, open)) {
         switch()
         IconButton({ model.find(if (finding == null) "" else null) }) { Icon(if (finding == null) Icons.Outlined.Search else Icons.Outlined.SearchOff, stringResource(if (finding == null) R.string.find else R.string.stop_finding)) }
         OrderButton(model.order, model::sortBy)
-        DetailsButton(detailed, model::showDetails)
+        if (!tight) DetailsButton(detailed, model::showDetails)
         More {
+            if (tight) rest(model)
             if (open.source.appFile()) item(R.string.install, Icons.Outlined.InstallMobile) {
                 model.work(R.string.opening) { model.installs.review(open.source) {} }
             }
@@ -297,7 +306,7 @@ internal fun ArchiveBottom(model: ArchiverModel, open: ArchiverModel.OpenArchive
 }
 
 @Composable
-internal fun ArchiveList(model: ArchiverModel, panel: Panel, rows: ArchiveRows, both: Boolean, drag: Drag) {
+internal fun ArchiveList(model: ArchiverModel, panel: Panel, rows: ArchiveRows, crumbs: Boolean, drag: Drag) {
     val open = rows.open
     val context = LocalContext.current
     val finding = open.finding
@@ -312,13 +321,7 @@ internal fun ArchiveList(model: ArchiverModel, panel: Panel, rows: ArchiveRows, 
     val detailed = model.detailed
     val picking = panel.selected.isNotEmpty()
     if (finding != null) SearchField(finding, picking) { model.activate(panel); panel.archive = open.copy(finding = it) }
-    // The archives this one was found in come first.
-    val outer = generateSequence(open.outer) { it.outer }.toList().asReversed().map { it.source.name to { model.goOut(it) } }
-    if (!both && finding == null && (open.path.isNotEmpty() || outer.isNotEmpty())) {
-        val names = open.path.split('/').dropLast(1)
-        val own = if (open.path.isEmpty()) emptyList() else listOf(open.source.name to { model.goTo("") }) + names.mapIndexed { i, name -> name to { model.goTo(names.take(i + 1).joinToString("/")) } }
-        Crumbs(outer + own)
-    }
+    if (crumbs && finding == null) above(model, open).takeIf { it.isNotEmpty() }?.let { Crumbs(it) }
     if (searching) SlowRead(Triple(open.source, open.path, wanted))
     else if (shown.isNotEmpty() && wanted.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Text(stringResource(R.string.found, shown.size), color = MaterialTheme.colorScheme.onSurfaceVariant)

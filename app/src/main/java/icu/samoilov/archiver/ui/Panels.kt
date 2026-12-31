@@ -59,14 +59,16 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, ope
                 }
             }
         }
-        if (wide) IconButton({ model.split(!model.two) }) {
+        if (wide && !(both && compact && active.selected.isEmpty())) IconButton({ model.split(!model.two) }) {
             Icon(if (both) Icons.Outlined.CropSquare else Icons.Outlined.ViewColumn, stringResource(if (both) R.string.one_panel else R.string.two_panels))
         }
     }
-    CompositionLocalProvider(LocalCompact provides compact) {
+    // Two panes need no title: their paths say it, and the buttons stand next to the one they are for.
+    val frame: Frame = { title, above, tools -> if (both) Heads(model, tools) else Bar(title, { model.back() }, if (wide) above else emptyList(), tools) }
+    CompositionLocalProvider(LocalCompact provides compact, LocalBarHeight provides if (both || compact) 48.dp else 56.dp) {
         Scaffold(
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-            topBar = { key(active) { if (open == null) FilesTop(model, switch) else ArchiveTop(model, open, rows.getValue(active)!!, switch) } },
+            topBar = { key(active) { if (open == null) FilesTop(model, both && compact, switch, frame) else ArchiveTop(model, open, rows.getValue(active)!!, both && compact, switch, frame) } },
             bottomBar = { key(active) { if (open == null) FilesBottom(model) else ArchiveBottom(model, open, rows.getValue(active)!!) } },
             snackbarHost = snackbar,
         ) { padding ->
@@ -81,10 +83,9 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, ope
                             }
                         }) { drag ->
                             Column(Modifier.fillMaxSize()) {
-                                if (both) Path(model, panel)
                                 val listing = rows[panel]
-                                if (listing == null) FileList(model, panel, both, drag)
-                                else ArchiveList(model, panel, listing, both, drag)
+                                if (listing == null) FileList(model, panel, !wide, drag)
+                                else ArchiveList(model, panel, listing, !wide, drag)
                             }
                         }
                     }
@@ -105,14 +106,34 @@ private fun Across(@androidx.annotation.StringRes label: Int, @androidx.annotati
     }
 }
 
+/** The line above the lists: a title, the folders above it, and the buttons. */
+internal typealias Frame = @Composable (String, List<Pair<String, () -> Unit>>, @Composable RowScope.() -> Unit) -> Unit
+
 @Composable
-private fun Path(model: ArchiverModel, panel: Panel) {
+private fun Heads(model: ArchiverModel, tools: @Composable RowScope.() -> Unit) = Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+    Row(Modifier.statusBarsPadding().height(IntrinsicSize.Min)) {
+        model.panels.both.forEachIndexed { index, panel ->
+            if (index > 0) VerticalDivider()
+            Path(model, panel, Modifier.weight(1f).fillMaxHeight(), tools)
+        }
+    }
+}
+
+/** What did not fit next to the path on a low screen. */
+@Composable
+internal fun MoreScope.rest(model: ArchiverModel) {
+    item(R.string.detailed, if (model.detailed) Icons.Outlined.ViewAgenda else Icons.Outlined.ViewHeadline) { model.showDetails(!model.detailed) }
+    item(R.string.one_panel, Icons.Outlined.CropSquare) { model.split(false) }
+}
+
+@Composable
+private fun Path(model: ArchiverModel, panel: Panel, modifier: Modifier, tools: @Composable RowScope.() -> Unit) {
     val active = model.active === panel
     val folder = panel.folder
     val open = panel.archive
     val label = stringResource(R.string.active_panel)
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().background(if (active) colors.primaryContainer else colors.surfaceVariant)
+    Row(modifier.background(if (active) colors.primaryContainer else colors.surfaceVariant)
         .clickable { model.activate(panel) }.semantics { if (active) stateDescription = label }, verticalAlignment = Alignment.CenterVertically) {
         val parent = folder?.let(model::up)
         if (parent != null || open != null) IconButton({
@@ -125,12 +146,12 @@ private fun Path(model: ArchiverModel, panel: Panel) {
             }
         }) {
             Icon(Icons.Outlined.ArrowUpward, stringResource(R.string.up_level))
-        } else Spacer(Modifier.width(12.dp))
+        } else BackButton { model.activate(panel); model.back() }
         val path = if (open == null) folder?.let { place(it) }.orEmpty()
             else (generateSequence(open) { it.outer }.toList().asReversed().map { it.source.name } + open.path).joinToString("/").trimEnd('/')
         Text(path, Modifier.weight(1f).heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically),
             style = MaterialTheme.typography.titleSmall, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1, overflow = TextOverflow.StartEllipsis)
-        if (active) Icon(Icons.Outlined.Check, null, Modifier.padding(horizontal = 8.dp), tint = colors.primary)
+        if (active) tools()
     }
 }

@@ -44,7 +44,8 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         // What was on screen stays there until the next folder is read: an empty screen in between would blink.
         var home by remember { mutableStateOf(folder == null) }
         if (folder == null || model.page.files != null) SideEffect { home = folder == null }
-        Box(Modifier.fillMaxSize()) {
+        val bottom = remember { mutableIntStateOf(0) }
+        CompositionLocalProvider(LocalBottomHeight provides bottom) { Box(Modifier.fillMaxSize()) {
             when {
                 model.about -> AboutScreen { model.about = false }
                 picker != null -> PickerScreen(model, picker, host)
@@ -61,7 +62,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
                 else -> HomeScreen(model, host)
             }
             TurnButton()
-        }
+        } }
         Dialogs(model)
         FileDialogs(model)
     }

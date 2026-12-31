@@ -15,7 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -33,6 +33,9 @@ internal fun turned(angle: Int): Int? = when {
     angle in 240..300 -> Surface.ROTATION_90
     else -> null
 }
+
+/** The button waits in a corner at the bottom, both of the screen as it stands and as the person sees it. */
+internal fun cornerLeft(now: Int, wanted: Int) = (wanted - now).mod(4) == 1
 
 /** @param upright whether the device is taller than wide at [Surface.ROTATION_0]: phones are, and some tablets are not */
 internal fun orientation(rotation: Int, upright: Boolean): Int = when (if (upright) rotation else (rotation + 1) % 4) {
@@ -92,7 +95,8 @@ internal fun BoxScope.TurnButton() {
         FilledTonalIconButton({
             val tall = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
             activity.requestedOrientation = orientation(rotation, upright = tall == (now % 2 == 0))
-        }, Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(12.dp).size(56.dp)) {
+        }, Modifier.align(if (cornerLeft(now, rotation)) AbsoluteAlignment.BottomLeft else AbsoluteAlignment.BottomRight)
+            .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(bottom = LocalBottomHeight.current.intValue))).padding(12.dp).size(56.dp)) {
             Icon(Icons.Outlined.ScreenRotation, stringResource(R.string.turn_screen))
         }
     }
