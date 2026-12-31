@@ -4,6 +4,7 @@ import icu.samoilov.archiver.Compare.Folder
 import icu.samoilov.archiver.Compare.Inside
 import icu.samoilov.archiver.Compare.Verdict.*
 import icu.samoilov.archiver.engine.Entry
+import icu.samoilov.archiver.engine.TooManyFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
@@ -16,6 +17,39 @@ import java.nio.file.Files
 class CompareTest {
     @get:Rule val folder = TemporaryFolder()
     private fun entry(name: String, size: Long = 1, crc: String? = null) = Entry("top/$name", false, size, null, false, crc = crc)
+
+    @Test fun longPathsShareOneBudgetBeforeTheScan() {
+        val path = entry("a".repeat(4096))
+        assertThrows(TooManyFiles::class.java) {
+            runBlocking { Compare.compare(Inside(List(4096) { path }), Inside(emptyList())) { fail() } }
+        }
+    }
+
+    @Test fun foldedNamesAreNotEnoughToReplaceAFile() = runBlocking<Unit> {
+        val left = folder.newFolder("left")
+        val right = folder.newFolder("right")
+        for ((one, two) in listOf("Straße.txt" to "Strasse.txt", "ı.txt" to "I.txt")) {
+            val a = left.resolve(one).apply { writeText("new") }
+            val b = right.resolve(two).apply { writeText("different") }
+            val result = Compare.compare(Folder(left), Folder(right))
+            val row = result.rows.single()
+            assertEquals(one, row.left!!.path)
+            assertEquals(two, row.right!!.path)
+            if (right.resolve(one).exists() && left.resolve(two).exists()) {
+                assertEquals(Different, row.verdict)
+            } else {
+                assertEquals(Unsure, row.verdict)
+                assertFalse(row.canTake || row.reversed().canTake)
+            }
+            assertTrue(a.delete() && b.delete())
+        }
+    }
+
+    @Test fun deepPathsStopBeforeBuildingParents() {
+        assertThrows(TooManyFiles::class.java) {
+            runBlocking { Compare.compare(Inside(listOf(entry("d/".repeat(1024) + "x"))), Inside(emptyList())) }
+        }
+    }
 
     @Test fun cancellationDuringWalk() {
         repeat(10) { folder.newFile("f$it") }

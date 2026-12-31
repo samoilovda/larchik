@@ -1,10 +1,10 @@
-//! The directory is the only part we have to rewrite. A decoder need not even know the method.
-use crate::proto::{Fail, Input, Progress, unescape};
+//! The directory is the only part we have to rewrite.
+use crate::proto::{self, Fail, Input, Name, Progress, unescape};
 use crate::time;
-use flate2::{Compression, Crc, read::DeflateDecoder, write::DeflateEncoder};
+use flate2::{Compression, Crc, write::DeflateEncoder};
 use std::collections::HashSet;
 use std::fs::{self, File, Metadata};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -382,9 +382,18 @@ struct Addition {
     meta: Metadata,
 }
 
+pub fn version(m: &Metadata) -> String {
+    // Not the inode or ctime: shared storage of Android gives new ones when memory runs low.
+    format!("{}:{}:{}", m.len(), m.mtime(), m.mtime_nsec())
+}
+
+pub fn identity(name: &[u8], start: u64, size: u64, packed: u64, crc: u32) -> String {
+    format!("{start}:{size}:{packed}:{crc}:{}", Name::Raw(name).text())
+}
+
 fn unchanged(path: &Path, meta: &Metadata) -> Result<()> {
     let now = fs::symlink_metadata(path).map_err(|_| CHANGED)?;
-    if now.len() != meta.len() || now.modified()? != meta.modified()? || now.dev() != meta.dev() || now.ino() != meta.ino() {
+    if version(&now) != version(meta) {
         return Err(CHANGED);
     }
     Ok(())
@@ -468,16 +477,31 @@ fn build(source: &Path, input: Input, out: &mut File) -> Result<()> {
     let file = File::open(source)?;
     let meta = file.metadata()?;
     let work = (|| {
+        let mut lines = input.lines.into_iter().peekable();
+        let checked = lines.next_if(|line| line.starts_with("version\t"));
+        if let Some(line) = &checked && line[8..] != version(&meta) {
+            return Err(CHANGED);
+        }
+        let checked = checked.is_some();
         let mut old = directory(&file)?;
         let mut keep = HashSet::new();
         let mut add = Vec::new();
         let mut names = HashSet::new();
-        for line in input.lines {
+        for line in lines {
             let bad = || Fail::Broken("bad revision request".into());
             match line.split('\t').collect::<Vec<_>>().as_slice() {
-                ["keep", index] => {
+                ["keep", index, rest @ ..] => {
                     let i = index.parse::<usize>().map_err(|_| bad())?;
-                    let entry = old.entries.get(i).ok_or_else(bad)?;
+                    let entry = old.entries.get(i).ok_or(CHANGED)?;
+                    if checked {
+                        let r = &entry.record;
+                        let name = &r[46..46 + word(r, 28)];
+                        if rest != [identity(name, entry.start, entry.size, entry.packed, long(r, 16))] {
+                            return Err(CHANGED);
+                        }
+                    } else if !rest.is_empty() {
+                        return Err(bad());
+                    }
                     if !keep.insert(i) || !names.insert(entry.key()?) {
                         return Err(DUPLICATE);
                     }
@@ -508,10 +532,9 @@ fn build(source: &Path, input: Input, out: &mut File) -> Result<()> {
         let mut entries: Vec<_> = old.entries.drain(..).enumerate().filter_map(|(i, e)| keep.contains(&i).then_some(e)).collect();
         let total = entries
             .iter()
-            .map(|e| e.end - e.start)
-            .chain(add.iter().map(Addition::size))
+            .flat_map(|e| [e.end - e.start, e.size])
+            .chain(add.iter().flat_map(|a| [a.size(); 2]))
             .try_fold(0u64, |a, b| a.checked_add(b))
-            .and_then(|n| n.checked_mul(2))
             .ok_or(BAD)?;
         drop(names);
         drop(keep);
@@ -534,53 +557,46 @@ fn build(source: &Path, input: Input, out: &mut File) -> Result<()> {
             records.push(item.write(out, &mut buffer, &mut progress)?);
         }
         finish(out, &records, &old.comment, old.zip64 || add.iter().any(|a| a.size() >= MAX))?;
+        drop(entries);
         let new = directory(out).map_err(|_| VERIFY)?;
         if new.comment != old.comment || new.entries.len() != records.len() {
             return Err(VERIFY);
         }
-        let mut other = vec![0; buffer.len()];
+        // Read the copy once. Identical compressed bytes can still be a damaged file.
+        let mut zip = zip::ZipArchive::new(BufReader::new(&*out)).map_err(|_| VERIFY)?;
+        if zip.len() != records.len() {
+            return Err(VERIFY);
+        }
         for (i, entry) in new.entries.iter().enumerate() {
+            let bad = || {
+                proto::say(format_args!("B\t{i}"));
+                let r = &entry.record;
+                proto::problem(&String::from_utf8_lossy(&r[46..46 + word(r, 28)]));
+                VERIFY
+            };
             if entry.record != records[i] {
-                return Err(VERIFY);
+                return Err(bad());
             }
-            if let Some(before) = entries.get(i) {
-                let len = before.end - before.start;
-                if entry.end - entry.start != len {
-                    return Err(VERIFY);
+            // The old raw-copy protocol accepts unknown methods only if the bytes themselves match size and CRC.
+            let method = zip.by_index_data(i).map_err(|_| bad())?.compression();
+            let raw = !checked && crate::zipped::method(method).is_empty();
+            let mut reader = if raw { zip.by_index_raw(i) } else { zip.by_index(i) }.map_err(|_| bad())?;
+            let mut crc = Crc::new();
+            let mut size = 0;
+            loop {
+                let n = reader.read(&mut buffer).map_err(|_| bad())?;
+                if n == 0 {
+                    break;
                 }
-                let mut at = 0;
-                while at < len {
-                    let n = (len - at).min(buffer.len() as u64) as usize;
-                    file.read_exact_at(&mut buffer[..n], before.start + at)?;
-                    out.read_exact_at(&mut other[..n], entry.start + at)?;
-                    if buffer[..n] != other[..n] {
-                        return Err(VERIFY);
-                    }
-                    at += n as u64;
-                    progress.add(n as u64);
+                size += n as u64;
+                if size > entry.size {
+                    return Err(bad());
                 }
-            } else {
-                out.seek(SeekFrom::Start(entry.data))?;
-                let packed = Read::by_ref(out).take(entry.packed);
-                let mut reader: Box<dyn Read + '_> =
-                    if word(&entry.record, 10) == 8 { Box::new(DeflateDecoder::new(packed)) } else { Box::new(packed) };
-                let mut crc = Crc::new();
-                let mut size = 0;
-                loop {
-                    let n = reader.read(&mut buffer).map_err(|_| VERIFY)?;
-                    if n == 0 {
-                        break;
-                    }
-                    size += n as u64;
-                    if size > entry.size {
-                        return Err(VERIFY);
-                    }
-                    crc.update(&buffer[..n]);
-                    progress.add(n as u64);
-                }
-                if size != entry.size || crc.sum() != long(&entry.record, 16) {
-                    return Err(VERIFY);
-                }
+                crc.update(&buffer[..n]);
+                progress.add(n as u64);
+            }
+            if size != entry.size || crc.sum() != long(&entry.record, 16) {
+                return Err(bad());
             }
         }
         for item in &add {

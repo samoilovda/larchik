@@ -18,8 +18,13 @@ class RustCore(private val program: Program, private val languages: () -> List<S
     /** @return null when the file is not for this core, or is too damaged for it. */
     suspend fun open(source: File, password: String?, encoding: NameEncoding?): Archive? {
         val stored = mutableListOf<Stored>()
+        var version: String? = null
         val result = run(listOf("list", source.path), password) { fields ->
-            if (fields[0] == "E") stored += Stored(fields)
+            when (fields[0]) {
+                "V" -> version = fields[1]
+                "E" -> stored += Stored(fields)
+                "K" -> stored.last().zipKey = fields[1]
+            }
             if (stored.size > MOST) throw TooManyFiles()
         }
         when (result.code) {
@@ -32,7 +37,7 @@ class RustCore(private val program: Program, private val languages: () -> List<S
             // A lone backslash is no letter, and any encoding reads it the same.
             val choice = open.any { name -> name.any { it.code >= RAW_LETTERS } }
             val names = if (choice) encoding ?: NameDetector.detect(open, languages()) else null
-            Archive(source, stored.map { it.entry(names) }, names, password, damaged = result.code == PARTLY, Archive.Core.Rust, NameDetector.samples(open))
+            Archive(source, stored.map { it.entry(names) }, names, password, damaged = result.code == PARTLY, Archive.Core.Rust, NameDetector.samples(open), version)
         }
     }
 
@@ -73,23 +78,32 @@ class RustCore(private val program: Program, private val languages: () -> List<S
 
     suspend fun revise(revision: Revision, target: File, progress: (Step) -> Unit) = withContext(Dispatchers.IO) {
         revision.reason?.let { throw Revision.Refused(it) }
-        val lines = revision.rows.mapNotNull { row ->
+        val version = revision.archive.zipVersion ?: throw Revision.Refused(Revision.Reason.Format)
+        val lines = mutableListOf("version\t$version")
+        val names = mutableListOf<String>()
+        for (row in revision.rows) {
             currentCoroutineContext().ensureActive()
-            when (row.state) {
-                Revision.State.Removed -> null
-                Revision.State.Same -> "keep\t${row.entry.index}"
+            lines += when (row.state) {
+                Revision.State.Removed -> continue
+                Revision.State.Same -> "keep\t${row.entry.index}\t${checkNotNull(row.entry.zipKey)}"
                 else -> "add\t${escape(row.source!!.path)}\t${escape(row.entry.path)}"
             }
+            names += row.entry.path
         }
+        var bad: String? = null
         val problems = mutableListOf<String>()
         // A killed process cannot clean up its own work.
         val part = Files.createTempDirectory(target.absoluteFile.parentFile!!.toPath(), ".larchik-").toFile()
         val copy = part.resolve("copy.zip")
         try {
             val result = run(listOf("revise", revision.archive.file.absolutePath, copy.path), null, lines) { fields ->
-                if (fields[0] == "P") progress(step(fields)) else if (fields[0] == "X") problems += fields[1]
+                when (fields[0]) {
+                    "P" -> progress(step(fields))
+                    "B" -> bad = names.getOrNull(fields[1].toInt())
+                    "X" -> problems += fields[1]
+                }
             }
-            Revision.Reason.entries.find { it.code == result.code }?.let { throw Revision.Refused(it) }
+            Revision.Reason.entries.find { it.code == result.code }?.let { throw Revision.Refused(it, bad) }
             if (result.code != DONE) throw error(result, problems, false)
             currentCoroutineContext().ensureActive()
             Files.move(copy.toPath(), target.toPath())
@@ -136,13 +150,14 @@ class RustCore(private val program: Program, private val languages: () -> List<S
         private val method = fields[8].ifEmpty { null }?.intern()
         val raw = fields[9] == "r"
         val name = fields[10]
+        var zipKey: String? = null
 
         fun entry(names: NameEncoding?): Entry {
             val text = if (raw && NameDetector.isRaw(name)) (names ?: NameEncoding.Utf8).decode(NameDetector.bytes(name)) ?: name else name
             // Some Windows programs write backslashes. Phone storage takes none in a name, so nothing is lost.
             val path = text.replace('\\', '/').split('/').filter { it.isNotEmpty() && it != "." }.joinToString("/")
             val modified = time?.takeIf { it > 0 }?.let { DATE.format(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault())) }?.takeIf { it != NO_DATE }
-            return Entry(path, folder, size, modified, encrypted, index, packed, method, crc)
+            return Entry(path, folder, size, modified, encrypted, index, packed, method, crc, zipKey)
         }
     }
 

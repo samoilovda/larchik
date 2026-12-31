@@ -36,6 +36,7 @@ data class Entry(
     val packed: Long? = null,
     val method: String? = null,
     val crc: String? = null,
+    val zipKey: String? = null,
 )
 
 data class Archive(
@@ -50,6 +51,7 @@ data class Archive(
     val core: Core,
     /** Stored names to try encodings on, see [NameDetector.isRaw]. */
     val samples: List<String> = emptyList(),
+    val zipVersion: String? = null,
 ) {
     /** The files among [paths] and in the folders among them, or all when it is empty. */
     fun files(paths: Collection<String>): List<Entry> {

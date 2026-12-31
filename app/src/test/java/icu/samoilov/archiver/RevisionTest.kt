@@ -22,6 +22,48 @@ class RevisionTest {
     private val entries = listOf("a", "a/b", "abc", "old").mapIndexed { i, path -> Entry(path, i == 0, 1, null, false, i) }
     private val archive = Archive(File("a.zip"), entries, null, null, false, Archive.Core.Rust)
 
+    @Test fun restoreOneChildOfARemovedFolder() = runBlocking<Unit> {
+        val all = archive.copy(entries = entries + listOf("a/c", "a/sub/d", "a/sub/e").map { entries.last().copy(path = it) })
+        val removed = Revision(all).remove("a")
+        val one = removed.edit(setOf("a/sub/d"), true)
+        assertEquals(setOf("a/b", "a/c", "a/sub/e"), one.rows.filter { it.state == State.Removed }.map { it.entry.path }.toSet())
+        assertEquals(all.entries.size, one.edit(setOf("a"), true).counts[State.Same])
+        val sub = removed.edit(setOf("a/sub"), true)
+        assertEquals(setOf("a/b", "a/c"), sub.rows.filter { it.state == State.Removed }.map { it.entry.path }.toSet())
+    }
+
+    @Test fun restoringOneFileLeavesOtherEditsAlone() = runBlocking<Unit> {
+        val extra = folder.newFile("extra")
+        val removed = Revision(archive).add("a", listOf(extra)).remove("a")
+        val restored = removed.edit(setOf("a/b"), true)
+        assertEquals(archive.entries, restored.rows.map { it.entry })
+        val dir = folder.newFolder("a")
+        dir.resolve("b").writeText("replace")
+        dir.resolve("c").writeText("another")
+        val added = Revision(archive).add("", listOf(dir)).edit(setOf("a/b"), true)
+        assertEquals(State.Same, added.rows.single { it.entry.path == "a/b" }.state)
+        assertEquals(State.New, added.rows.single { it.entry.path == "a/c" }.state)
+    }
+
+    @Test fun aDifferentZipCannotSupplyTheKeptIndices() = runBlocking<Unit> {
+        val binary = File("../build/rust/release/archiver-core").absoluteFile
+        assumeTrue(binary.exists())
+        val core = RustCore(Program(binary, folder.root)) { listOf("en") }
+        val source = folder.newFile("source.zip")
+        fun write(vararg names: String) = ZipOutputStream(source.outputStream()).use { z ->
+            for (name in names) { z.putNextEntry(ZipEntry(name)); z.write(1); z.closeEntry() }
+        }
+        write("public", "secret")
+        val revision = Revision(core.open(source, null, null)!!).remove("secret")
+        val before = java.nio.file.Files.getLastModifiedTime(source.toPath())
+        write("secret", "public")
+        java.nio.file.Files.setLastModifiedTime(source.toPath(), before)
+        val copy = folder.root.resolve("new.zip")
+        val error = assertThrows(Revision.Refused::class.java) { runBlocking { core.revise(revision, copy) {} } }
+        assertEquals(Revision.Reason.Changed, error.reason)
+        assertFalse(copy.exists())
+    }
+
     @Test fun undoAnyChange() = runBlocking<Unit> {
         val original = Revision(archive)
         val change = original.remove("a").add("", listOf(folder.newFile("OLD"), folder.newFolder("dir").apply { resolve("file").writeText("x") }))
@@ -38,6 +80,36 @@ class RevisionTest {
         assertEquals(Revision.Reason.Damaged, Revision(archive.copy(damaged = true)).reason)
         assertEquals(Revision.Reason.Format, Revision(archive.copy(file = File("a.7z"))).reason)
         assertEquals(Revision.Reason.Duplicate, Revision(archive.copy(entries = entries + entries.last().copy(path = "OLD"))).reason)
+    }
+
+    @Test fun aDamagedKeptEntryStopsSavingWithItsName() = runBlocking<Unit> {
+        val binary = File("../build/rust/release/archiver-core").absoluteFile
+        assumeTrue(binary.exists())
+        val core = RustCore(Program(binary, folder.root)) { listOf("en") }
+        for (method in listOf(ZipEntry.STORED, ZipEntry.DEFLATED)) {
+            val source = folder.newFile("bad$method.zip")
+            val data = "some bytes".toByteArray()
+            ZipOutputStream(source.outputStream()).use { z ->
+                for (name in listOf("kept", "drop")) {
+                    val entry = ZipEntry(name)
+                    entry.method = method
+                    entry.size = data.size.toLong()
+                    entry.crc = java.util.zip.CRC32().apply { update(data) }.value
+                    z.putNextEntry(entry); z.write(data); z.closeEntry()
+                }
+            }
+            val bytes = source.readBytes()
+            bytes[34] = (bytes[34].toInt() xor 16).toByte()
+            source.writeBytes(bytes)
+            val opened = Revision(core.open(source, null, null)!!)
+            val copy = folder.root.resolve("new$method.zip")
+            val error = assertThrows(Revision.Refused::class.java) { runBlocking { core.revise(opened.remove("drop"), copy) {} } }
+            assertEquals(Revision.Reason.Verification, error.reason)
+            assertTrue(error.message!!.contains("kept"))
+            assertFalse(copy.exists())
+            core.revise(opened.remove("kept"), copy) {}
+            ZipFile(copy).use { assertArrayEquals(data, it.getInputStream(it.getEntry("drop")).readBytes()) }
+        }
     }
 
     @Test fun roundTrip() = runBlocking<Unit> {

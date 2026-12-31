@@ -1,6 +1,7 @@
 package icu.samoilov.archiver
 
 import icu.samoilov.archiver.engine.Entry
+import icu.samoilov.archiver.engine.TooManyFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -20,7 +21,7 @@ object Compare {
     data class Inside(val entries: List<Entry>, val path: String = "") : Side
     enum class Verdict { OnlyLeft, OnlyRight, Different, Same, Unsure }
     data class Item(val path: String, val folder: Boolean, val size: Long?, val crc: Long? = null, val file: File? = null,
-        val modified: Long? = null, val date: String? = null)
+        val modified: Long? = null, val date: String? = null, val stamp: FileStamp? = null)
     data class Row(val left: Item?, val right: Item?, val verdict: Verdict)
     class Result(val rows: List<Row>) {
         val counts = rows.groupingBy { it.verdict }.eachCount()
@@ -31,40 +32,64 @@ object Compare {
         }
     }
 
+    private class Node(val name: String) {
+        var children: MutableMap<String, Node>? = null
+        var item: Item? = null
+        var uncertain = false
+    }
+
     private class Tree {
-        val items = linkedMapOf<String, Item>()
-        val uncertain = hashSetOf<String>()
-        private val parents = hashMapOf<String, String>()
+        val items = linkedMapOf<String, Node>()
+        private val root = Node("")
+        private var count = 0
 
         fun add(item: Item, failed: Boolean = false) {
+            var node = root
             val key = item.path.storageKey()
-            if (failed || key in items || item.path.split('/').any { it == ".." || it == "." }) uncertain += key
-            items[key] = item
-            var path = item.path
-            while ('/' in path) {
-                path = path.substringBeforeLast('/')
-                val parent = path.storageKey()
-                val old = parents.putIfAbsent(parent, path)
-                if (old == path) break
-                if (old != null) uncertain += parent
+            if (key.isNotEmpty()) {
+                val parts = key.split('/')
+                for ((i, name) in item.path.split('/').withIndex()) {
+                    val children = node.children ?: hashMapOf<String, Node>().also { node.children = it }
+                    node = children.getOrPut(parts[i]) {
+                        if (++count > 300_000) throw TooManyFiles()
+                        Node(name)
+                    }
+                    if (node.name != name || name == ".." || name == ".") node.uncertain = true
+                }
             }
+            if (failed || node.item != null) node.uncertain = true
+            node.item = item
+            items[key] = node
         }
 
-        fun leaves() {
-            for ((key, path) in parents) {
-                val item = items[key] ?: continue
-                if (item.path != path || !item.folder) uncertain += key
-                if (key !in uncertain) items.remove(key)
+        suspend fun leaves() {
+            val iterator = items.values.iterator()
+            while (iterator.hasNext()) {
+                currentCoroutineContext().ensureActive()
+                val node = iterator.next()
+                if (node.children == null) continue
+                if (!node.item!!.folder) node.uncertain = true
+                if (!node.uncertain) iterator.remove()
             }
         }
 
         fun unsure(key: String): Boolean {
-            var path = key
-            while (path.isNotEmpty()) {
-                if (path in uncertain) return true
-                path = path.substringBeforeLast('/', "")
+            var node = root
+            if (node.uncertain) return true
+            for (name in key.split('/')) {
+                node = node.children?.get(name) ?: return false
+                if (node.uncertain) return true
             }
-            return "" in uncertain
+            return false
+        }
+    }
+
+    private suspend fun Inside.checkPaths() {
+        var left = 8 shl 20
+        for (entry in entries) {
+            currentCoroutineContext().ensureActive()
+            left -= entry.path.length
+            if (left < 0 || entry.path.count { it == '/' } >= 256) throw TooManyFiles()
         }
     }
 
@@ -78,7 +103,7 @@ object Compare {
                         if (file.name.startsWith(".larchik-", true)) return@walk false
                         val name = path(file)
                         progress(name)
-                        tree.add(Item(name, info.isDirectory, info.size(), file = file, modified = info.lastModifiedTime().toMillis()))
+                        tree.add(Item(name, info.isDirectory, info.size(), file = file, modified = info.lastModifiedTime().toMillis(), stamp = file.stamp(info)))
                     }
                     true
                 }
@@ -100,6 +125,8 @@ object Compare {
     }
 
     suspend fun compare(left: Side, right: Side, completed: (Row) -> Unit = {}, progress: (String) -> Unit = {}): Result = withContext(Dispatchers.IO) {
+        if (left is Inside) left.checkPaths()
+        if (right is Inside) right.checkPaths()
         val a = tree(left, progress)
         val b = tree(right, progress)
         val buffer = ByteArray(64 * 1024)
@@ -118,17 +145,20 @@ object Compare {
                         if (size % (4 shl 20) == 0L) progress(item.path)
                     }
                 }
-                crc.value.takeIf { size == item.size }
+                crc.value.takeIf { size == item.size && file.stamp() == item.stamp }
             } catch (_: IOException) { null }
         }
         val rows = (a.items.keys + b.items.keys).map { key ->
             currentCoroutineContext().ensureActive()
-            val x = a.items[key]
-            val y = b.items[key]
+            var x = a.items[key]?.item
+            var y = b.items[key]?.item
             val verdict = when {
                 a.unsure(key) || b.unsure(key) -> Verdict.Unsure
                 x == null -> Verdict.OnlyRight
                 y == null -> Verdict.OnlyLeft
+                x.path != y.path && (left !is Folder && right !is Folder ||
+                    left is Folder && !sameName(left.root, y.path, x.file!!) ||
+                    right is Folder && !sameName(right.root, x.path, y.file!!)) -> Verdict.Unsure
                 x.folder != y.folder -> Verdict.Different
                 x.folder -> Verdict.Same
                 x.size == null || y.size == null -> Verdict.Unsure
@@ -138,11 +168,11 @@ object Compare {
                 x.file == null && x.crc == null || y.file == null && y.crc == null -> Verdict.Unsure
                 else -> {
                     progress(x.path)
-                    val first = sum(x)
-                    val second = sum(y)
+                    if (x.file != null) x = x.copy(crc = sum(x))
+                    if (y.file != null) y = y.copy(crc = sum(y))
                     when {
-                        first == null || second == null -> Verdict.Unsure
-                        first == second -> Verdict.Same
+                        x.crc == null || y.crc == null -> Verdict.Unsure
+                        x.crc == y.crc -> Verdict.Same
                         else -> Verdict.Different
                     }
                 }

@@ -7,6 +7,7 @@ import icu.samoilov.archiver.engine.SourceChanged
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Files
@@ -37,10 +38,16 @@ internal fun child(root: File, path: String, create: Boolean = false): File {
     return at
 }
 
+internal fun sameName(root: File, path: String, file: File): Boolean = try {
+    val alias = child(root, path).toPath()
+    !Files.isSymbolicLink(alias) && Files.isSameFile(alias, file.toPath())
+} catch (_: IOException) { false } catch (_: SourceChanged) { false }
+
 private fun Item.check(file: File) {
     val info = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
     if (folder && (!info.isDirectory || file.list()?.isEmpty() != true) ||
         !folder && (!info.isRegularFile || size != null && info.size() != size) ||
+        stamp != null && file.stamp(info) != stamp ||
         modified != null && info.lastModifiedTime().toMillis() != modified) throw SourceChanged(file)
 }
 
@@ -54,20 +61,20 @@ internal suspend fun takeRow(
     val old = row.right
     val path = old?.path ?: item.path
     item.check(source)
-    if (item.folder) Files.createDirectory(part.toPath())
-    else {
-        val crc = CRC32()
-        fun read(file: File, write: (Int) -> Unit) {
-            Files.newInputStream(file.toPath(), NOFOLLOW_LINKS).use { input ->
-                while (true) {
-                    context.ensureActive()
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    crc.update(buffer, 0, n)
-                    write(n)
-                }
+    val crc = CRC32()
+    fun read(file: File, write: (Int) -> Unit) {
+        Files.newInputStream(file.toPath(), NOFOLLOW_LINKS).use { input ->
+            while (true) {
+                context.ensureActive()
+                val n = input.read(buffer)
+                if (n < 0) break
+                crc.update(buffer, 0, n)
+                write(n)
             }
         }
+    }
+    if (item.folder) Files.createDirectory(part.toPath())
+    else {
         FileChannel.open(part.toPath(), CREATE_NEW, WRITE).use { output ->
             val block = ByteBuffer.wrap(buffer)
             read(source) { n ->
@@ -77,7 +84,6 @@ internal suspend fun takeRow(
             }
             output.force(true)
         }
-        item.check(source)
         val sum = crc.value
         crc.reset()
         read(part) {}
@@ -85,7 +91,16 @@ internal suspend fun takeRow(
         part.setLastModified(source.lastModified())
     }
     val target = child(into, path, create = true)
+    if (old?.file != null && item.path != path && !sameName(into, item.path, target)) throw SourceChanged(target)
+    item.check(source)
     old?.check(target)
+    // A sync may keep both the size and the time of a file it has replaced.
+    if (old?.crc != null) {
+        crc.reset()
+        read(target) {}
+        if (crc.value != old.crc) throw SourceChanged(target)
+        old.check(target)
+    }
     context.ensureActive()
     // No suspension between putting the old version away and giving the new one its name.
     val gone = old?.let { trash(target) }

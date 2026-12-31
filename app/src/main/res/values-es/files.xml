@@ -116,6 +116,7 @@
     <string name="zip_locked">El archivo tiene contraseña.</string>
     <string name="zip_split">El archivo está dividido en partes.</string>
     <string name="zip_duplicate">Varios archivos tienen el mismo nombre y ruta.</string>
+    <string name="zip_bad_entry">No se pudo comprobar %1$s. No se guardó la copia.</string>
     <string name="zip_changed">Un archivo cambió durante la copia.</string>
     <string name="zip_layout">Este ZIP contiene datos adicionales o archivos superpuestos.</string>
     <string name="compare_panels">Comparar los paneles</string>

@@ -137,6 +137,7 @@ internal fun CompareScreen(model: ArchiverModel, compare: Comparison, snackbar: 
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                         Text(path)
+                        row.right?.path?.takeIf { it != path }?.let { Text(it) }
                         Text(facts(row.left) + " → " + facts(row.right), style = MaterialTheme.typography.bodySmall)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
