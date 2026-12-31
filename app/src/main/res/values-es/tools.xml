@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="room">Qué ocupa espacio</string>
+    <string name="room_inside">Dentro</string>
+    <string name="room_files">Archivos más grandes</string>
+    <string name="no_entry">Android no deja entrar</string>
+    <string name="not_counted">Sin contar: no hay acceso</string>
+    <string name="twins">Duplicados</string>
+    <string name="twins_find">Buscar duplicados</string>
+    <string name="no_twins">Aquí no hay duplicados.</string>
+    <string name="twins_hint">Las copias ocupan %1$s. Marca las que sobran: en cada grupo siempre queda una.</string>
+    <string name="twins_newest">Marcar todo menos lo más nuevo</string>
+    <string name="twins_oldest">Marcar todo menos lo más antiguo</string>
+    <string name="twins_throw">A la papelera: %1$d, %2$s</string>
+    <string name="one_stays">Tiene que quedar una copia.</string>
+    <string name="twins_changed">Estos han cambiado o se han quedado sin copia, así que siguen en su sitio: %1$s</string>
+    <string name="rename_group">Renombrar: %1$d</string>
+    <string name="rename_do">Renombrar: %1$d</string>
+    <string name="renaming">Renombrando…</string>
+    <string name="renamed">Renombrados: %1$d</string>
+    <string name="names_undo">Deshacer</string>
+    <string name="names_wrong">Nombres que no sirven: %1$d</string>
+    <string name="names_changed">Los archivos han cambiado mientras tanto. Revisa los nombres otra vez.</string>
+    <string name="names_back">No se pudo renombrar, todos los archivos conservan su nombre. %1$s</string>
+    <string name="names_stuck">Algunos archivos no recuperaron su nombre. Larchik lo intentará de nuevo al abrirse. %1$s</string>
+    <string name="names_interrupted">El cambio de nombres se interrumpió, los archivos han recuperado sus nombres.%1$s</string>
+    <string name="name_same">Sin cambios</string>
+    <string name="name_empty">El nombre está vacío</string>
+    <string name="name_bad">Eso no puede ir en un nombre</string>
+    <string name="name_long">El nombre es demasiado largo</string>
+    <string name="name_twice">Dos archivos tendrían este nombre</string>
+    <string name="rule_find">Buscar</string>
+    <string name="rule_replace">Cambiar por</string>
+    <string name="rule_before">Añadir delante</string>
+    <string name="rule_after">Añadir al final</string>
+    <string name="rule_fresh">Sin el nombre antiguo</string>
+    <string name="rule_number">Números</string>
+    <string name="rule_from">Primer número</string>
+    <string name="rule_digits">Cifras</string>
+    <string name="rule_lower">minúsculas</string>
+    <string name="rule_upper">MAYÚSCULAS</string>
+    <string name="rule_first">Primera en mayúscula</string>
+    <string name="rule_date">Fecha del archivo</string>
+    <string name="rule_time">Con la hora</string>
+    <plurals name="twins_group">
+        <item quantity="one">%1$d copia de %2$s</item>
+        <item quantity="many">%1$d copias de %2$s</item>
+        <item quantity="other">%1$d copias de %2$s</item>
+    </plurals>
+</resources>

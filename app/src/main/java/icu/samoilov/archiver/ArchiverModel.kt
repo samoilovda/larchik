@@ -89,6 +89,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal val media = Media(app)
     internal val installs = Installations(app, this, ::tidy)
     val actions by lazy { FileActions(app, this) }
+    val tools by lazy { Tools(app, this) }
 
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private fun folders(key: String): List<File> {
@@ -355,7 +356,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 unavailable = withContext(Dispatchers.IO) { pinned.filterTo(mutableSetOf()) { !it.isDirectory || !it.canRead() } }
                 defaults = if (hasAccess) withContext(Dispatchers.IO) { Storage.quick(app) } else emptyList()
                 if (back && job?.isCompleted != false) sweep(unfinished)
-                if (hasAccess && (back || !cleaned)) { cleaned = true; storages().let { viewModelScope.launch { actions.cleanTrash(it) } } }
+                if (hasAccess && (back || !cleaned)) { if (job?.isCompleted != false) tools.recover(); cleaned = true; storages().let { viewModelScope.launch { actions.cleanTrash(it) } } }
                 if (hasAccess && panels.both.any { it.start }) {
                     val archives = withContext(Dispatchers.IO) { Storage.recent(app) }
                     recent = archives
@@ -440,7 +441,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     // --- walking around
 
-    internal val canGoBack get() = comparison != null || sums != null || adding != null || about || inside != null || picker != null || viewing != null || result != null ||
+    internal val canGoBack get() = comparison != null || sums != null || tools.open != null || adding != null || about || inside != null || picker != null || viewing != null || result != null ||
         archive != null || folder != null || selected.isNotEmpty() && busy == null
 
     private var started = false
@@ -967,6 +968,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             viewing == null && sums != null -> { sums = null; checked = null }
             viewing == null && comparison != null -> { val old = comparison; comparison = null; old?.stop() }
             adding != null && at == root && actions.search == null -> cancelAdding()
+            tools.open != null -> tools.back()
             inside != null && open == null && result == null && viewing == null && picking == null -> { inside?.stop(); inside = null; lists.remove("inside") }
             viewing == null && result == null && picking == null && active.selecting -> dropPicked()
             viewing == null && result == null && archive == null && picker == null && folder != null && actions.back() -> {}

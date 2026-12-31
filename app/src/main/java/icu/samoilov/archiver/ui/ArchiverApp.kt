@@ -50,13 +50,14 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         val sums = model.sums
         val book = model.documents.book
         Camera(model)
+        val tool = model.tools.open
         // What was on screen stays there until the next folder is read: an empty screen in between would blink.
         var home by remember(model.active) { mutableStateOf(model.active.start) }
         if (folder == null || model.page.files != null) SideEffect { home = model.active.start }
         val bottom = remember { mutableIntStateOf(0) }
         val keys = remember { Keys() }
         val screen = when {
-            book != null || model.about || picker != null || model.choosing -> Screen.Blocked
+            book != null || tool != null || model.about || picker != null || model.choosing -> Screen.Blocked
             viewing is ArchiverModel.Pictures -> Screen.Pictures
             viewing is ArchiverModel.Document -> if (viewing.searching) Screen.Blocked else Screen.Pdf
             viewing is ArchiverModel.Page -> Screen.Text
@@ -73,6 +74,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
                     book != null -> key(book) { DocumentEditor(model, book) }
                     model.about -> AboutScreen(model.actions::copy) { model.about = false }
                     picker != null -> PickerScreen(model, picker, host)
+                    tool != null -> ToolScreen(model, tool, host)
                     viewing is ArchiverModel.Pictures -> PicturesScreen(model, viewing, host)
                     viewing is ArchiverModel.Document -> DocumentScreen(model, viewing, host)
                     viewing is ArchiverModel.Page -> PageScreen(model, viewing, host)
