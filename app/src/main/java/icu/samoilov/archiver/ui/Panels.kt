@@ -142,7 +142,8 @@ internal fun Heads(model: ArchiverModel, tools: @Composable RowScope.() -> Unit)
 /** What did not fit next to the path on a low screen. */
 @Composable
 internal fun MoreScope.rest(model: ArchiverModel) {
-    item(R.string.detailed, if (model.detailed) Icons.Outlined.ViewAgenda else Icons.Outlined.ViewHeadline) { model.showDetails(!model.detailed) }
+    val (label, icon) = model.nextLayout()
+    item(label, icon, model::nextView)
     item(R.string.one_panel, Icons.Outlined.CropSquare) { model.split(false) }
 }
 

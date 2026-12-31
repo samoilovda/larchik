@@ -6,7 +6,9 @@ import android.view.Window
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -29,14 +31,14 @@ import kotlinx.coroutines.withContext
 
 internal enum class Screen { Files, Recent, Archive, Hits, Pictures, Pdf, Text, Blocked }
 internal enum class Command {
-    Up, Down, Home, End, PageUp, PageDown, Open, Toggle, All, Switch, Parent, CopyAcross, MoveAcross,
+    Left, Right, Up, Down, Home, End, PageUp, PageDown, Open, Toggle, All, Switch, Parent, CopyAcross, MoveAcross,
     Copy, Cut, Paste, Rename, Delete, Find, NewFolder, Escape, List, Ignore;
     val movement get() = this <= PageDown
 }
 
 internal fun command(
     code: Int, screen: Screen, ctrl: Boolean = false, shift: Boolean = false, alt: Boolean = false,
-    both: Boolean = false, field: Boolean = false, button: Boolean = false, busy: Boolean = false, repeat: Boolean = false,
+    both: Boolean = false, field: Boolean = false, button: Boolean = false, busy: Boolean = false, repeat: Boolean = false, grid: Boolean = false,
 ): Command? {
     if (screen == Screen.Blocked || code == KEYCODE_BACK) return null
     val enter = code == KEYCODE_ENTER || code == KEYCODE_NUMPAD_ENTER || code == KEYCODE_DPAD_CENTER
@@ -77,6 +79,8 @@ internal fun command(
         alt && !ctrl && !shift && code == KEYCODE_DPAD_UP -> Command.Parent
         ctrl || alt -> null
         else -> when (code) {
+            KEYCODE_DPAD_LEFT -> Command.Left.takeIf { grid }
+            KEYCODE_DPAD_RIGHT -> Command.Right.takeIf { grid }
             KEYCODE_DPAD_UP -> Command.Up
             KEYCODE_DPAD_DOWN -> Command.Down
             KEYCODE_MOVE_HOME -> Command.Home
@@ -115,9 +119,11 @@ internal fun cursor(paths: List<String>, index: Int): Cursor? {
     return Cursor(paths[at], at)
 }
 
-internal fun Command.move(at: Int, last: Int, page: Int) = when (this) {
-    Command.Up -> at - 1
-    Command.Down -> at + 1
+internal fun Command.move(at: Int, last: Int, page: Int, columns: Int = 1) = when (this) {
+    Command.Left -> at - 1
+    Command.Right -> at + 1
+    Command.Up -> at - columns
+    Command.Down -> at + columns
     Command.Home -> 0
     Command.End -> last
     Command.PageUp -> at - maxOf(1, page)
@@ -156,11 +162,24 @@ internal class Keys {
     var mouse = false
 }
 
-internal class KeyList(val panel: Panel, val key: String, val state: LazyListState, val paths: List<String>, val position: (Int) -> Int, val open: (Int) -> Unit) {
+internal class KeyList(val panel: Panel, val key: String, val state: ScrollableState, val paths: List<String>, val position: (Int) -> Int, val open: (Int) -> Unit) {
     var current by mutableStateOf<Cursor?>(null)
         private set
     private var anchor: Int? = null
     val matches get() = key == panel.listKey
+
+    private val grid get() = state as? LazyGridState
+    private val list get() = state as LazyListState
+    val visible by derivedStateOf(structuralEqualityPolicy()) {
+        grid?.layoutInfo?.visibleItemsInfo?.mapTo(HashSet()) { it.key } ?: list.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key }
+    }
+    val columns get() = grid?.layoutInfo?.maxSpan?.coerceAtLeast(1) ?: 1
+    val height get() = grid?.layoutInfo?.viewportSize?.height ?: list.layoutInfo.viewportSize.height
+    val page get() = grid?.layoutInfo?.visibleItemsInfo?.size ?: list.layoutInfo.visibleItemsInfo.count { it.key is String }
+
+    private fun scroll(index: Int, offset: Int = 0) {
+        grid?.requestScrollToItem(index, offset) ?: list.requestScrollToItem(index, offset)
+    }
 
     suspend fun restore() {
         if (paths.isEmpty()) return
@@ -168,10 +187,11 @@ internal class KeyList(val panel: Panel, val key: String, val state: LazyListSta
         if (wanted != null) {
             val index = withContext(Dispatchers.Default) { paths.indexOfFirst { ensureActive(); it == wanted.path } }
             if (!matches || panel.revealed != wanted || current != null) return
+            if (index < 0 && panel.archive == null && panel.refreshing?.isActive == true) return
             panel.revealed = null
             if (index >= 0) {
                 point(index)
-                state.requestScrollToItem(maxOf(0, position(index) - 2))
+                scroll(if (grid == null) maxOf(0, position(index) - 2) else position(index))
                 return
             }
             if (panel.cursors[key] == null) point(here())
@@ -201,11 +221,13 @@ internal class KeyList(val panel: Panel, val key: String, val state: LazyListSta
         panel.cursors.remove(key)
     }
 
-    fun here() = current?.index ?: index(state.firstVisibleItemIndex)
+    fun here() = current?.index ?: index(grid?.firstVisibleItemIndex ?: list.firstVisibleItemIndex)
 
     fun visibleIndex(path: String): Int? {
-        val row = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == path } ?: return null
-        return index(row.index).takeIf { paths.getOrNull(it) == path }
+        val cells = grid
+        val row = if (cells != null) cells.layoutInfo.visibleItemsInfo.firstOrNull { it.key == path }?.index
+            else list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == path }?.index
+        return index(row ?: return null).takeIf { paths.getOrNull(it) == path }
     }
 
     fun index(first: Int): Int {
@@ -219,18 +241,23 @@ internal class KeyList(val panel: Panel, val key: String, val state: LazyListSta
     }
 
     fun show(index: Int) {
-        val layout = state.layoutInfo
         val row = position(index)
-        val item = layout.visibleItemsInfo.firstOrNull { it.index == row }
-        if (item == null || item.offset < 0) state.requestScrollToItem(row)
-        else if (item.offset + item.size > layout.viewportEndOffset)
-            state.requestScrollToItem(row, minOf(0, item.size - layout.viewportEndOffset))
+        val cells = grid
+        val (top, size) = if (cells != null) {
+            val item = cells.layoutInfo.visibleItemsInfo.firstOrNull { it.index == row } ?: return scroll(row)
+            item.offset.y to item.size.height
+        } else {
+            val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == row } ?: return scroll(row)
+            item.offset to item.size
+        }
+        if (top < 0) scroll(row)
+        else if (top + size > height) scroll(row, minOf(0, size - height))
     }
 }
 
 @Composable
 internal fun keyList(
-    model: ArchiverModel, panel: Panel, key: String, state: LazyListState, paths: List<String>,
+    model: ArchiverModel, panel: Panel, key: String, state: ScrollableState, paths: List<String>,
     position: (Int) -> Int = { it }, open: (Int) -> Unit,
 ): KeyList {
     val keys = LocalKeys.current
@@ -250,7 +277,7 @@ internal fun keyList(
         }
         if (keys.visible && paths.isNotEmpty()) {
             val index = list.current?.index
-            val height by remember(state) { derivedStateOf { state.layoutInfo.viewportSize.height } }
+            val height by remember(state) { derivedStateOf { list.height } }
             LaunchedEffect(list, index, height, position(index ?: 0)) {
                 if (index == null && panel.cursors[key] == null && panel.revealed == null) list.point(list.here())
                 else if (index != null) list.show(index)
@@ -307,7 +334,7 @@ internal fun Modifier.keyboard(model: ArchiverModel, keys: Keys, both: Boolean, 
         val busy = model.busy != null
         val action = if (event.action != ACTION_DOWN || event.isMetaPressed || keys.menu != null) null else command(
             code, screen, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed, both, keys.field != null,
-            keys.focused && keys.row == null, busy, event.repeatCount != 0,
+            keys.focused && keys.row == null, busy, event.repeatCount != 0, keys.list?.state is LazyGridState,
         )
         if (action != null && action != Command.Ignore) {
             keys.mouse = false
@@ -384,8 +411,7 @@ private fun Keys.execute(model: ArchiverModel, action: Command, shift: Boolean, 
             val select = !carrying && screen != Screen.Hits
             when {
                 action.movement -> {
-                    val page = rows.state.layoutInfo.visibleItemsInfo.count { it.key is String }
-                    rows.point(action.move(at, rows.paths.lastIndex, page), model.takeIf { shift && select })
+                    rows.point(action.move(at, rows.paths.lastIndex, rows.page, rows.columns), model.takeIf { shift && select })
                 }
                 action == Command.List -> rows.point(at)
                 action == Command.Open -> { rows.point(at); rows.open(at) }

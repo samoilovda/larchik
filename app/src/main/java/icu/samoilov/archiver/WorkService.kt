@@ -35,6 +35,47 @@ class WorkService : Service() {
     companion object {
         private const val ID = 1
         private const val CHANNEL = "work"
+        private const val FINISHED = "finished"
+        private const val RESULT = 2
+        const val OPEN = "icu.samoilov.archiver.OPEN_RESULT"
+        var foreground = false
+            private set
+
+        fun visible(context: Context, on: Boolean) {
+            foreground = on
+            if (on) context.getSystemService(NotificationManager::class.java).cancel(RESULT)
+        }
+
+        fun finished(context: Context, title: Int, failed: Boolean) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (!manager.areNotificationsEnabled()) return
+            manager.createNotificationChannel(NotificationChannel(FINISHED, context.getString(R.string.finished_channel),
+                NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) })
+            val intent = Intent(context, MainActivity::class.java)
+            if (!failed) intent.action = OPEN
+            val open = PendingIntent.getActivity(context, RESULT, intent, PendingIntent.FLAG_IMMUTABLE)
+            val operation = when (title) {
+                R.string.compressing -> R.string.compression
+                R.string.extracting -> R.string.extraction
+                R.string.copying -> R.string.file_copy
+                R.string.moving -> R.string.file_move
+                R.string.deleting -> R.string.file_delete
+                R.string.restoring -> R.string.file_restore
+                R.string.testing -> R.string.archive_test
+                R.string.opening -> R.string.file_open
+                R.string.saving, R.string.renewing -> R.string.file_save
+                R.string.installing -> R.string.app_install
+                else -> title
+            }
+            val notice = Notification.Builder(context, FINISHED)
+                .setSmallIcon(R.drawable.ic_box)
+                .setContentTitle(context.getString(operation))
+                .setContentText(context.getString(if (failed) R.string.work_failed else R.string.install_done))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+            if (!failed) notice.addAction(Notification.Action.Builder(null, context.getString(R.string.open_folder), open).build())
+            try { manager.notify(RESULT, notice.build()) } catch (_: SecurityException) { /* Permission was withdrawn. */ }
+        }
         private const val CANCEL = "cancel"
         private var title = ""
         @Volatile private var wanted = false

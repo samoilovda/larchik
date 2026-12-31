@@ -1,6 +1,7 @@
 package icu.samoilov.archiver
 
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,12 +26,17 @@ internal class Panel {
 
     var search by mutableStateOf<FileActions.Search?>(null, referentialEqualityPolicy())
     var searching: Job? = null
+    var sorting: Job? = null
     var more by mutableStateOf<CompletableDeferred<Unit>?>(null)
-    fun endSearch() { searching?.cancel(); more = null; search = null }
+    fun endSearch() {
+        if (search != null && !choosing && archive == null) selected = emptySet()
+        searching?.cancel(); sorting?.cancel(); more = null; search = null
+    }
 
     val listKey get() = archive?.listKey ?: inside?.let { "inside/${it.text}" }
-        ?: search?.let { "search/$folder/${it.text}" } ?: folder?.path.orEmpty()
+        ?: search?.let { "search/$folder/${it.chips}/${it.text}" } ?: folder?.path.orEmpty()
     val cursors = HashMap<String, Cursor>()
+    val grids = HashMap<String, LazyGridState>()
     val lists = HashMap<String, LazyListState>()
     fun list(of: String) = lists.getOrPut(of, ::LazyListState)
 

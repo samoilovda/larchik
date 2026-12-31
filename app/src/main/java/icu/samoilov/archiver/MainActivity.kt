@@ -45,10 +45,16 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
+    override fun onStart() { super.onStart(); WorkService.visible(this, true) }
+    override fun onStop() { WorkService.visible(this, false); super.onStop() }
     override fun onResume() { super.onResume(); model.refresh() }
 
     private fun take(intent: Intent) {
         when (intent.action) {
+            "icu.samoilov.archiver.DOWNLOADS" -> model.shortcut(Storage.downloads)
+            "icu.samoilov.archiver.TRASH" -> model.shortcut(trash = true)
+            "icu.samoilov.archiver.COMPRESS" -> model.shortcut(choose = true)
+            WorkService.OPEN -> model.shortcut(model.lastFolder)
             Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "content" }?.let(model::openUri)
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 val uris = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)

@@ -82,7 +82,7 @@ object Disk {
         /** Files that are there already, to the last byte. */
         val same = mutableListOf<Pair<Item, File>>()
         /** Folders whose contents went on their own, the outer ones first. */
-        val folders = mutableListOf<File>()
+        val folders = mutableListOf<Pair<File, File>>()
     }
 
     private suspend fun plan(source: File, into: File, merge: Boolean, plan: Plan) {
@@ -90,7 +90,7 @@ object Disk {
         val target = into.resolve(source.name)
         when {
             merge && merges(source, target) -> {
-                plan.folders += source
+                plan.folders += source to target
                 (source.listFiles() ?: throw IOException("${source.name}: cannot be read")).sorted().forEach { plan(it, target, true, plan) }
             }
             else -> {
@@ -137,7 +137,7 @@ object Disk {
         return files.filter { file -> generateSequence(file.parentFile) { it.parentFile }.none { it in all } }
     }
 
-    internal suspend fun bring(sources: List<File>, into: File, part: File, keep: Boolean, atOnce: Boolean, merge: Boolean, progress: (Long) -> Unit, changed: (File?, File) -> Unit = { _, _ -> }): Done {
+    internal suspend fun bring(sources: List<File>, into: File, part: File, keep: Boolean, atOnce: Boolean, merge: Boolean, progress: (Long) -> Unit, movedFolder: (File, File) -> Unit = { _, _ -> }, changed: (File?, File) -> Unit = { _, _ -> }): Done {
         sources.forEach { require(!within(into, it)) { "into itself" } }
         // What goes with its folder does not go once more.
         @Suppress("NAME_SHADOWING") val sources = roots(sources).toSet()
@@ -158,7 +158,7 @@ object Disk {
             val folder = attributes(source).isDirectory
             if (atOnce) {
                 val target = free(into, source.name, folder)
-                if (moveAtOnce(source, target)) { changed(source, target); if (source in sources) done += target; continue }
+                if (moveAtOnce(source, target)) { if (folder) movedFolder(source, target); changed(source, target); if (source in sources) done += target; continue }
             }
             // One by one: after a cancel each is either here or there, whole.
             val items = scan(source)
@@ -175,7 +175,9 @@ object Disk {
             val target = free(into, source.name, folder)
             if (!moveAtOnce(made, target)) throw IOException("${into.name}: cannot be written")
             if (source in sources) done += target
-            if (!keep && !remove(items)) left += source.name
+            val moved = !keep && remove(items)
+            if (!keep && !moved) left += source.name
+            if (folder && moved) movedFolder(source, target)
             changed(source.takeUnless { keep }, target)
         }
         if (!keep) {
@@ -185,7 +187,10 @@ object Disk {
                 if (!stillThere || !remove(listOf(item))) left += item.source.name else changed(item.source, target)
             }
             // Only empty ones go: whatever came meanwhile keeps its folder.
-            plan.folders.asReversed().forEach { if (!it.delete() && it.name !in left) left += it.name }
+            for ((source, target) in plan.folders.asReversed()) {
+                currentCoroutineContext().ensureActive()
+                if (source.delete()) movedFolder(source, target) else if (source.name !in left) left += source.name
+            }
         }
         return Done(done, left)
     }

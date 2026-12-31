@@ -27,6 +27,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.border
+import icu.samoilov.archiver.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -48,6 +51,8 @@ import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Preview
 import icu.samoilov.archiver.Storage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.NumberFormat
 import java.time.Instant
@@ -89,9 +94,32 @@ fun PickedBar(model: ArchiverModel, all: List<String>, actions: @Composable RowS
 
 /** Shortcuts at the top of the storage, one line for all of them. */
 @Composable
-fun QuickFolders(folders: List<Storage.Card>, go: (File) -> Unit) = Row(
+fun QuickFolders(model: ArchiverModel, go: (File) -> Unit) = Row(
     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp),
-) { folders.forEach { SuggestionChip({ go(it.folder) }, { Text(it.name) }) } }
+) {
+    val shape = RoundedCornerShape(8.dp)
+    for ((folder, name) in model.quick) key(folder) {
+        val pinned = folder in model.pins
+        val missing = folder in model.unavailable
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            Row(Modifier.clip(shape).combinedClickable(
+                onLongClick = if (pinned) ({ menu = true }) else null,
+                onLongClickLabel = if (pinned) stringResource(R.string.unpin) else null,
+            ) {
+                model.openQuick(folder, go)
+            }.heightIn(min = 48.dp).padding(vertical = 5.dp).alpha(if (missing) 0.45f else 1f)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).padding(12.dp, 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (pinned) Icon(Icons.Outlined.PushPin, null, Modifier.size(16.dp))
+                Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text(stringResource(R.string.unpin)) }, { menu = false; model.pin(folder) })
+            }
+        }
+    }
+}
 
 /** The order stays for every list and for the next start. */
 @Composable
@@ -112,10 +140,16 @@ fun OrderButton(order: ArchiverModel.Order, change: (ArchiverModel.Order) -> Uni
     }
 }
 
-/** Switches every list between a calm one and one with all there is to know. */
+internal fun ArchiverModel.nextLayout() = when (views.next(viewFolder).at(viewFolder)) {
+    Layout.List -> R.string.simple_list to Icons.Outlined.ViewHeadline
+    Layout.Details -> R.string.detailed to Icons.Outlined.ViewAgenda
+    Layout.Grid -> R.string.grid to Icons.Outlined.GridView
+}
+
 @Composable
-fun DetailsButton(detailed: Boolean, change: (Boolean) -> Unit) = IconToggleButton(detailed, change) {
-    Icon(if (detailed) Icons.Outlined.ViewAgenda else Icons.Outlined.ViewHeadline, stringResource(R.string.detailed))
+fun ViewButton(model: ArchiverModel) = IconButton(model::nextView) {
+    val (label, icon) = model.nextLayout()
+    Icon(icon, stringResource(label))
 }
 
 /** What stays under the thumb: one main action, the rest around it. */
@@ -267,5 +301,6 @@ fun exactDate(time: Long): String = exact.format(Instant.ofEpochMilli(time).atZo
 @Composable
 fun place(folder: File): String {
     val context = LocalContext.current
-    return remember(folder, context) { Storage.place(context, folder) }
+    val name by produceState(folder.name, folder, context) { value = withContext(Dispatchers.IO) { Storage.place(context, folder) } }
+    return name
 }

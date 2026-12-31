@@ -68,7 +68,7 @@ internal fun RecentTop(model: ArchiverModel, wide: Boolean, both: Boolean) {
         IconButton(model::searchInside) { Icon(Icons.Outlined.Search, stringResource(R.string.inside_archives)) }
     } else {
         val tools: @Composable RowScope.() -> Unit = {
-            DetailsButton(model.detailed, model::showDetails)
+            ViewButton(model)
             if (wide) PanelButton(model)
             IconButton({ model.about = true }) { Icon(Icons.Outlined.Info, stringResource(R.string.about)) }
         }
@@ -245,7 +245,6 @@ internal fun ArchiveTop(model: ArchiverModel, open: ArchiverModel.OpenArchive, r
     val finding = open.finding
     val wanted = finding?.trim().orEmpty()
     val shown = rows.shown
-    val detailed = model.detailed
     val picking = model.selected.isNotEmpty()
     if (picking) PickedBar(model, remember(shown) { shown.map { it.path } }) {
         switch()
@@ -256,7 +255,7 @@ internal fun ArchiveTop(model: ArchiverModel, open: ArchiverModel.OpenArchive, r
         switch()
         IconButton({ model.find(if (finding == null) "" else null) }) { Icon(if (finding == null) Icons.Outlined.Search else Icons.Outlined.SearchOff, stringResource(if (finding == null) R.string.find else R.string.stop_finding)) }
         OrderButton(model.order, model::sortBy)
-        if (!tight) DetailsButton(detailed, model::showDetails)
+        if (!tight) ViewButton(model)
         More {
             if (tight) rest(model)
             if (open.source.appFile()) item(R.string.install, Icons.Outlined.InstallMobile) {
@@ -360,7 +359,7 @@ internal fun ArchiveList(model: ArchiverModel, panel: Panel, rows: ArchiveRows, 
     val detailed = model.detailed
     val picking = panel.selected.isNotEmpty()
     val keys = LocalKeys.current
-    if (finding != null) SearchField(finding, picking, panel === model.active, { model.activate(panel) }) { model.activate(panel); panel.archive = open.copy(finding = it) }
+    if (finding != null) SearchField(finding, picking, panel === model.active, { model.activate(panel) }) { model.activate(panel); model.find(it) }
     if (crumbs && finding == null) above(model, open).takeIf { it.isNotEmpty() }?.let { Crumbs(it) }
     if (searching) SlowRead(Triple(open.source, open.path, wanted))
     else if (shown.isNotEmpty() && wanted.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -486,7 +485,7 @@ fun PickerScreen(model: ArchiverModel, picker: ArchiverModel.Picker, snackbar: @
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (picker.folder != model.root) Crumbs(generateSequence(model.up(picker.folder), model::up).toList().asReversed().map { up -> model.title(up) to { model.pickIn(up) } })
-            else if (model.quick.isNotEmpty()) QuickFolders(model.quick, model::pickIn)
+            QuickFolders(model, model::pickIn)
             if (model.readingPicker) SlowRead(picker.folder)
             if (picker.folders.isEmpty()) { if (!model.readingPicker) Nothing(stringResource(R.string.no_folders), Modifier) }
             else LazyColumn(Modifier.fillMaxSize(), model.list("picker/${picker.folder}")) {

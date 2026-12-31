@@ -1,6 +1,7 @@
 package icu.samoilov.archiver
 
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -92,6 +93,8 @@ internal fun Panels.location(cache: File, picker: File? = null): Map<String, Str
         if (saved.isEmpty() && !start) return@with
         val prefix = if (index == 0) "" else "right."
         for ((key, value) in saved) put(prefix + key, value)
+        val chips = search?.chips.orEmpty()
+        if ("search" in saved && chips.isNotEmpty()) put(prefix + "chips", chips.joinToString(",") { it.name })
         val open = generateSequence(archive) { it.outer }.lastOrNull()
         val key = when {
             "picker" in saved -> "picker/$picking"
@@ -100,11 +103,17 @@ internal fun Panels.location(cache: File, picker: File? = null): Map<String, Str
             else -> folder?.path.orEmpty()
         }
         lists[key]?.let { put(prefix + "scroll", "${it.firstVisibleItemIndex},${it.firstVisibleItemScrollOffset}") }
+        grids[key]?.let { put(prefix + "grid", "${it.firstVisibleItemIndex},${it.firstVisibleItemScrollOffset}") }
     }
     if (active === both.last()) put("active", "right")
 }
 
 internal fun Panel.position(saved: Map<String, String>, key: String) {
+    saved["grid"]?.let {
+        val index = it.substringBefore(',').toIntOrNull() ?: return@let
+        val offset = it.substringAfter(',').toIntOrNull() ?: return@let
+        if (index >= 0 && offset >= 0) grids[key] = LazyGridState(index, offset)
+    }
     val scroll = saved["scroll"] ?: return
     val index = scroll.substringBefore(',').toIntOrNull() ?: return
     val offset = scroll.substringAfter(',').toIntOrNull() ?: return
@@ -120,7 +129,8 @@ internal fun Panels.locations(saved: Map<String, String>): Map<Panel, Map<String
         if (path != null) {
             panel.folder = File(path)
             panel.choosing = state["choose"] == "1"
-            panel.search = state["search"]?.let { FileActions.Search(it) }
+            val chips = state["chips"].orEmpty().split(',')
+            panel.search = state["search"]?.let { FileActions.Search(it, Filter.entries.filterTo(mutableSetOf()) { chip -> chip.name in chips }) }
         }
         if ("source" !in state) panel.position(state, if ("search" in state) "search" else path.orEmpty())
     }
