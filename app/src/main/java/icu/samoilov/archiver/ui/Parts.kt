@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.R
@@ -294,7 +295,7 @@ fun Tile(name: String, folder: Boolean, locked: Boolean, small: Boolean, card: B
             // A picture made of letters: it does not grow with the text, and the name says the same.
             else Text(
                 kind.uppercase(), Modifier.clearAndSetSemantics {}, ink, maxLines = 1, softWrap = false,
-                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (if (small) 9.dp else 12.dp).toSp() }, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 0.sp,
+                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (if (small) 9.dp else 12.dp).toSp() }, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 0.sp, lineHeight = 1.em,
             )
         }
         if (locked) Icon(
