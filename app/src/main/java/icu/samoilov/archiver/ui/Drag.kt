@@ -15,7 +15,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -25,6 +27,9 @@ import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -40,6 +45,10 @@ import icu.samoilov.archiver.Transfer
 import icu.samoilov.archiver.destination
 import icu.samoilov.archiver.drag
 import icu.samoilov.archiver.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private class Label(view: View, text: String) : View.DragShadowBuilder() {
@@ -59,17 +68,18 @@ private class Label(view: View, text: String) : View.DragShadowBuilder() {
     }
 }
 
-private fun View.start(transfer: Transfer) {
+private fun View.clip(transfer: Transfer) = runCatching {
+    val files = transfer.exportable()
+    if (files.isEmpty()) return@runCatching null
+    val uris = files.map { Storage.shareable(context, it) }
+    if (uris.sumOf { it.toString().length } > 64 * 1024) return@runCatching null
+    val types = files.map { Storage.mime(it.name) }.distinct().toTypedArray()
+    ClipData("", types, ClipData.Item(uris.first())).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+}.getOrNull()
+
+private fun View.start(transfer: Transfer, clip: ClipData?) {
     val count = transfer.paths.size
     val text = transfer.paths.singleOrNull()?.substringAfterLast('/') ?: resources.getQuantityString(R.plurals.files, count, count)
-    val clip = runCatching {
-        val files = transfer.exportable()
-        if (files.isEmpty()) return@runCatching null
-        val uris = files.map { Storage.shareable(context, it) }
-        if (uris.sumOf { it.toString().length } > 64 * 1024) return@runCatching null
-        val types = files.map { Storage.mime(it.name) }.distinct().toTypedArray()
-        ClipData("", types, ClipData.Item(uris.first())).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
-    }.getOrNull()
     val flags = if (clip == null) 0 else View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ
     startDragAndDrop(clip ?: ClipData.newPlainText("", ""), Label(this, text), transfer, flags)
 }
@@ -93,7 +103,7 @@ private class Drop(val transfer: Transfer, val folder: File, val point: Offset)
 internal class Drag(private val model: ArchiverModel, private val panel: Panel, private val activity: Activity?) : DragAndDropTarget {
     var bounds = Rect.Zero
     var list = Rect.Zero
-    var state: LazyListState? = null
+    var state: ScrollableState? = null
     var target by mutableStateOf<File?>(null)
         private set
     var speed by mutableFloatStateOf(0f)
@@ -102,7 +112,7 @@ internal class Drag(private val model: ArchiverModel, private val panel: Panel, 
     private var point = Offset.Zero
     private var source: Transfer? = null
 
-    fun Modifier.track(state: LazyListState) = onGloballyPositioned {
+    fun Modifier.track(state: ScrollableState) = onGloballyPositioned {
         list = it.boundsInRoot()
         this@Drag.state = state
     }
@@ -110,20 +120,29 @@ internal class Drag(private val model: ArchiverModel, private val panel: Panel, 
     private fun hit(at: Offset): String? {
         if (at !in list) return null
         val y = at.y - list.top
-        return state?.layoutInfo?.visibleItemsInfo?.firstOrNull { y >= it.offset && y < it.offset + it.size }?.key as? String
+        val x = at.x - list.left
+        return when (val rows = state) {
+            is LazyListState -> rows.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }?.key
+            is LazyGridState -> rows.layoutInfo.visibleItemsInfo.firstOrNull {
+                y >= it.offset.y && y < it.offset.y + it.size.height && x >= it.offset.x && x < it.offset.x + it.size.width
+            }?.key
+            else -> null
+        } as? String
     }
 
     private fun directory(file: File) = (panel.search?.info ?: panel.page.info)[file]?.folder ?: model.cards.any { it.folder == file }
 
     // Observe before clickable consumes the long press. A scroll before the timeout belongs to the list.
-    fun Modifier.source(view: View) = pointerInput(this@Drag) {
+    fun Modifier.source(view: View, scope: CoroutineScope) = pointerInput(this@Drag) {
         awaitEachGesture {
             val down = awaitFirstDown(false, PointerEventPass.Initial)
+            if (currentEvent.buttons.isSecondaryPressed || currentEvent.keyboardModifiers.isCtrlPressed || currentEvent.keyboardModifiers.isShiftPressed) return@awaitEachGesture
             val path = hit(down.position + bounds.topLeft) ?: return@awaitEachGesture
             if (panel.archive == null && File(path) !in (panel.search?.info ?: panel.page.info)) return@awaitEachGesture
             val archive = panel.archive
             val folder = panel.folder
             val selection = panel.selected
+            val search = panel.search
             val slop = viewConfiguration.touchSlop
             val cancelled = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                 while (true) {
@@ -137,10 +156,15 @@ internal class Drag(private val model: ArchiverModel, private val panel: Panel, 
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
                 if (!change.pressed) break
                 if ((change.position - down.position).getDistance() > slop) {
-                    if (panel.archive !== archive || panel.folder != folder || model.busy != null) break
+                    if (panel.archive !== archive || panel.folder != folder || panel.search !== search || model.busy != null) break
                     change.consume()
                     panel.selected = selection
-                    view.start(panel.drag(path))
+                    val transfer = panel.drag(path)
+                    scope.launch {
+                        val clip = withContext(Dispatchers.IO) { view.clip(transfer) }
+                        if (panel.archive === archive && panel.folder == folder && panel.search === search && model.busy == null)
+                            view.start(transfer, clip)
+                    }
                     break
                 }
             }
@@ -208,6 +232,7 @@ internal fun DragArea(model: ArchiverModel, panel: Panel, modifier: Modifier, co
     val activity = LocalActivity.current
     val drag = remember(panel, activity) { Drag(model, panel, activity) }
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     val speed = drag.speed
     LaunchedEffect(speed) {
         while (speed != 0f) {
@@ -219,7 +244,7 @@ internal fun DragArea(model: ArchiverModel, panel: Panel, modifier: Modifier, co
     }
     val enabled = !panel.choosing && model.actions.carried == null
     val input = if (!enabled) Modifier else with(drag) {
-        Modifier.onGloballyPositioned { bounds = it.boundsInRoot() }.source(view)
+        Modifier.onGloballyPositioned { bounds = it.boundsInRoot() }.source(view, scope)
             .dragAndDropTarget({
                 val event = it.toAndroidDragEvent()
                 model.busy == null && panel.archive == null && (event.localState is Transfer ||

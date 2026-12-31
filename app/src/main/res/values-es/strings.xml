@@ -19,8 +19,8 @@
     <string name="compress">Comprimir %1$d</string>
     <string name="names">Nombres: %1$s</string>
     <string name="password">Contraseña</string>
-    <string name="password_needed">Este archivo requiere contraseña</string>
-    <string name="password_wrong">Contraseña incorrecta. Inténtalo de nuevo. Si es la correcta, el archivo está dañado.</string>
+    <string name="password_needed">Introduce la contraseña</string>
+    <string name="password_wrong">Contraseña incorrecta</string>
     <string name="password_optional">Contraseña (opcional)</string>
     <string name="ok">Aceptar</string>
     <string name="cancel">Cancelar</string>
@@ -50,7 +50,7 @@
     <string name="no_folder">No se pudo crear la carpeta</string>
     <string name="open_folder">Abrir carpeta</string>
     <string name="share">Compartir</string>
-    <string name="delete">Eliminar</string>
+    <string name="delete">A la papelera</string>
     <string name="compress_now">Comprimir</string>
     <string name="show_password">Mostrar contraseña</string>
     <string name="hide_password">Ocultar contraseña</string>
@@ -73,8 +73,6 @@
     <string name="about_zip">Se abre en cualquier dispositivo. Los nombres se ven incluso sin la contraseña.</string>
     <string name="about_7z">Ocupa menos. La contraseña también oculta los nombres.</string>
     <string name="sum_archives">Comprimidos: %1$d</string>
-    <string name="sum_folders">Carpetas: %1$d</string>
-    <string name="sum_files">Archivos: %1$d</string>
     <string name="free">%1$s libres</string>
     <string name="interrupted">La última operación se interrumpió. Solo se eliminaron los archivos incompletos. Vuelve a intentarlo.</string>
     <string name="missing">Archivos sin extraer: %1$d.</string>
@@ -107,7 +105,7 @@
     <string name="pieces_of">Partes de %1$s</string>
     <string name="in_pieces">Partes: %1$d. Para abrir el archivo, reúne todas las partes en una carpeta.</string>
     <string name="no_place">No se puede acceder a la carpeta de destino. Si está en una tarjeta de memoria, comprueba que esté insertada.</string>
-    <string name="card_limit">La tarjeta de memoria no admite archivos de más de 4 GB. Puedes comprimir en varias partes.</string>
+    <string name="card_limit">La tarjeta de memoria no admite archivos de más de 4\u00a0GB. Puedes comprimir en varias partes.</string>
     <string name="picked">Selección: %1$d</string>
     <string name="drop_picked">Quitar selección</string>
     <string name="pick_all">Seleccionar todo</string>
@@ -147,14 +145,14 @@
     <string name="save">Guardar</string>
     <string name="page">Página %1$d</string>
     <string name="no_page">No se puede mostrar esta página.</string>
+    <string name="recent">Recientes</string>
     <string name="today">Hoy</string>
     <string name="this_week">Últimos 7 días</string>
     <string name="earlier">Anteriores</string>
     <string name="by_name_back">Nombre (Z–A)</string>
     <string name="by_date_back">Más antiguos primero</string>
     <string name="by_size_back">Más pequeños primero</string>
-    <string name="archive_to_trash">Mover el comprimido a la papelera</string>
-    <string name="archives_to_trash">Mover los comprimidos a la papelera (%1$d)</string>
+    <string name="archives_to_trash">A la papelera (%1$d)</string>
     <string name="thrown">El archivo comprimido permanecerá %1$d días en la papelera. Vacíala para liberar espacio ahora.</string>
     <string name="thrown_many">Comprimidos en la papelera: %1$d. Se eliminarán en %2$d días. Vacía la papelera para liberar espacio ahora.</string>
     <string name="not_thrown">No se pudo mover el archivo comprimido a la papelera. Sigue en su sitio.\n%1$s</string>
@@ -188,7 +186,7 @@
     <string name="text_start">Inicio</string>
     <string name="text_end">Final</string>
     <string name="text_part">%1$s de %2$s</string>
-    <string name="invert">Invertir selección</string>
+    <string name="invert">Seleccionar los demás</string>
     <string name="show_in_folder">Ver en carpeta</string>
     <string name="compare_sum">Comparar con el portapapeles</string>
     <string name="sums_match">La suma %1$s coincide</string>
@@ -196,7 +194,7 @@
     <string name="no_sum">No hay ninguna suma de verificación en el portapapeles. Cópiala primero del sitio web.</string>
     <string name="count_sum">Calcular SHA-256</string>
     <string name="copy_sum">Copiar suma</string>
-    <string name="not_archive">No es un archivo comprimido o está muy dañado.</string>
+    <string name="not_archive">No es un archivo comprimido o está dañado. Prueba a descargarlo de nuevo.</string>
     <string name="pick_photo">Seleccionar</string>
     <string name="source_changed">«%1$s» cambió o ya no está disponible. No se creó el archivo comprimido.</string>
     <string name="no_output">No se extrajo ningún archivo.</string>
@@ -242,4 +240,15 @@
     <string name="install_interrupted">Android no indicó el resultado. Comprueba la versión instalada.</string>
     <string name="install_ask">Mostrar la solicitud</string>
     <string name="install_obb_done">Los archivos adicionales (OBB) están en su sitio.</string>
+    <string name="on_phone">En el teléfono</string>
+    <string name="password_hint">Inténtalo de nuevo. Si la contraseña es correcta, el archivo está dañado.</string>
+    <string name="once_more">Otra vez</string>
+    <string name="password_mismatch">Las contraseñas no coinciden</string>
+    <string name="open">Abrir</string>
+    <string name="open_failed">No se pudo abrir el archivo</string>
+    <string name="source_code">Código fuente</string>
+    <string name="source_address">github.com/samoilovda/larchik</string>
+    <string name="copy_address">Copiar dirección</string>
+    <string name="recent_archives">Comprimidos recientes</string>
+    <string name="recent_limit">Se muestran los %1$d comprimidos más recientes</string>
 </resources>

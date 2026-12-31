@@ -25,6 +25,7 @@ class ReleaseTest {
         val ten = temp.newFile("10").apply { writeText("a") }
         val two = temp.newFile("2").apply { writeText("bb") }
         val folder = temp.newFolder("z")
+        folder.resolve("inside").writeText("not counted")
         temp.newFile(".hidden")
         val read = FolderPage.read(temp.root, false, true)!!
         assertEquals(1, read.folders)
@@ -56,6 +57,42 @@ class ReleaseTest {
         assertEquals(0, Storage.delivery(names).first)
         assertNull(Storage.delivery(names, compress = true).first)
         assertNull(Storage.delivery(listOf("a.001", "a.002"), compress = true).first)
+    }
+
+    @Test fun oneExtensionForTheChosenFormat() {
+        val zip = ArchiverModel.NewArchive(emptyList(), temp.root, "  books.2026.ZIP ")
+        assertEquals("books.2026.zip", zip.title)
+        assertEquals("books.2026.7z", zip.copy(sevenZ = true).title)
+        assertEquals("books.7z", zip.copy(name = "books.7Z", sevenZ = true).title)
+        assertEquals("books.tar.zip", zip.copy(name = "books.tar").title)
+        for (bad in listOf("", " ", ".zip", "..", "../books", " . .7z")) assertFalse(zip.copy(name = bad).ready)
+    }
+
+    @Test fun hiddenPasswordNeedsAnExactMatch() {
+        val plain = ArchiverModel.NewArchive(emptyList(), temp.root, "books")
+        assertTrue(plain.ready)
+        val locked = plain.copy(password = "Ab c ")
+        assertFalse(locked.shown)
+        assertFalse(locked.ready)
+        assertFalse(locked.copy(again = "Ab c").ready)
+        assertFalse(plain.copy(again = "Ab c ").ready)
+        assertTrue(locked.copy(again = locked.password).ready)
+        val shown = locked.copy(shown = true)
+        assertTrue(shown.ready)
+        assertFalse(shown.copy(home = File("other"), shown = false).ready)
+    }
+
+    @Test fun copyInPlaceButMoveElsewhere() {
+        val home = File("/phone")
+        val other = File("/card")
+        val pending = FileActions.Carried(listOf(home.resolve("a"), home.resolve("b")), copy = false)
+        assertEquals(home, pending.from)
+        assertFalse(pending.canPut(home))
+        assertTrue(pending.canPut(other))
+        assertTrue(pending.copy(copy = true).canPut(home))
+        val mixed = pending.copy(files = pending.files + other.resolve("c"))
+        assertNull(mixed.from)
+        assertTrue(mixed.canPut(home))
     }
 
     @Test fun knownSizesBeforeCopying() {

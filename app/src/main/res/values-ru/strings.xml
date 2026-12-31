@@ -20,8 +20,8 @@
     <string name="compress">Сжать: %1$d</string>
     <string name="names">Имена: %1$s</string>
     <string name="password">Пароль</string>
-    <string name="password_needed">Архив закрыт паролем</string>
-    <string name="password_wrong">Пароль не подошёл, попробуй ещё раз. Если он верный, архив повреждён.</string>
+    <string name="password_needed">Введи пароль</string>
+    <string name="password_wrong">Пароль не подошёл</string>
     <string name="password_optional">Пароль (необязательно)</string>
     <string name="ok">ОК</string>
     <string name="cancel">Отмена</string>
@@ -51,7 +51,7 @@
     <string name="no_folder">Не удалось создать папку</string>
     <string name="open_folder">Открыть папку</string>
     <string name="share">Поделиться</string>
-    <string name="delete">Удалить</string>
+    <string name="delete">В корзину</string>
     <string name="compress_now">Сжать</string>
     <string name="show_password">Показать пароль</string>
     <string name="hide_password">Скрыть пароль</string>
@@ -67,15 +67,13 @@
     <string name="locked">Закрыт паролем</string>
     <string name="about">О приложении</string>
     <string name="version">Версия %1$s. Разрешения на интернет нет: наружу ничего не уходит.</string>
-    <string name="licenses">Из чего сделано</string>
+    <string name="licenses">Компоненты и лицензии</string>
     <string name="names_title">Как читать имена файлов</string>
     <string name="names_hint">Выбери строку, которая читается правильно.</string>
     <string name="more">и ещё %1$d</string>
     <string name="about_zip">Откроется везде. Имена файлов видны и с паролем.</string>
     <string name="about_7z">Меньше размером. Пароль скрывает и имена файлов.</string>
     <string name="sum_archives">Архивов: %1$d</string>
-    <string name="sum_folders">папок: %1$d</string>
-    <string name="sum_files">файлов: %1$d</string>
     <string name="free">свободно %1$s</string>
     <string name="interrupted">Прошлая работа прервалась, недоделанное удалено. Остальные файлы не тронуты. Запусти её заново.</string>
     <string name="missing">Не распаковалось файлов: %1$d.</string>
@@ -108,7 +106,7 @@
     <string name="pieces_of">Частями по %1$s</string>
     <string name="in_pieces">Частей: %1$d. Чтобы открыть архив, все они должны лежать в одной папке.</string>
     <string name="no_place">Папка для файлов недоступна. Если она на карте памяти, проверь, на месте ли карта.</string>
-    <string name="card_limit">Карта памяти не принимает файлы больше 4 ГБ. Новый архив можно создать частями.</string>
+    <string name="card_limit">Карта памяти не принимает файлы больше 4\u00a0ГБ. Новый архив можно создать частями.</string>
     <string name="picked">Выбрано: %1$d</string>
     <string name="drop_picked">Сбросить выбор</string>
     <string name="pick_all">Выбрать всё</string>
@@ -150,14 +148,14 @@
     <string name="save">Сохранить</string>
     <string name="page">Страница %1$d</string>
     <string name="no_page">Эта страница не открывается.</string>
+    <string name="recent">Недавние</string>
     <string name="today">Сегодня</string>
     <string name="this_week">За неделю</string>
     <string name="earlier">Раньше</string>
     <string name="by_name_back">По имени, с конца</string>
     <string name="by_date_back">Сначала старые</string>
     <string name="by_size_back">Сначала маленькие</string>
-    <string name="archive_to_trash">Архив в корзину</string>
-    <string name="archives_to_trash">Архивы в корзину: %1$d</string>
+    <string name="archives_to_trash">В корзину (%1$d)</string>
     <string name="thrown">Архив %1$d дней пролежит в корзине. Чтобы освободить место сразу, очисти корзину.</string>
     <string name="thrown_many">Архивов в корзине: %1$d. Они пролежат там %2$d дней. Чтобы освободить место сразу, очисти корзину.</string>
     <string name="not_thrown">Архив остался на месте: положить его в корзину не получилось.\n%1$s</string>
@@ -191,7 +189,7 @@
     <string name="text_start">Начало</string>
     <string name="text_end">Конец</string>
     <string name="text_part">%1$s из %2$s</string>
-    <string name="invert">Инвертировать выбор</string>
+    <string name="invert">Выбрать остальные</string>
     <string name="show_in_folder">Показать в папке</string>
     <string name="compare_sum">Сверить с буфером обмена</string>
     <string name="sums_match">%1$s совпадает</string>
@@ -199,7 +197,7 @@
     <string name="no_sum">В буфере обмена нет контрольной суммы. Сначала скопируй её с сайта.</string>
     <string name="count_sum">Посчитать SHA-256</string>
     <string name="copy_sum">Скопировать сумму</string>
-    <string name="not_archive">Это не архив, или он сильно повреждён.</string>
+    <string name="not_archive">Это не архив или он повреждён. Попробуй скачать его ещё раз.</string>
     <string name="pick_photo">Выбрать</string>
     <string name="source_changed">Файл изменился или недоступен — %1$s. Архив не создан.</string>
     <string name="no_output">Не удалось распаковать ни одного файла.</string>
@@ -245,4 +243,15 @@
     <string name="install_interrupted">Android не сообщил результат. Проверь установленную версию.</string>
     <string name="install_ask">Показать запрос</string>
     <string name="install_obb_done">Дополнительные файлы (OBB) скопированы.</string>
+    <string name="on_phone">На телефоне</string>
+    <string name="password_hint">Попробуй ещё раз. Если пароль верный, архив повреждён.</string>
+    <string name="once_more">Ещё раз</string>
+    <string name="password_mismatch">Пароли не совпадают</string>
+    <string name="open">Открыть</string>
+    <string name="open_failed">Архив не открылся</string>
+    <string name="source_code">Исходный код</string>
+    <string name="source_address">github.com/samoilovda/larchik</string>
+    <string name="copy_address">Скопировать адрес</string>
+    <string name="recent_archives">Недавние архивы</string>
+    <string name="recent_limit">Показаны последние %1$d архивов</string>
 </resources>

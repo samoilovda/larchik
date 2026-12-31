@@ -18,8 +18,8 @@
     <string name="compress">Compress %1$d</string>
     <string name="names">Names: %1$s</string>
     <string name="password">Password</string>
-    <string name="password_needed">This archive is locked with a password</string>
-    <string name="password_wrong">Wrong password, try again. If it is right, the archive is damaged.</string>
+    <string name="password_needed">Enter password</string>
+    <string name="password_wrong">Wrong password</string>
     <string name="password_optional">Password (optional)</string>
     <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
@@ -49,7 +49,7 @@
     <string name="no_folder">Could not make the folder</string>
     <string name="open_folder">Open folder</string>
     <string name="share">Share</string>
-    <string name="delete">Delete</string>
+    <string name="delete">To trash</string>
     <string name="compress_now">Compress</string>
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
@@ -65,15 +65,13 @@
     <string name="locked">Locked with a password</string>
     <string name="about">About</string>
     <string name="version">Version %1$s. No internet permission: nothing leaves the phone.</string>
-    <string name="licenses">What it is made of</string>
+    <string name="licenses">Parts and licences</string>
     <string name="names_title">How to read the file names</string>
     <string name="names_hint">Pick the line that reads right.</string>
     <string name="more">and %1$d more</string>
     <string name="about_zip">Opens everywhere. File names can be seen even with a password.</string>
     <string name="about_7z">Smaller. A password hides the file names too.</string>
     <string name="sum_archives">Archives: %1$d</string>
-    <string name="sum_folders">folders: %1$d</string>
-    <string name="sum_files">files: %1$d</string>
     <string name="free">free %1$s</string>
     <string name="interrupted">The last work was cut off, and what was half done is deleted. Nothing else is touched. Start it again.</string>
     <string name="missing">Files that did not come out: %1$d.</string>
@@ -106,7 +104,7 @@
     <string name="pieces_of">In pieces of %1$s</string>
     <string name="in_pieces">Pieces: %1$d. To open the archive, all of them have to be in one folder.</string>
     <string name="no_place">The folder for the files is out of reach. If it is on a memory card, check that the card is in place.</string>
-    <string name="card_limit">The memory card does not take files over 4 GB. A new archive can be made in pieces.</string>
+    <string name="card_limit">The memory card does not take files over 4\u00a0GB. A new archive can be made in pieces.</string>
     <string name="picked">Selected: %1$d</string>
     <string name="drop_picked">Clear the selection</string>
     <string name="pick_all">Select all</string>
@@ -144,14 +142,14 @@
     <string name="save">Save</string>
     <string name="page">Page %1$d</string>
     <string name="no_page">This page cannot be shown.</string>
+    <string name="recent">Recent</string>
     <string name="today">Today</string>
     <string name="this_week">In the last week</string>
     <string name="earlier">Earlier</string>
     <string name="by_name_back">By name, from the end</string>
     <string name="by_date_back">Oldest first</string>
     <string name="by_size_back">Smallest first</string>
-    <string name="archive_to_trash">Archive to the trash</string>
-    <string name="archives_to_trash">Archives to the trash: %1$d</string>
+    <string name="archives_to_trash">To trash (%1$d)</string>
     <string name="thrown">The archive is in the trash for %1$d days. To free the space now, empty the trash.</string>
     <string name="thrown_many">Archives in the trash: %1$d. They stay there for %2$d days. To free the space now, empty the trash.</string>
     <string name="not_thrown">The archive stays where it is: it could not go to the trash.\n%1$s</string>
@@ -185,7 +183,7 @@
     <string name="text_start">Beginning</string>
     <string name="text_end">End</string>
     <string name="text_part">%1$s of %2$s</string>
-    <string name="invert">Invert the selection</string>
+    <string name="invert">Select the others</string>
     <string name="show_in_folder">Show in its folder</string>
     <string name="compare_sum">Compare with the clipboard</string>
     <string name="sums_match">%1$s matches</string>
@@ -193,7 +191,7 @@
     <string name="no_sum">No checksum in the clipboard. Copy one from the site first.</string>
     <string name="count_sum">Count SHA-256</string>
     <string name="copy_sum">Copy the sum</string>
-    <string name="not_archive">This is not an archive, or it is badly damaged.</string>
+    <string name="not_archive">This is not an archive, or it is damaged. Try downloading it again.</string>
     <string name="pick_photo">Select</string>
     <string name="source_changed">File changed or unavailable — %1$s. Archive not created.</string>
     <string name="no_output">No files were extracted.</string>
@@ -239,4 +237,15 @@
     <string name="install_interrupted">Android did not report the result. Check the installed version.</string>
     <string name="install_ask">Show the request</string>
     <string name="install_obb_done">The extra files (OBB) are in place.</string>
+    <string name="on_phone">On the phone</string>
+    <string name="password_hint">Try again. If the password is right, the archive is damaged.</string>
+    <string name="once_more">Once more</string>
+    <string name="password_mismatch">Passwords do not match</string>
+    <string name="open">Open</string>
+    <string name="open_failed">The archive did not open</string>
+    <string name="source_code">Source code</string>
+    <string name="source_address">github.com/samoilovda/larchik</string>
+    <string name="copy_address">Copy address</string>
+    <string name="recent_archives">Recent archives</string>
+    <string name="recent_limit">The %1$d latest archives are shown</string>
 </resources>

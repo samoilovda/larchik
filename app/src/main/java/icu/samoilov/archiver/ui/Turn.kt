@@ -13,7 +13,6 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ScreenRotation
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
@@ -92,12 +91,11 @@ internal fun BoxScope.TurnButton() {
         offered = null
     }
     offered?.takeIf { it == wanted }?.let { rotation ->
-        FilledTonalIconButton({
+        Tool(Icons.Outlined.ScreenRotation, stringResource(R.string.turn_screen),
+            Modifier.align(if (cornerLeft(now, rotation)) AbsoluteAlignment.BottomLeft else AbsoluteAlignment.BottomRight)
+                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(bottom = LocalBottomHeight.current.intValue))).padding(12.dp), tonal = true) {
             val tall = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
             activity.requestedOrientation = orientation(rotation, upright = tall == (now % 2 == 0))
-        }, Modifier.align(if (cornerLeft(now, rotation)) AbsoluteAlignment.BottomLeft else AbsoluteAlignment.BottomRight)
-            .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(bottom = LocalBottomHeight.current.intValue))).padding(12.dp).size(56.dp)) {
-            Icon(Icons.Outlined.ScreenRotation, stringResource(R.string.turn_screen))
         }
     }
 }

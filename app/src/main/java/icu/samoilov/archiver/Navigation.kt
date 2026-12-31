@@ -1,5 +1,7 @@
 package icu.samoilov.archiver
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -88,24 +90,48 @@ internal fun Panels.location(cache: File, picker: File? = null): Map<String, Str
     for ((index, panel) in both.withIndex()) with(panel) {
         val picking = picker.takeIf { this === active }
         val saved = navigation(folder, choosing, search?.text, archive, cache, picking)
-        if (saved.isEmpty()) return@with
+        if (saved.isEmpty() && !start) return@with
         val prefix = if (index == 0) "" else "right."
         for ((key, value) in saved) put(prefix + key, value)
+        val chips = search?.chips.orEmpty()
+        if ("search" in saved && chips.isNotEmpty()) put(prefix + "chips", chips.joinToString(",") { it.name })
         val open = generateSequence(archive) { it.outer }.lastOrNull()
         val key = when {
             "picker" in saved -> "picker/$picking"
             open != null -> open.listKey
             search != null -> "search"
-            else -> folder?.path
+            else -> folder?.path.orEmpty()
         }
         lists[key]?.let { put(prefix + "scroll", "${it.firstVisibleItemIndex},${it.firstVisibleItemScrollOffset}") }
+        grids[key]?.let { put(prefix + "grid", "${it.firstVisibleItemIndex},${it.firstVisibleItemScrollOffset}") }
     }
     if (active === both.last()) put("active", "right")
+}
+
+internal fun Panel.position(saved: Map<String, String>, key: String) {
+    saved["grid"]?.let {
+        val index = it.substringBefore(',').toIntOrNull() ?: return@let
+        val offset = it.substringAfter(',').toIntOrNull() ?: return@let
+        if (index >= 0 && offset >= 0) grids[key] = LazyGridState(index, offset)
+    }
+    val scroll = saved["scroll"] ?: return
+    val index = scroll.substringBefore(',').toIntOrNull() ?: return
+    val offset = scroll.substringAfter(',').toIntOrNull() ?: return
+    if (index >= 0 && offset >= 0) lists[key] = LazyListState(index, offset)
 }
 
 internal fun Panels.locations(saved: Map<String, String>): Map<Panel, Map<String, String>> {
     active = if (saved["active"] == "right") both.last() else both.first()
     val left = saved.filterKeys { !it.startsWith("right.") && it != "active" }
     val right = saved.filterKeys { it.startsWith("right.") }.mapKeys { it.key.removePrefix("right.") }
-    return mapOf(both.first() to left, both.last() to right)
+    return mapOf(both.first() to left, both.last() to right).onEach { (panel, state) ->
+        val path = state["folder"]
+        if (path != null) {
+            panel.folder = File(path)
+            panel.choosing = state["choose"] == "1"
+            val chips = state["chips"].orEmpty().split(',')
+            panel.search = state["search"]?.let { FileActions.Search(it, Filter.entries.filterTo(mutableSetOf()) { chip -> chip.name in chips }) }
+        }
+        if ("source" !in state) panel.position(state, if ("search" in state) "search" else path.orEmpty())
+    }
 }

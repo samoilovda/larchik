@@ -68,9 +68,9 @@ import kotlinx.coroutines.withContext
 /** What can be done with the thing on show. */
 @Composable
 private fun Actions(model: ArchiverModel, item: ArchiverModel.Shown, more: @Composable MoreScope.() -> Unit = {}) {
-    IconButton({ model.shareShown(item) }) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
+    Tool(Icons.Outlined.Share, stringResource(R.string.share)) { model.shareShown(item) }
     // A file of the phone is where it should be already.
-    item.entry?.let { entry -> IconButton({ model.extractShown(entry) }) { Icon(Icons.Outlined.SaveAlt, stringResource(R.string.extract_shown)) } }
+    item.entry?.let { entry -> Tool(Icons.Outlined.SaveAlt, stringResource(R.string.extract_shown)) { model.extractShown(entry) } }
     More {
         more()
         item(R.string.open_outside, Icons.AutoMirrored.Outlined.OpenInNew) { model.openOutside(item) }
@@ -101,6 +101,11 @@ private fun Leaves(
     page: @Composable (number: Int, turns: Int, current: Boolean, tapped: () -> Unit, zoomed: (Boolean) -> Unit) -> Unit,
 ) {
     val pager = rememberPagerState(start) { count }
+    val keys = LocalKeys.current
+    DisposableEffect(pager) {
+        keys.pager = pager
+        onDispose { keys.pager = null }
+    }
     var zoomed by remember { mutableStateOf(false) }
     var bar by remember { mutableStateOf(true) }
     val toggle = { bar = !bar }
@@ -126,11 +131,9 @@ private fun Leaves(
             actions = {
                 if (!pages) ArchiverModel.photoKey(shown, model.result)?.let { key ->
                     val picked = model.isPicked(key)
-                    IconToggleButton(picked, { model.toggle(key) }) {
-                        Icon(if (picked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, stringResource(R.string.pick_photo))
-                    }
+                    Tool(if (picked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, stringResource(R.string.pick_photo), checked = picked) { model.toggle(key) }
                 }
-                IconButton({ turns[if (pages) 0 else pager.currentPage] = (turned(pager.currentPage) + 1) % 4 }) { Icon(Icons.Outlined.Rotate90DegreesCw, stringResource(R.string.turn)) }
+                Tool(Icons.Outlined.Rotate90DegreesCw, stringResource(R.string.turn)) { turns[if (pages) 0 else pager.currentPage] = (turned(pager.currentPage) + 1) % 4 }
                 Actions(model, shown) { if (pages && count > 1) item(R.string.go_to_page, Icons.Outlined.Numbers) { going = true } }
             },
             colors = TopAppBarDefaults.topAppBarColors(Color.Black.copy(alpha = 0.7f), titleContentColor = Color.White, navigationIconContentColor = Color.White, actionIconContentColor = Color.White),
