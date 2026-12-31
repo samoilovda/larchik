@@ -42,8 +42,13 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     /** What is in the trash, or null when it is not on screen. */
     var trash by mutableStateOf<List<Trash.Thrown>?>(null); private set
 
+    internal var readingTrash by mutableStateOf(false); private set
+    private var trashJob: Job? = null
+
     /** @property found null until the first ones come */
-    data class Search(val text: String, val found: List<File>? = null, val running: Boolean = false)
+    data class Search(val text: String, val found: List<File>? = null, val running: Boolean = false) {
+        internal var info: Map<File, FileInfo> = emptyMap()
+    }
     var search by mutableStateOf<Search?>(null); private set
     private var searching: Job? = null
     internal var more by mutableStateOf<CompletableDeferred<Unit>?>(null); private set
@@ -54,7 +59,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     /** @return whether there was something to go back from. */
     fun back(): Boolean {
         when {
-            trash != null -> trash = null
+            trash != null -> { trashJob?.cancel(); trash = null; readingTrash = false }
             search != null && (model.selected.isEmpty() || model.choosing) -> endSearch()
             carried != null && model.folder == model.root -> carried = null
             else -> return false
@@ -192,8 +197,17 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         if (left.isNotEmpty()) throw IOException(app.getString(R.string.not_erased, left.take(5).joinToString("\n") { it.item.name }))
     }
 
-    fun openTrash() { thrown = emptyList(); trash = emptyList(); model.viewModelScope.launch { reload() } }
-    private suspend fun reload() { if (trash != null) trash = withContext(Dispatchers.IO) { model.storages().flatMap(Trash::list).sortedByDescending { it.time } } }
+    fun openTrash() {
+        thrown = emptyList()
+        trash = emptyList()
+        readingTrash = true
+        trashJob = model.viewModelScope.launch { reload() }
+    }
+    private suspend fun reload() {
+        if (trash == null) return
+        val items = withContext(Dispatchers.IO) { model.storages().flatMap(Trash::list).sortedByDescending { it.time } }
+        if (trash != null) { trash = items; readingTrash = false }
+    }
 
     /** What has waited its month goes, also on a card that has just come. */
     suspend fun cleanTrash(storages: List<File>) = withContext(Dispatchers.IO) { storages.forEach { Trash.clean(it) } }
@@ -208,6 +222,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         val top = model.folder ?: return
         searching?.cancel()
         more = null
+        if (search?.text != text) model.list("search").requestScrollToItem(0)
         val wanted = text.trim()
         search = Search(text, running = wanted.isNotEmpty())
         if (wanted.isEmpty()) return
@@ -215,6 +230,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         searching = model.viewModelScope.launch {
             // Not at every letter.
             delay(250)
+            val info = HashMap<File, FileInfo>()
             val found = withContext(Dispatchers.IO) {
                 val fits = matcher(wanted)
                 val job = currentCoroutineContext()
@@ -225,21 +241,24 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                         for (file in folders.removeFirst().listFiles().orEmpty().sortedWith(compareBy(Storage.natural) { it.name })) {
                             job.ensureActive()
                             if (!visible(file.name, hidden)) continue
-                            if (file.isDirectory) folders += file
+                            val row = FileInfo.read(file) ?: continue
+                            if (row.folder) folders += file
+                            if (fits(file.name)) info[file] = row
                             yield(file)
                         }
                     }
                 }
-                pages(walk, fits) { now, pause ->
+                pages(walk, info::containsKey) { now, pause ->
+                    val rows = info.toMap()
                     val wait = if (pause) CompletableDeferred<Unit>() else null
-                    withContext(Dispatchers.Main) { search = Search(text, now, !pause); more = wait }
+                    withContext(Dispatchers.Main) { search = Search(text, now, !pause).also { it.info = rows }; more = wait }
                     if (wait != null) {
                         wait.await()
-                        withContext(Dispatchers.Main) { search = Search(text, now, true) }
+                        withContext(Dispatchers.Main) { search = Search(text, now, true).also { it.info = rows } }
                     }
                 }
             }
-            search = Search(text, found)
+            search = Search(text, found).also { it.info = info }
         }
     }
 
@@ -311,14 +330,14 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         private const val PLACES = 6
         const val FOUND = 500
         /** Pause in the middle of a folder without losing the rest or walking it again. */
-        internal suspend fun pages(files: Sequence<File>, fits: (String) -> Boolean, show: suspend (List<File>, Boolean) -> Unit): List<File> {
+        internal suspend fun pages(files: Sequence<File>, fits: (File) -> Boolean, show: suspend (List<File>, Boolean) -> Unit): List<File> {
             val found = mutableListOf<File>()
             val walk = files.iterator()
             var shown = System.nanoTime()
             var count = 0
             while (walk.hasNext()) {
                 val file = walk.next()
-                if (fits(file.name)) found += file
+                if (fits(file)) found += file
                 if (found.size == count) continue
                 val pause = found.size % FOUND == 0 && walk.hasNext()
                 if (pause || System.nanoTime() - shown > 300_000_000) {

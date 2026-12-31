@@ -9,7 +9,7 @@ use std::io::{self, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Mutex;
+use std::sync::mpsc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 use zip::write::{FileOptions, FullFileOptions, SimpleFileOptions, ZipFileBuilder};
@@ -246,10 +246,9 @@ fn zip(target: Pieces, level: u32, password: &str, items: Vec<Item>, progress: R
                 let options = self::options(&next, level)?;
                 batch.push((next, options));
             }
-            for file in compress(&batch)? {
+            for file in compress(&batch, &mut progress.borrow_mut())? {
                 writer.add_prepared_file(file).map_err(broken)?;
             }
-            progress.borrow_mut().add(size);
         } else {
             let options = if password.is_empty() { options } else { options.with_aes_encryption(AesMode::Aes256, password) };
             writer.start_file(item.name.as_str(), options).map_err(broken)?;
@@ -285,22 +284,33 @@ fn options(item: &Item, level: u32) -> Result<FullFileOptions<'static, 'static>,
     Ok(FileOptions::into_full_options(options))
 }
 
-fn compress(batch: &[(Item, FullFileOptions<'static, 'static>)]) -> Result<Vec<PreparedZipFile>, Fail> {
+fn compress(batch: &[(Item, FullFileOptions<'static, 'static>)], progress: &mut Progress) -> Result<Vec<PreparedZipFile>, Fail> {
     let next = AtomicUsize::new(0);
-    let done = Mutex::new((0..batch.len()).map(|_| None).collect::<Vec<_>>());
+    let mut done: Vec<_> = (0..batch.len()).map(|_| None).collect();
+    let (send, ready) = mpsc::channel();
     std::thread::scope(|scope| {
         for _ in 0..threads().min(batch.len()) {
-            scope.spawn(|| {
+            let send = send.clone();
+            let next = &next;
+            scope.spawn(move || {
                 loop {
                     let index = next.fetch_add(1, Ordering::Relaxed);
                     let Some((item, options)) = batch.get(index) else { break };
                     let result = compress_one(item, options);
-                    done.lock().unwrap()[index] = Some(result);
+                    send.send((index, result)).unwrap();
                 }
             });
         }
+        drop(send);
+        // Report in completion order, write in source order.
+        for (index, result) in ready {
+            if result.is_ok() {
+                progress.add(batch[index].0.size);
+            }
+            done[index] = Some(result);
+        }
     });
-    done.into_inner().unwrap().into_iter().map(|result| result.unwrap()).collect()
+    done.into_iter().map(|result| result.unwrap()).collect()
 }
 
 fn compress_one(item: &Item, options: &FullFileOptions<'static, 'static>) -> Result<PreparedZipFile, Fail> {

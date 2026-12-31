@@ -4,6 +4,7 @@ package icu.samoilov.archiver.ui
 
 import android.os.SystemClock
 import android.text.format.DateUtils
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -18,9 +19,11 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -30,6 +33,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.R
 import kotlinx.coroutines.Dispatchers
@@ -45,8 +49,10 @@ fun Dialogs(model: ArchiverModel) {
     // Out of the way while a folder is being chosen for the archive.
     if (model.picker == null) model.creating?.let { CreateDialog(model, it) }
     model.busy?.let { title ->
-        AlertDialog(
-            onDismissRequest = {},
+        val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+        if (title != R.string.opening || slow(model.since)) AlertDialog(
+            onDismissRequest = { if (!model.canGoBack) back?.onBackPressed() },
+            properties = DialogProperties(dismissOnClickOutside = false),
             title = { Text(stringResource(title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -64,7 +70,12 @@ fun Dialogs(model: ArchiverModel) {
                 }
             },
             confirmButton = { TextButton(model::cancel) { Text(stringResource(R.string.cancel)) } },
-        )
+        ) else {
+            // Keep the screen behind a quick open from taking a second tap.
+            Spacer(Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+            })
+        }
     }
     model.askPassword?.let { ask ->
         var text by remember(ask) { mutableStateOf("") }
@@ -183,7 +194,7 @@ private fun Choice(options: List<String>, picked: Int, pick: (Int) -> Unit) = Si
 }
 
 @Composable
-private fun PasswordField(value: String, label: String, done: (() -> Unit)? = null, change: (String) -> Unit) {
+private fun PasswordField(value: String, label: String, done: (() -> Unit)? = null, change: (String) -> Unit) = CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
     val focus = remember { FocusRequester() }
     // Asked for a password, people type it at once.
     if (done != null) LaunchedEffect(Unit) { focus.requestFocus() }

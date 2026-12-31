@@ -16,9 +16,10 @@ An archiver and file manager for Android that reads old file names. [По-рус
 - **Files**: move, copy, rename, search, sorting folders by size, comparing checksums, a trash that keeps things for 30 days, extracted archives too. Merging folders never replaces a file. When files go to another storage, the original is deleted only after the copy has been checked.
 - **Select photos while viewing** to extract or compress them together. Phone searches show 500 more results at a time. Select all applies to the results on screen.
 - **Gallery and player updates** run in the background after file changes. Android may take a while to catch up. Hidden folders and the trash stay out of the gallery.
-- **No internet permission.** Under 5 MB.
+- **Without full storage access**, open one archive or choose files to compress. The result goes to Downloads.
+- **No internet permission.**
 
-**[Download the APK](https://github.com/samoilovda/larchik/releases)**, about 5 MB. Android 11 or newer, arm64. English and Russian.
+**[Download the APK](https://github.com/samoilovda/larchik/releases)**, about 5 MB. Android 11 or newer, arm64. The interface is available in English, Russian and Spanish. On Android 13 or later you can choose the app language in Settings.
 
 The certificate it is signed with has the SHA-256 `4849fee2fdf6621160eda7f5f9545454c741aca310f370d5d597dfe2c714d4a3`.
 

@@ -38,8 +38,8 @@ class WorkService : Service() {
         private const val CANCEL = "cancel"
         private var title = ""
         @Volatile private var wanted = false
-        private var running = false
-        private var shown = -1
+        @Volatile private var running = false
+        @Volatile private var shown = -1
         var onCancel: (() -> Unit)? = null
 
         fun start(context: Context, title: String) {

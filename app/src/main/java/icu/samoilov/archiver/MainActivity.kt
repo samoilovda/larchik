@@ -23,6 +23,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val saved = savedInstanceState?.getBundle("navigation")
+        model.start(saved?.keySet()?.associateWith { saved.getString(it).orEmpty() }.orEmpty())
         setContent {
             // Long work shows its progress in a notification, so that is the moment to ask. After two refusals Android stays silent.
             LaunchedEffect(model.busy) {
@@ -35,6 +37,11 @@ class MainActivity : ComponentActivity() {
             }, leave = { moveTaskToBack(true) })
         }
         if (savedInstanceState == null) take(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBundle("navigation", Bundle().apply { model.location().forEach { (key, value) -> putString(key, value) } })
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }

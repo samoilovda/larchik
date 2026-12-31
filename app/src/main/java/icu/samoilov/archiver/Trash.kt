@@ -16,6 +16,7 @@ object Trash {
 
     /** @property from where it was, from the top of its storage: a card may come back under another name */
     class Thrown(val item: File, val storage: File, val from: String, val time: Long) {
+        internal val directory = item.isDirectory
         internal val entry: File get() = item.parentFile!!.parentFile!!
         fun daysLeft(now: Long): Int = (DAYS - (now - time) / DAY).toInt().coerceIn(0, DAYS)
     }

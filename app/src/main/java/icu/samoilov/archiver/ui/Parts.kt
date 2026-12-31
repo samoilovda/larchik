@@ -44,6 +44,7 @@ import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Preview
 import icu.samoilov.archiver.Storage
+import kotlinx.coroutines.delay
 import java.io.File
 import java.text.NumberFormat
 import java.time.Instant
@@ -198,6 +199,18 @@ fun Tile(name: String, folder: Boolean, locked: Boolean, small: Boolean, card: B
             Icons.Outlined.Lock, null, Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(if (small) 14.dp else 18.dp).background(colors.background, RoundedCornerShape(50)).padding(2.dp), colors.primary,
         )
     }
+}
+
+/** A quick read should leave no trace on screen. */
+@Composable
+internal fun slow(request: Any?, after: Long = 300) = key(request) {
+    val elapsed by produceState(false) { delay(after); value = true }
+    elapsed
+}
+
+@Composable
+internal fun SlowRead(request: Any?, content: @Composable () -> Unit = { LinearProgressIndicator(Modifier.fillMaxWidth()) }) {
+    if (slow(request)) content()
 }
 
 /** One line above a detailed list that sums it up. */

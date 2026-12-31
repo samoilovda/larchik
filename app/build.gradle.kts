@@ -10,13 +10,13 @@ android {
         applicationId = "icu.samoilov.archiver"
         minSdk = 30
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.1.1"
+        versionCode = 9
+        versionName = "0.1.2"
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { compose = true }
-    // Texts are in two languages, and the libraries bring eighty.
-    androidResources { localeFilters += listOf("en", "ru") }
+    // Texts are in three languages, and the libraries bring eighty.
+    androidResources { localeFilters += listOf("en", "ru", "es") }
     // Licences are in assets, and nobody reads the rest.
     packaging { resources { excludes += listOf("META-INF/**/LICENSE*", "META-INF/*.version", "META-INF/*.kotlin_module", "kotlin/**", "DebugProbesKt.bin", "kotlin-tooling-metadata.json") } }
     // Both cores are programs, not libraries: Android only lets an app run files it unpacked itself.

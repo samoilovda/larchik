@@ -1,0 +1,78 @@
+package icu.samoilov.archiver
+
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+/** One stat per file, including the one needed to put folders first. */
+internal class FileInfo(val folder: Boolean, val modified: Long, val size: Long) {
+    companion object {
+        fun read(file: File): FileInfo? = try {
+            val info = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+            FileInfo(info.isDirectory, info.lastModifiedTime().toMillis(), info.size())
+        } catch (_: IOException) { null }
+    }
+}
+
+/** Null until the list, the rows and their totals can be shown together. */
+internal class FolderPage(
+    val files: List<File>? = null, val info: Map<File, FileInfo> = emptyMap(),
+    val folders: Int = 0, val bytes: Long = 0, val free: Long? = null,
+) {
+    fun sorted(order: ArchiverModel.Order, weights: Map<File, Long>): FolderPage {
+        val by: Comparator<File> = when (order.by) {
+            ArchiverModel.By.Name -> compareBy(Storage.natural) { it.name }
+            ArchiverModel.By.Date -> compareBy { info.getValue(it).modified }
+            ArchiverModel.By.Size -> compareBy { file -> info.getValue(file).let { if (it.folder) weights[file] ?: 0 else it.size } }
+        }
+        val sorted = files?.sortedWith(compareBy<File> { !info.getValue(it).folder }.then(if (order.back) by.reversed() else by).thenBy(Storage.natural) { it.name })
+        return FolderPage(sorted, info, folders, bytes, free)
+    }
+
+    companion object {
+        suspend fun read(folder: File, hidden: Boolean, detailed: Boolean): FolderPage? {
+            val all = folder.listFiles() ?: return null
+            val job = currentCoroutineContext()
+            val info = LinkedHashMap<File, FileInfo>()
+            var folders = 0
+            var bytes = 0L
+            for (file in all) {
+                job.ensureActive()
+                if (!FileActions.visible(file.name, hidden)) continue
+                val row = FileInfo.read(file) ?: continue
+                info[file] = row
+                if (row.folder) folders++ else bytes += row.size
+            }
+            return FolderPage(info.keys.toList(), info, folders, bytes, if (detailed) folder.usableSpace else null)
+        }
+    }
+}
+
+/** Before Android 12, system Back finishes even the launcher activity and clears its ViewModel. */
+internal fun handleBack(inside: Boolean, busy: Boolean, sdk: Int) = inside || busy && sdk < 31
+
+/** Only paths and search terms. A nested copy disappears at startup, but its outer archive stays. */
+internal fun navigation(
+    folder: File?, choosing: Boolean, search: String?, archive: ArchiverModel.OpenArchive?, cache: File, picker: File? = null,
+): Map<String, String> {
+    val open = generateSequence(archive) { it.outer }.lastOrNull()
+    if (open?.source?.startsWith(cache) == true) return emptyMap()
+    return buildMap {
+        if (folder != null) {
+            put("folder", folder.path)
+            if (choosing) put("choose", "1")
+            if (search != null) put("search", search)
+        }
+        if (open != null) {
+            put("source", open.source.path)
+            put("home", open.home.path)
+            put("path", open.path)
+            open.content.encoding?.let { put("encoding", it.name) }
+            open.finding?.let { put("find", it) }
+            if (picker != null && open === archive) put("picker", picker.path)
+        }
+    }.filterValues { it.length <= 4096 }
+}

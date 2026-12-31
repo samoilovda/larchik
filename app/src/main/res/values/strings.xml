@@ -93,6 +93,7 @@
     <string name="text_in">Text: %1$s</string>
     <string name="text_title">How to read the text</string>
     <string name="open_one">Open one archive without access</string>
+    <string name="choose_compress">Choose files to compress</string>
     <string name="open_one_hint">The files will go to Downloads. Archives sent from other apps open the same way.</string>
     <string name="archives_done">Archives: %1$d of %2$d</string>
     <string name="archive_of">Archive %1$d of %2$d</string>

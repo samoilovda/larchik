@@ -95,6 +95,7 @@
     <string name="text_in">Текст: %1$s</string>
     <string name="text_title">Как читать текст</string>
     <string name="open_one">Открыть один архив без доступа</string>
+    <string name="choose_compress">Выбрать файлы и сжать</string>
     <string name="open_one_hint">Файлы попадут в «Загрузки». Так же открываются архивы из других приложений.</string>
     <string name="archives_done">Архивов: %1$d из %2$d</string>
     <string name="archive_of">Архив %1$d из %2$d</string>

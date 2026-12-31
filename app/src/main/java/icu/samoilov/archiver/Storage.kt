@@ -6,19 +6,22 @@ import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.text.format.Formatter
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.time.Instant
 import java.time.ZoneId
 
 /** What the phone holds and what other apps hand over. */
 object Storage {
-    data class Found(val file: File, val added: Long)
+    data class Found(val file: File, val added: Long) { internal var size = 0L }
     /** A folder with a name of its own: a memory card, or one people go to often. */
-    data class Card(val folder: File, val name: String)
+    data class Card(val folder: File, val name: String) { internal var free = 0L }
 
     private const val RECENT = 40
 
@@ -113,8 +116,14 @@ object Storage {
         }
     }
 
+    /** A provider may not know all the sizes. The ones it does know must fit. */
+    internal fun copySize(sizes: List<Long?>) = sizes.fold(0L) { total, size ->
+        total + (size ?: 0).coerceIn(0, Long.MAX_VALUE - total)
+    }
+
     /** Decide before making copies: two files called a.001 are not a.001 and a.002. */
-    internal fun delivery(names: List<String>): Delivery {
+    internal fun delivery(names: List<String>, compress: Boolean = false): Delivery {
+        if (compress) return Delivery(names, null, emptyList())
         val ordinary = Delivery(names, 0.takeIf { names.singleOrNull()?.let(::isArchive) == true }, emptyList())
         if (names.size < 2) return ordinary
         val parts = names.map { name ->
@@ -224,7 +233,7 @@ object Storage {
         )?.use { while (it.moveToNext()) it.getString(0)?.let { p -> add(File(p), it.getLong(1) * 1000) } }
         // The index can lag behind, and a new download is what people come for.
         downloads.listFiles()?.forEach { if (it.isFile) add(it, it.lastModified()) }
-        return found.values.sortedByDescending { it.added }.asSequence().filter { it.file.isFile }.take(RECENT).toList()
+        return found.values.sortedByDescending { it.added }.asSequence().filter { it.file.isFile }.take(RECENT).onEach { it.size = it.file.length() }.toList()
     }
 
     /** What is in the phone besides its own storage. */
@@ -262,28 +271,49 @@ object Storage {
     /** Copies what [uris] hold into [folder], which is new. The names come from other apps, so nothing in them may lead elsewhere. */
     suspend fun copyIn(context: Context, uris: List<Uri>, folder: File): List<File> = copyShared(context, uris, folder).second
 
-    internal suspend fun copyShared(context: Context, uris: List<Uri>, folder: File): Pair<Delivery, List<File>> {
-        folder.mkdirs()
+    internal suspend fun copyShared(context: Context, uris: List<Uri>, folder: File, compress: Boolean = false): Pair<Delivery, List<File>> {
+        val sizes = mutableListOf<Long?>()
         val names = uris.map { uri ->
+            currentCoroutineContext().ensureActive()
             // Our own provider would hand out any file on the phone, on behalf of whoever sent the link.
             require(uri.scheme == "content" && uri.authority?.substringAfterLast('@') != context.packageName + ".files") { "bad link" }
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                ?.use { cursor ->
+                    if (!cursor.moveToFirst()) return@use null
+                    val size = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (size >= 0 && !cursor.isNull(size)) sizes += cursor.getLong(size)
+                    cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(cursor::getString)
+                }
                 ?.substringAfterLast('/')?.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file"
         }
-        val plan = delivery(names)
-        return plan to uris.mapIndexed { i, uri ->
-            plan.target(folder, i).also { target ->
-                context.contentResolver.openInputStream(uri)!!.use { input -> target.outputStream().use { output ->
-                    val buffer = ByteArray(256 * 1024)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                    }
-                } }
+        val need = copySize(sizes)
+        val free = context.cacheDir.usableSpace
+        if (need > free) throw IOException(context.getString(R.string.no_space, Formatter.formatShortFileSize(context, need), Formatter.formatShortFileSize(context, free)))
+        val plan = delivery(names, compress)
+        return plan to copyFiles(folder, plan) { context.contentResolver.openInputStream(uris[it]) ?: throw IOException(names[it]) }
+    }
+
+    /** A failed delivery must not leave earlier files or half of the last one in the cache. */
+    internal suspend fun copyFiles(folder: File, plan: Delivery, open: (Int) -> InputStream): List<File> {
+        check(folder.mkdirs()) { folder.path }
+        try {
+            val buffer = ByteArray(256 * 1024)
+            return plan.names.indices.map { i ->
+                currentCoroutineContext().ensureActive()
+                plan.target(folder, i).also { target ->
+                    open(i).use { input -> target.outputStream().use { output ->
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                        }
+                    } }
+                }
             }
+        } catch (e: Throwable) {
+            folder.deleteRecursively()
+            throw e
         }
     }
 
