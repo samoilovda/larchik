@@ -37,12 +37,11 @@ import androidx.compose.ui.window.DialogProperties
 import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** Damaged files a list on screen still helps with. */
 private const val PROBLEMS = 20
-
-fun goodName(name: String) = name.isNotBlank() && '/' !in name && name.trim() != "." && name.trim() != ".."
 
 @Composable
 fun Dialogs(model: ArchiverModel) {
@@ -81,12 +80,20 @@ fun Dialogs(model: ArchiverModel) {
     }
     model.askPassword?.let { ask ->
         var text by remember(ask) { mutableStateOf("") }
+        var shown by remember(ask) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { model.answerPassword(null) },
             title = { Text(stringResource(if (ask.wrong) R.string.password_wrong else R.string.password_needed)) },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { ask.archive?.let { Text(it) }; PasswordField(text, stringResource(R.string.password), { if (text.isNotEmpty()) model.answerPassword(text) }) { text = it } } },
-            confirmButton = { TextButton({ model.answerPassword(text) }, enabled = text.isNotEmpty()) { Text(stringResource(R.string.ok)) } },
-            dismissButton = { TextButton({ model.answerPassword(null) }) { Text(stringResource(if (ask.archive != null) R.string.skip else R.string.cancel)) } },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                    Text(ask.archive)
+                    if (ask.wrong) Text(stringResource(R.string.password_hint), style = MaterialTheme.typography.bodySmall)
+                    PasswordField(text, stringResource(R.string.password), shown, { shown = !shown },
+                        done = { if (text.isNotEmpty()) model.answerPassword(text) }) { text = it }
+                }
+            },
+            confirmButton = { TextButton({ model.answerPassword(text) }, enabled = text.isNotEmpty()) { Text(stringResource(R.string.open)) } },
+            dismissButton = { TextButton({ model.answerPassword(null) }) { Text(stringResource(if (ask.skip) R.string.skip else R.string.cancel)) } },
         )
     }
     model.gaps?.let { gaps ->
@@ -130,11 +137,16 @@ fun Dialogs(model: ArchiverModel) {
             dismissButton = { TextButton({ model.renewal = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
-    model.error?.let {
+    model.problem?.let { problem ->
         AlertDialog(
             onDismissRequest = { model.error = null },
-            title = { Text(stringResource(R.string.error)) },
-            text = { Text(it) },
+            title = { Text(stringResource(if (problem.archive == null) R.string.error else R.string.open_failed)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                    problem.archive?.let { Text(it) }
+                    Text(problem.reason)
+                }
+            },
             confirmButton = { TextButton({ model.error = null }) { Text(stringResource(R.string.ok)) } },
         )
     }
@@ -143,8 +155,17 @@ fun Dialogs(model: ArchiverModel) {
 @Composable
 private fun CreateDialog(model: ArchiverModel, new: ArchiverModel.NewArchive) {
     val context = LocalContext.current
-    val inside by produceState<Pair<Int, Long>?>(null, new.sources) {
-        value = withContext(Dispatchers.IO) { var files = 0; var bytes = 0L; new.sources.forEach { top -> top.walk().filter { it.isFile }.forEach { files++; bytes += it.length() } }; files to bytes }
+    val inside by produceState<Triple<Int, Long, Boolean>?>(null, new.sources) {
+        value = withContext(Dispatchers.IO) {
+            var files = 0
+            var bytes = 0L
+            for (top in new.sources) for (file in top.walk()) {
+                ensureActive()
+                if (file.isFile) { files++; bytes += file.length() }
+            }
+            val names = HashSet<String>()
+            Triple(files, bytes, new.sources.any { ensureActive(); !names.add(it.name.lowercase()) })
+        }
     }
     AlertDialog(
         onDismissRequest = model::dropNew,
@@ -152,20 +173,26 @@ private fun CreateDialog(model: ArchiverModel, new: ArchiverModel.NewArchive) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
                 Text(inside?.let { (files, bytes) -> pluralStringResource(R.plurals.files, files, files) + " · " + size(context, bytes) } ?: "…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(new.name, { model.change(new.copy(name = it)) }, label = { Text(stringResource(R.string.name)) }, singleLine = true)
+                OutlinedTextField(new.stem, { model.change(new.copy(name = it)) }, label = { Text(stringResource(R.string.name)) },
+                    suffix = { Text(new.suffix) }, singleLine = true)
                 Choice(listOf("ZIP", "7z"), if (new.sevenZ) 1 else 0) { model.change(new.copy(sevenZ = it == 1)) }
                 Text(stringResource(if (new.sevenZ) R.string.about_7z else R.string.about_zip), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val levels = listOf(0, 1, 5, 9)
                 Text(stringResource(R.string.level), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Choice(listOf(R.string.level_none, R.string.level_fast, R.string.level_normal, R.string.level_max).map { stringResource(it) }, levels.indexOf(new.level)) { model.change(new.copy(level = levels[it])) }
-                PasswordField(new.password, stringResource(R.string.password_optional)) { model.change(new.copy(password = it)) }
+                PasswordField(new.password, stringResource(R.string.password_optional), new.shown, { model.change(new.copy(shown = !new.shown)) }) {
+                    model.change(new.copy(password = it))
+                }
+                if (!new.shown) PasswordField(new.again, stringResource(R.string.once_more), mismatch = new.again.isNotEmpty() && new.again != new.password) {
+                    model.change(new.copy(again = it))
+                }
                 Pieces(new.piece) { model.change(new.copy(piece = it)) }
-                if (new.sameNames) Text(stringResource(R.string.same_names), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (inside?.third == true) Text(stringResource(R.string.same_names), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Where(new.home, Modifier.fillMaxWidth(), model.hasAccess) { model.pickFolder(null) }
             }
         },
         confirmButton = {
-            TextButton(model::create, enabled = goodName(new.name)) { Text(stringResource(if (new.share) R.string.compress_share else R.string.compress_now)) }
+            TextButton(model::create, enabled = new.ready) { Text(stringResource(if (new.share) R.string.compress_share else R.string.compress_now)) }
         },
         dismissButton = { TextButton(model::dropNew) { Text(stringResource(R.string.cancel)) } },
     )
@@ -186,31 +213,35 @@ private fun Pieces(size: Long, change: (Long) -> Unit) {
 }
 
 @Composable
-private fun Choice(options: List<String>, picked: Int, pick: (Int) -> Unit) = SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-    options.forEachIndexed { i, label ->
-        SegmentedButton(i == picked, { pick(i) }, SegmentedButtonDefaults.itemShape(i, options.size), icon = {}, contentPadding = PaddingValues(4.dp, 8.dp)) {
-            // Shrinks rather than loses its end when the phone's text is large.
-            Text(label, maxLines = 1, autoSize = TextAutoSize.StepBased(10.sp, 14.sp, 0.5.sp))
+private fun Choice(options: List<String>, picked: Int, pick: (Int) -> Unit) {
+    if (largeText() && options.size > 2) {
+        options.chunked(2).forEachIndexed { row, pair -> Choice(pair, picked - 2 * row) { pick(2 * row + it) } }
+        return
+    }
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { i, label ->
+            SegmentedButton(i == picked, { pick(i) }, SegmentedButtonDefaults.itemShape(i, options.size), icon = {}, contentPadding = PaddingValues(4.dp, 8.dp)) {
+                Text(label, maxLines = 1, autoSize = TextAutoSize.StepBased(10.sp, 14.sp, 0.5.sp))
+            }
         }
     }
 }
 
 @Composable
-private fun PasswordField(value: String, label: String, done: (() -> Unit)? = null, change: (String) -> Unit) = CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+private fun PasswordField(value: String, label: String, shown: Boolean = false, toggle: (() -> Unit)? = null,
+    done: (() -> Unit)? = null, mismatch: Boolean = false, change: (String) -> Unit) = CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
     val focus = remember { FocusRequester() }
     // Asked for a password, people type it at once.
     if (done != null) LaunchedEffect(Unit) { focus.requestFocus() }
-    // A slip in the password of a new archive locks it for good, so there it is seen.
-    var shown by remember { mutableStateOf(done == null) }
     OutlinedTextField(
         value, change, Modifier.focusRequester(focus), label = { Text(label) }, singleLine = true,
         visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = done?.let { { it() } }),
-        trailingIcon = {
-            IconButton({ shown = !shown }) {
-                Icon(if (shown) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, stringResource(if (shown) R.string.hide_password else R.string.show_password))
-            }
-        },
+        isError = mismatch,
+        supportingText = if (mismatch) ({ Text(stringResource(R.string.password_mismatch)) }) else null,
+        trailingIcon = if (toggle == null) null else ({
+            Tool(if (shown) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, stringResource(if (shown) R.string.hide_password else R.string.show_password), act = toggle)
+        }),
     )
 }

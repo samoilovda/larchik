@@ -14,6 +14,7 @@ class PreviewTest {
         for (stored in listOf(NameEncoding.CyrillicWindows, NameEncoding.CyrillicDos)) {
             val text = Preview.text(letter.toByteArray(stored.charset!!), listOf("ru"))
             assertEquals(stored, text.encoding)
+            assertEquals(stored.charsetName, text.charset)
             assertEquals(letter.lines(), text.lines)
         }
     }
@@ -29,6 +30,7 @@ class PreviewTest {
             letter.toByteArray(), byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + letter.toByteArray(),
             byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + letter.toByteArray(Charsets.UTF_16LE), byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + letter.toByteArray(Charsets.UTF_16BE),
         )
+        assertEquals(listOf("UTF-8", "UTF-8", "UTF-16 LE", "UTF-16 BE"), marked.map { Preview.text(it, listOf("ru")).charset })
         for (bytes in marked) Preview.text(bytes, listOf("ru")).let { assertEquals(letter.lines(), it.lines); assertNull(it.encoding) }
         assertEquals(listOf(""), Preview.text(ByteArray(0), emptyList()).lines)
     }

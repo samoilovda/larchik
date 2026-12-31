@@ -15,6 +15,7 @@ import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
 
@@ -24,7 +25,7 @@ object Storage {
     /** A folder with a name of its own: a memory card, or one people go to often. */
     data class Card(val folder: File, val name: String) { internal var free = 0L }
 
-    private const val RECENT = 40
+    internal const val RECENT = 40
 
     enum class Age { Today, Week, Earlier }
     /** For the headings over the recent archives. The week is the last seven days: on a Monday the calendar one is empty. */
@@ -303,7 +304,7 @@ object Storage {
         val free = (into ?: context.cacheDir).usableSpace
         val plan = delivery(names, compress || into != null)
         return plan to copyFiles(folder, plan, sizes, free, into != null, progress, { need ->
-            context.getString(R.string.no_space, Formatter.formatShortFileSize(context, need), Formatter.formatShortFileSize(context, free))
+            context.getString(R.string.no_space, size(context, need), size(context, free))
         }, { context.getString(R.string.not_whole, it) }) { context.contentResolver.openInputStream(uris[it]) ?: throw IOException(names[it]) }
     }
 
@@ -363,6 +364,14 @@ object Storage {
             }
         }
         (a.length - i).compareTo(b.length - j)
+    }
+
+    fun goodName(name: String) = name.isNotBlank() && '/' !in name && name.trim() != "." && name.trim() != ".."
+
+    fun size(context: Context, bytes: Long, exact: Boolean = false): String {
+        val text = if (exact || bytes <= 900) context.getString(R.string.byte_size, NumberFormat.getIntegerInstance().format(bytes))
+            else Formatter.formatShortFileSize(context, bytes)
+        return text.replace(' ', '\u00a0')
     }
 
     /** [done] in the unit Android shows [total] in, without its name: 1.2 of 3.4 GB. */

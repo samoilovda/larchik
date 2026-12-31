@@ -22,6 +22,9 @@ internal class Panel {
     var revealed by mutableStateOf<File?>(null)
     var choosing by mutableStateOf(false)
     var selected by mutableStateOf<Set<String>>(emptySet())
+    var selecting by mutableStateOf(false)
+    val picking get() = selecting || selected.isNotEmpty()
+    fun dropSelection() { selecting = false; selected = emptySet() }
     fun isPicked(path: String) = path.within(selected)
 
     var search by mutableStateOf<FileActions.Search?>(null, referentialEqualityPolicy())
@@ -29,7 +32,7 @@ internal class Panel {
     var sorting: Job? = null
     var more by mutableStateOf<CompletableDeferred<Unit>?>(null)
     fun endSearch() {
-        if (search != null && !choosing && archive == null) selected = emptySet()
+        if (search != null && !choosing && archive == null) dropSelection()
         searching?.cancel(); sorting?.cancel(); more = null; search = null
     }
 
@@ -60,11 +63,16 @@ internal class Panel {
         open.content.password?.let { nested.save(open.outer.source, key, it) }
     }
 
-    fun question(wrong: Boolean, retry: (String) -> Unit): ArchiverModel.AskPassword {
+    fun question(wrong: Boolean, name: String = checkNotNull(archive).source.name, retry: (String) -> Unit): ArchiverModel.AskPassword {
         // Nobody has typed the one that did not fit.
-        val guessed = archive?.guessed == true
-        return ArchiverModel.AskPassword(wrong && !guessed) {
-            if (it != null) { if (guessed) archive = archive?.let { open -> open.copy(guessed = false, content = open.content.copy(password = null)) }; retry(it) }
+        val open = archive
+        val at = folder
+        val guessed = open?.guessed == true && open.source.name == name
+        return ArchiverModel.AskPassword(wrong && !guessed, name) {
+            if (it != null && archive === open && folder == at) {
+                if (guessed) archive = open.copy(guessed = false, content = open.content.copy(password = null))
+                retry(it)
+            }
         }
     }
 
@@ -85,7 +93,7 @@ internal class Panels {
 
     fun showOther(folder: File): Panel? {
         if (!needsFolder) return null
-        return other.apply { selected = emptySet(); this.folder = folder }
+        return other.apply { dropSelection(); this.folder = folder }
     }
 
     fun backFromRoot(split: Boolean) {

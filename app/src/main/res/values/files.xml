@@ -5,9 +5,9 @@
     <string name="copy">Copy</string>
     <string name="rename">Rename</string>
     <string name="properties">Properties</string>
-    <string name="erase">Delete for good</string>
-    <string name="erase_one">Delete %1$s for good?</string>
-    <string name="erase_sure">Delete %1$d items for good?</string>
+    <string name="erase">Delete forever</string>
+    <string name="erase_one">Delete %1$s forever?</string>
+    <string name="erase_sure">Delete %1$d items forever?</string>
     <string name="for_good">This cannot be undone.</string>
     <string name="find_hint">Part of a name, or *.pdf</string>
     <string name="from">from %1$s</string>
@@ -22,8 +22,8 @@
     <string name="restored">Brought back: %1$d</string>
     <string name="trash">Trash</string>
     <string name="in_trash">In the trash: %1$d</string>
-    <string name="bring_back">Bring back</string>
-    <string name="empty_trash">Empty</string>
+    <string name="bring_back">Restore</string>
+    <string name="empty_trash">Empty trash</string>
     <string name="empty_sure">Empty the trash?</string>
     <string name="trash_empty">The trash is empty. What you delete waits here for %1$d days.</string>
     <string name="trash_holds">%1$s. Each file goes for good after %2$d days.</string>
@@ -41,9 +41,9 @@
     <string name="merge_text">They can become one. Nothing is replaced: if two different files have one name, both stay.</string>
     <string name="merge">Make them one</string>
     <string name="keep_both">Keep both</string>
-    <string name="path">Where</string>
+    <string name="path">Full path</string>
     <string name="size">Size</string>
-    <string name="bytes">%1$s (%2$s bytes)</string>
+    <string name="bytes">%1$s (%2$s)</string>
     <string name="inside">Inside</string>
     <string name="dimensions">Dimensions</string>
     <string name="encoding">Encoding</string>
@@ -51,9 +51,9 @@
     <string name="kind">Kind</string>
     <string name="counting">Counting…</string>
     <string name="sha256">SHA-256</string>
-    <string name="copy_other">Copy to other pane</string>
-    <string name="move_other">Move to other pane</string>
-    <string name="extract_other">Extract to other pane</string>
+    <string name="copy_other">Copy to %1$s</string>
+    <string name="move_other">Move to %1$s</string>
+    <string name="extract_other">Extract to %1$s</string>
     <string name="used_names">Names already in use</string>
     <string name="not_whole">%1$s did not arrive whole and was not saved. Try again.</string>
     <string name="simple_list">List</string>
@@ -66,7 +66,7 @@
     <string name="photos">Photos</string>
     <string name="archive_files">Archives</string>
     <string name="apk_filter">APK</string>
-    <string name="large_files">Over 100 MB</string>
+    <string name="large_files">Over 100\u00a0MB</string>
     <string name="last_week">Last 7 days</string>
     <string name="search_below">Search by name in %1$s and its subfolders</string>
     <string name="clear_search">Clear search</string>
@@ -87,4 +87,12 @@
     <string name="file_save">Saving files</string>
     <string name="app_install">App installation</string>
     <string name="no_new_file">Could not create the file</string>
+    <string name="select_files">Select files</string>
+    <string name="restore_selected">Restore (%1$d)</string>
+    <string name="duplicate_here">Make a copy here</string>
+    <string name="choose_another">Choose another folder</string>
+    <string name="recent_folders">Recent folders</string>
+    <string name="copy_path">Copy full path</string>
+    <string name="folder_summary">%1$s, not counting subfolders · %2$s</string>
+    <string name="byte_size">%1$s\u00a0B</string>
 </resources>

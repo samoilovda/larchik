@@ -73,7 +73,7 @@ object Preview {
     }
 
     /** @property whole the text as it is. @property samples lines to try encodings on, none when the text says itself what it is in. @property old not in UTF-8 */
-    class Text(val whole: String, val encoding: NameEncoding?, val samples: List<String>, val old: Boolean) {
+    class Text(val whole: String, val encoding: NameEncoding?, val samples: List<String>, val old: Boolean, val charset: String = encoding?.charsetName ?: "UTF-8") {
         val lines: List<String> = whole.lines()
         /** For the screen. */
         val rows: List<String> = if (lines.none { it.length > LINE }) lines else lines.flatMap { if (it.length > LINE) it.chunked(LINE) else listOf(it) }
@@ -98,11 +98,11 @@ object Preview {
         fun starts(vararg mark: Int) = bytes.size >= mark.size && mark.indices.all { bytes[it].toInt() and 0xFF == mark[it] }
         val declared = when {
             starts(0xEF, 0xBB, 0xBF) -> String(bytes, 3, bytes.size - 3)
-            starts(0xFF, 0xFE) -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
-            starts(0xFE, 0xFF) -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+            starts(0xFF, 0xFE) -> return Text(String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE), null, emptyList(), true, "UTF-16 LE")
+            starts(0xFE, 0xFF) -> return Text(String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE), null, emptyList(), true, "UTF-16 BE")
             else -> NameEncoding.Utf8.decode(bytes).takeIf { chosen == null }
         }
-        if (declared != null) return Text(declared, null, emptyList(), starts(0xFF, 0xFE) || starts(0xFE, 0xFF))
+        if (declared != null) return Text(declared, null, emptyList(), false)
         // To the detector a line is a name like any other.
         val raw = unframed(NameDetector.raw(bytes)).lines().map { it.trim() }.filter(NameDetector::isRaw)
         val encoding = chosen ?: NameDetector.detect(raw.take(400), languages) ?: NameEncoding.Utf8

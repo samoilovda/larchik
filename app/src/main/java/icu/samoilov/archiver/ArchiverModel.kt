@@ -10,7 +10,6 @@ import android.net.Uri
 import android.os.Environment
 import android.os.LocaleList
 import android.os.SystemClock
-import android.text.format.Formatter
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,7 +57,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     internal fun unlockGroup(group: Inside.Group) {
         val search = inside ?: return
-        active.askPassword(false) { search.retry(group, it) }
+        askPassword = active.question(false, group.file.name) { search.retry(group, it) }
     }
 
     internal fun openHit(group: Inside.Group, path: String) {
@@ -140,7 +139,11 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     var stage by mutableStateOf<Pair<Int, Int>?>(null); private set
     var since = 0L; private set
     var message by mutableStateOf<String?>(null)
-    var error by mutableStateOf<String?>(null)
+    class Problem(val reason: String, val archive: String? = null)
+    var problem by mutableStateOf<Problem?>(null); private set
+    var error: String?
+        get() = problem?.reason
+        set(value) { problem = value?.let { Problem(it) } }
     private var job: Job? = null
     private var incoming: File? = null
     private var cleaned = false
@@ -191,11 +194,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     /** The names are kept in the settings. @property back from the end of the alphabet, the newest, the biggest */
     enum class Order(val by: By, val back: Boolean) { Name(By.Name, false), NameBack(By.Name, true), Date(By.Date, true), DateBack(By.Date, false), Size(By.Size, true), SizeBack(By.Size, false) }
 
-    /** @property archive its name, when it is one of several */
-    data class AskPassword(val wrong: Boolean, val archive: String? = null, val answer: (String?) -> Unit)
-    private fun Panel.askPassword(wrong: Boolean, retry: (String) -> Unit) {
-        askPassword = question(wrong, retry)
-    }
+    data class AskPassword(val wrong: Boolean, val archive: String, val skip: Boolean = false, val answer: (String?) -> Unit)
 
     /** One thing on show: an entry of the archive, or a file that lies in a folder and is only looked at. */
     class Shown private constructor(val name: String, val key: String, val entry: Entry?, val file: File?) {
@@ -222,9 +221,12 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     data class NewArchive(
         val sources: List<File>, val home: File, val name: String,
         val sevenZ: Boolean = false, val level: Int = 5, val password: String = "", val piece: Long = 0, val share: Boolean = false,
+        val shown: Boolean = false, val again: String = "",
     ) {
-        /** The core gives such files numbers. */
-        val sameNames = sources.distinctBy { it.name.lowercase() }.size < sources.size
+        val suffix get() = if (sevenZ) ".7z" else ".zip"
+        val stem = if (name.trimEnd().endsWith(".zip", true) || name.trimEnd().endsWith(".7z", true)) name.substringBeforeLast('.') else name
+        val title get() = stem.trim() + suffix
+        val ready get() = Storage.goodName(stem) && (shown || password == again)
     }
 
     /**
@@ -385,7 +387,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 } catch (_: SecurityException) { root }
                 if (folder != shown) return@launch
                 endSearch()
-                if (archive == null) selected = emptySet()
+                if (archive == null) dropSelection()
                 folder = parent.takeUnless { shown == root || !hasAccess }
                 if (folder == null) { choosing = false; error = app.getString(R.string.no_place) }
                 page = FolderPage()
@@ -441,7 +443,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 for (panel in listOf(panels.other, active)) {
                     try { panel.reopen(locations.getValue(panel)) }
                     catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { error = describe(e) }
+                    catch (e: Exception) { problem = Problem(describe(e), locations.getValue(panel)["source"]?.let { File(it).name }) }
                 }
             } finally { restoring = null }
         }
@@ -462,7 +464,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     private suspend fun passwordFor(source: File, wrong: Boolean): String? {
         val answer = CompletableDeferred<String?>()
-        askPassword = AskPassword(wrong, source.name) { answer.complete(it) }
+        askPassword = AskPassword(wrong, source.name, skip = true) { answer.complete(it) }
         val asked = SystemClock.elapsedRealtime()
         try { return answer.await() } finally {
             since += SystemClock.elapsedRealtime() - asked
@@ -473,7 +475,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     fun storages(): List<File> = listOf(root) + cards.map { it.folder }
     fun storage(of: File): File? = storages().firstOrNull { of.startsWith(it) }
 
-    fun title(at: File): String = if (at == root) app.getString(R.string.storage) else cards.firstOrNull { it.folder == at }?.name ?: at.name
+    fun title(at: File): String = if (at == root) app.getString(R.string.on_phone) else cards.firstOrNull { it.folder == at }?.name ?: at.name
     fun up(at: File): File? = if (at == root) null else if (cards.any { it.folder == at }) root else at.parentFile?.takeIf(::ours)
     /** On storage people see, not in the app's own cache. */
     private fun ours(file: File) = file.startsWith(root) || cards.any { file.startsWith(it.folder) }
@@ -525,7 +527,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         // Back up, the list is where it was left. Down again, it starts from the top.
         if (folder?.startsWith(at) != true && !(at == root && folder != null)) { lists.remove(at.path); active.grids.remove(at.path) }
         folder = at
-        if (!choose || !choosing) selected = emptySet()
+        if (!choose || !choosing) dropPicked()
         choosing = choose
         val closing = archive != null
         archive = null
@@ -638,6 +640,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         }
 
     private suspend fun Panel.load(source: File, home: File, password: String?, encoding: NameEncoding?, outer: OpenArchive? = null, saved: Map<String, String>? = null) {
+        val at = folder
+        val previous = archive
         try {
             // With an encoding picked by hand the names come ready, and the raw one is known from before.
             val known = archive?.takeIf { it.source == source }?.content?.samples.orEmpty()
@@ -652,6 +656,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             } catch (e: ArchiveError) {
                 if (source.extension == "001") throw ArchiveError(app.getString(R.string.pieces_together, describe(e))) else throw e
             }
+            if (folder != at || archive !== previous) return
             val content = if (read.samples.isEmpty() && read.encoding != null) read.copy(samples = known) else read
             stopViewing()
             lists.keys.removeAll { it.startsWith("$source/") }
@@ -660,7 +665,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             archive = OpenArchive(source, home, content, path = saved?.get("path").orEmpty(), outer = outer, finding = saved?.get("find"), guessed = guessed)
             result = null
             cancelPicking()
-            selected = emptySet()
+            dropSelection()
             // The destination can be revisited, but a pending extraction must never run.
             if (saved != null) {
                 val at = saved["picker"]
@@ -670,7 +675,14 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             if (content.damaged) message = app.getString(R.string.damaged)
         } catch (e: PasswordNeeded) {
             if (saved != null) throw e
-            askPassword(e.wrong) { open(source, home, it, encoding, outer) }
+            if (folder != at || archive !== previous) return
+            askPassword = question(e.wrong, source.name) { open(source, home, it, encoding, outer) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (folder == at && archive === previous) problem = Problem(describe(e), source.name)
+        } catch (e: OutOfMemoryError) {
+            if (folder == at && archive === previous) problem = Problem(describe(e), source.name)
         }
     }
 
@@ -764,7 +776,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun Panel.look(entry: Entry, password: String?, show: suspend (File) -> Viewing?) {
         val open = archive ?: return
-        if (entry.encrypted && password == null) { askPassword(false) { look(entry, it, show) }; return }
+        if (entry.encrypted && password == null) { askPassword = question(false) { look(entry, it, show) }; return }
         work(R.string.opening, { look(entry, it, show) }, panel = this) {
             val content = open.content.copy(password = password)
             val folder = opened.resolve(System.nanoTime().toString()).also { copies += it }
@@ -844,7 +856,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun Panel.openOutsideHere(entry: Entry, password: String?) {
         val open = archive ?: return
-        if (entry.encrypted && password == null) { askPassword(false) { openOutsideHere(entry, it) }; return }
+        if (entry.encrypted && password == null) { askPassword = question(false) { openOutsideHere(entry, it) }; return }
         work(R.string.opening, { openOutsideHere(entry, it) }, panel = this) {
             val content = open.content.copy(password = password)
             val file = take(content, entry, opened.resolve(System.nanoTime().toString()).also { copies += it })
@@ -893,7 +905,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val new = paths.filterNot(::isPicked).toSet()
         selected = selected.filterNot { it.within(new) }.toSet() + new.filterNot { it.substringBeforeLast('/', "").within(new) }
     }
-    fun dropPicked() { selected = emptySet() }
+    fun dropPicked() = active.dropSelection()
 
     /** @return false when there is nothing left to go back from. */
     fun back(split: Boolean = false): Boolean {
@@ -903,6 +915,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         when {
             about -> about = false
             inside != null && open == null && result == null && viewing == null && picking == null -> { inside?.stop(); inside = null; lists.remove("inside") }
+            viewing == null && result == null && picking == null && active.selecting -> dropPicked()
             viewing == null && result == null && archive == null && picker == null && folder != null && actions.back() -> {}
             picking != null -> up(picking.folder)?.let(::pickIn) ?: cancelPicking()
             viewing != null -> stopViewing()
@@ -910,7 +923,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             open != null && open.outer == null && inside?.hit != null && open.finding == null && open.path == inside?.hit?.substringBeforeLast('/', "") &&
                 (selected.isEmpty() || selected.singleOrNull() == inside?.hit) -> { selected = emptySet(); revealed = null; active.leave(open); tidy() }
             // On the way through folders the choice is not to be lost.
-            selected.isNotEmpty() && (!choosing || at == root) -> selected = emptySet()
+            selected.isNotEmpty() && (!choosing || at == root) -> dropPicked()
             open?.finding != null -> find(null)
             open != null && open.path.isNotEmpty() -> goTo(open.path.substringBeforeLast('/', ""))
             open != null -> { active.leave(open); refresh(); tidy() }
@@ -967,7 +980,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun Panel.testHere(password: String?) {
         val open = archive ?: return
-        if (password == null && open.content.entries.any { it.encrypted }) { askPassword(false) { testHere(it) }; return }
+        if (password == null && open.content.entries.any { it.encrypted }) { askPassword = question(false) { testHere(it) }; return }
         work(R.string.testing, { testHere(it) }, panel = this) {
             val content = open.content.copy(password = password)
             checkArchive(open.source, content)
@@ -1002,7 +1015,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val open = archive ?: return
         val files = open.content.files(emptyList())
         val locked = files.any { it.encrypted }
-        if (locked && password == null) { askPassword(false) { renewHere(it) }; return }
+        if (locked && password == null) { askPassword = question(false) { renewHere(it) }; return }
         work(R.string.renewing, { renewHere(it) }, panel = this) {
             val content = open.content.copy(password = password)
             if (content.damaged || files.isEmpty()) throw ArchiveError(app.getString(R.string.not_renewed, app.getString(R.string.list_damaged)))
@@ -1011,7 +1024,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             // The files and the archive are there side by side, and the archive may come out no smaller than they are.
             val need = files.sumOf { it.size ?: 0 } * 2
             val free = withContext(Dispatchers.IO) { open.home.usableSpace }
-            if (need > free) throw ArchiveError(app.getString(R.string.no_space, Formatter.formatShortFileSize(app, need), Formatter.formatShortFileSize(app, free)))
+            if (need > free) throw ArchiveError(app.getString(R.string.no_space, Storage.size(app, need), Storage.size(app, free)))
             val part = temporary(open.home)
             try {
                 val inside = part.resolve("files")
@@ -1175,7 +1188,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
             if (out.isEmpty() && before == null) throw ArchiveError(failed.joinToString("\n\n") { (file, why) -> "${file.name}: $why" })
-            selected = emptySet()
+            dropSelection()
             val total = before?.done?.second ?: sources.size
             val homes = out.map { it.first.parentFile ?: root } + listOfNotNull(before?.place)
             result = Result(
@@ -1214,7 +1227,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val need = wanted.sumOf { it.size ?: 0 }
         checkPlace(open.home)
         val free = withContext(Dispatchers.IO) { open.home.usableSpace }
-        if (need > free) throw ArchiveError(app.getString(R.string.no_space, Formatter.formatShortFileSize(app, need), Formatter.formatShortFileSize(app, free)))
+        if (need > free) throw ArchiveError(app.getString(R.string.no_space, Storage.size(app, need), Storage.size(app, free)))
         val single = withContext(Dispatchers.Default) { Listing.rootFolder(content.entries) != null }
         val target = withContext(Dispatchers.IO) { destination(open, picked, flat) }
         val parts = temporary(open.home)
@@ -1394,7 +1407,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         if (sources.isEmpty()) { selected = emptySet(); refresh(); return }
         // The storage itself has a number for a name, and files from all over share no folder.
         val home = at.name.takeIf { up(at) != null && cards.none { it.folder == at } && sources.all { it.parentFile == at } } ?: app.getString(R.string.files)
-        val name = sources.singleOrNull()?.let { if (it.isDirectory) it.name else it.nameWithoutExtension } ?: home
+        val name = sources.singleOrNull()?.let { if ((actions.search?.info ?: page.info)[it]?.folder == true) it.name else it.nameWithoutExtension } ?: home
         creating = NewArchive(sources, at, name.trimStart('.'), share = share)
     }
 
@@ -1402,13 +1415,18 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     fun dropNew() { creating = null; tidy() }
 
     fun create() {
-        val new = creating ?: return
-        val title = new.name.trim() + if (new.sevenZ) ".7z" else ".zip"
-        // Pieces of another archive would mix with the new ones.
-        val taken = new.home.list().orEmpty().any { it == title || it.startsWith("$title.") && it.drop(title.length + 1).all(Char::isDigit) }
-        if (taken) { error = app.getString(R.string.exists); return }
-        creating = null
+        val new = creating?.takeIf { it.ready } ?: return
+        val title = new.title
+        val origin = folder
+        val before = archive
         work(R.string.compressing) {
+            // Pieces of another archive would mix with the new ones.
+            val taken = withContext(Dispatchers.IO) {
+                new.home.list().orEmpty().any { ensureActive(); it == title || it.startsWith("$title.") && it.drop(title.length + 1).all(Char::isDigit) }
+            }
+            if (creating !== new || folder != origin || archive !== before) return@work
+            if (taken) throw ArchiveError(app.getString(R.string.exists))
+            creating = null
             val part = temporary(new.home)
             var done = false
             try {
@@ -1434,7 +1452,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                     targets
                 }
                 done = true
-                selected = emptySet()
+                if (folder != origin || archive !== before) return@work
+                dropSelection()
                 result = Result(files.first(), files, created = true, note = if (files.size > 1) app.getString(R.string.in_pieces, files.size) else null, archives = emptyList()).also { it.password = new.password.ifEmpty { null } }
                 // Turned down there, it stays where the result says.
                 if (new.share) send(files)
@@ -1471,18 +1490,18 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         WorkService.start(app, app.getString(title))
         val before = result
         val home = into ?: panel.archive?.home ?: panel.folder ?: root
-        val priorError = error
+        val priorError = problem
         job = viewModelScope.launch {
             var failed = true
             var cancelled = false
             try {
                 panel.block()
-                failed = error != null && error != priorError || title == R.string.testing && tested?.problems?.isNotEmpty() == true
+                failed = problem != null && problem !== priorError || title == R.string.testing && tested?.problems?.isNotEmpty() == true
             } catch (e: CancellationException) {
                 cancelled = true
                 throw e
             } catch (e: PasswordNeeded) {
-                if (retry != null) panel.askPassword(e.wrong, retry) else error = e.toString()
+                if (retry != null) askPassword = panel.question(e.wrong, retry = retry) else error = e.toString()
             } catch (e: Exception) {
                 error = describe(e)
             } catch (e: OutOfMemoryError) {
@@ -1493,7 +1512,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 busy = null
                 if (askPassword == null) incoming = null
                 // A question from the middle of cancelled work has nobody to answer to.
-                if (askPassword?.archive != null) askPassword = null
+                if (askPassword?.skip == true) askPassword = null
                 tidy()
                 WorkService.stop(app)
                 if (notify) {

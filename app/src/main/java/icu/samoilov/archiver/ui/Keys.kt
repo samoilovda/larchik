@@ -392,6 +392,7 @@ private fun Keys.execute(model: ArchiverModel, action: Command, shift: Boolean, 
         Command.Switch -> activate(panels.other)
         Command.Escape -> when {
             screen == Screen.Hits -> back()
+            active.selecting -> dropPicked()
             open?.finding != null -> find(null)
             open == null && actions.search != null -> actions.endSearch()
             selected.isNotEmpty() -> dropPicked()

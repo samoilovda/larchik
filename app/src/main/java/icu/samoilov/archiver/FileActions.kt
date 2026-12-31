@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.text.format.Formatter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,7 +31,10 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     /** Files on their way to a folder yet to be found. Meanwhile the lists work as ever. */
-    data class Carried(val files: List<File>, val copy: Boolean)
+    data class Carried(val files: List<File>, val copy: Boolean) {
+        val from = files.firstOrNull()?.parentFile?.takeIf { parent -> files.all { it.parentFile == parent } }
+        fun canPut(folder: File) = copy || from != folder
+    }
     var carried by mutableStateOf<Carried?>(null); private set
     /** Where files were put lately, the last one first. */
     var places by mutableStateOf(settings.getString("places", null).orEmpty().lines().filter { it.isNotEmpty() }.map(::File)); private set
@@ -93,8 +95,9 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     fun dropCarried() { carried = null }
 
     fun put() {
-        val (files, copy) = carried ?: return
-        put(files, model.folder ?: return, copy)
+        val folder = model.folder ?: return
+        val pending = carried ?: return
+        if (pending.canPut(folder)) put(pending.files, folder, pending.copy)
     }
 
     internal fun put(files: List<File>, into: File, copy: Boolean, from: Panel? = null) {
@@ -116,7 +119,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
             val far = copy || files.any { model.storage(it) != model.storage(into) }
             val total = if (far) withContext(Dispatchers.IO) { Disk.size(files) } else 0
             val free = withContext(Dispatchers.IO) { into.usableSpace }
-            if (total > free) throw ArchiveError(app.getString(R.string.no_space, Formatter.formatShortFileSize(app, total), Formatter.formatShortFileSize(app, free)))
+            if (total > free) throw ArchiveError(app.getString(R.string.no_space, Storage.size(app, total), Storage.size(app, free)))
             model.checkPlace(into)
             val part = model.temporary(into)
             var done = false
@@ -129,8 +132,10 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                     }
                 } finally { model.movedPins(pins) }
                 done = true
-                if (from == null) carried = null else if (folder == origin && archive == null && search === query)
+                if (from == null) carried = null else if (folder == origin && archive == null && search === query) {
                     selected -= files.map { it.path }.toSet()
+                    if (selected.isEmpty()) selecting = false
+                }
                 remember(into)
                 model.message = app.getString(if (copy) R.string.copied else R.string.moved, result.files.size)
                 if (result.left.isNotEmpty()) model.error = app.getString(R.string.originals_stay, result.left.take(5).joinToString("\n"))
@@ -201,7 +206,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                 model.media.changed(file, target)
                 model.movedPins(model.pins.moved(file, target))
                 if (folder == at && search === query && archive == null) {
-                    selected = emptySet()
+                    dropSelection()
                     if (at != null) revealed = target
                 }
             }
@@ -269,7 +274,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
             } finally {
                 // Also what went before a trouble in the middle.
                 thrown = gone
-                selected = emptySet()
+                dropSelection()
             }
         }
     }
@@ -293,7 +298,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                 val paths = Media.paths(null, it).toList()
                 !Disk.erase(it).also { model.media.removed(paths) }
             } }
-            selected = emptySet()
+            dropSelection()
             if (left.isNotEmpty()) throw IOException(app.getString(R.string.not_erased, left.take(5).joinToString("\n") { it.name }))
         }
     }
@@ -439,10 +444,10 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         val brief = brief(file)
         return when {
             file.isDirectory -> brief
-            Preview.isText(file.name) && file.length() <= Preview.TEXT -> withContext(Dispatchers.IO) {
-                try { Facts(brief.size, encoding = Preview.text(file.readBytes(), model.phoneLanguages()).encoding?.label ?: "UTF") } catch (_: IOException) { brief }
+            Preview.isText(file.name) -> withContext(Dispatchers.IO) {
+                try { Facts(brief.size, encoding = Preview.text(Preview.bytes(file), model.phoneLanguages()).charset) } catch (_: IOException) { brief }
             }
-            Storage.isArchive(file.name) -> try { model.archiver.inspect(file, null) { open -> Facts(brief.size, packed = open.entries.count { !it.isFolder }, locked = open.entries.any { it.encrypted }, encoding = open.encoding?.label) } }
+            Storage.isArchive(file.name) -> try { model.archiver.inspect(file, null) { open -> Facts(brief.size, packed = open.entries.count { !it.isFolder }, locked = open.entries.any { it.encrypted }, encoding = open.encoding?.charsetName) } }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: icu.samoilov.archiver.engine.PasswordNeeded) { Facts(brief.size, locked = true) }
                 catch (_: Exception) { brief }

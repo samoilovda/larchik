@@ -66,7 +66,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         CompositionLocalProvider(LocalBottomHeight provides bottom, LocalKeys provides keys) {
             Box(Modifier.fillMaxSize().keyboard(model, keys, model.panels.visible(both).size == 2, screen)) {
                 when {
-                    model.about -> AboutScreen { model.about = false }
+                    model.about -> AboutScreen(model.actions::copy) { model.about = false }
                     picker != null -> PickerScreen(model, picker, host)
                     viewing is ArchiverModel.Pictures -> PicturesScreen(model, viewing, host)
                     viewing is ArchiverModel.Document -> DocumentScreen(model, viewing, host)

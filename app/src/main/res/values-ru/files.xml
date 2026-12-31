@@ -5,9 +5,9 @@
     <string name="copy">Копировать</string>
     <string name="rename">Переименовать</string>
     <string name="properties">Свойства</string>
-    <string name="erase">Удалить совсем</string>
-    <string name="erase_one">Удалить %1$s совсем?</string>
-    <string name="erase_sure">Удалить совсем: %1$d?</string>
+    <string name="erase">Удалить навсегда</string>
+    <string name="erase_one">Удалить %1$s навсегда?</string>
+    <string name="erase_sure">Удалить навсегда (%1$d)?</string>
     <string name="for_good">Вернуть будет нельзя.</string>
     <string name="find_hint">Часть имени или *.pdf</string>
     <string name="from">из %1$s</string>
@@ -22,8 +22,8 @@
     <string name="restored">Возвращено: %1$d</string>
     <string name="trash">Корзина</string>
     <string name="in_trash">В корзине: %1$d</string>
-    <string name="bring_back">Вернуть</string>
-    <string name="empty_trash">Очистить</string>
+    <string name="bring_back">Восстановить</string>
+    <string name="empty_trash">Очистить корзину</string>
     <string name="empty_sure">Очистить корзину?</string>
     <string name="trash_empty">В корзине пусто. Удалённое хранится здесь %1$d дней.</string>
     <string name="trash_holds">%1$s. Каждый файл удалится совсем через %2$d дней.</string>
@@ -41,9 +41,9 @@
     <string name="merge_text">Их можно объединить. Ничего не заменится: если у двух разных файлов одно имя, останутся оба.</string>
     <string name="merge">Объединить</string>
     <string name="keep_both">Оставить обе</string>
-    <string name="path">Где лежит</string>
+    <string name="path">Полный путь</string>
     <string name="size">Размер</string>
-    <string name="bytes">%1$s (%2$s байт)</string>
+    <string name="bytes">%1$s (%2$s)</string>
     <string name="inside">Внутри</string>
     <string name="dimensions">Размер снимка</string>
     <string name="encoding">Кодировка</string>
@@ -51,9 +51,9 @@
     <string name="kind">Тип</string>
     <string name="counting">Считаю…</string>
     <string name="sha256">SHA-256</string>
-    <string name="copy_other">Копировать в другую панель</string>
-    <string name="move_other">Переместить в другую панель</string>
-    <string name="extract_other">Распаковать в другую панель</string>
+    <string name="copy_other">Копировать в %1$s</string>
+    <string name="move_other">Переместить в %1$s</string>
+    <string name="extract_other">Распаковать в %1$s</string>
     <string name="used_names">Такие имена уже есть</string>
     <string name="not_whole">%1$s пришёл не целиком и не сохранён. Попробуй ещё раз.</string>
     <string name="simple_list">Список</string>
@@ -66,7 +66,7 @@
     <string name="photos">Фото</string>
     <string name="archive_files">Архивы</string>
     <string name="apk_filter">APK</string>
-    <string name="large_files">Больше 100 МБ</string>
+    <string name="large_files">Больше 100\u00a0МБ</string>
     <string name="last_week">За 7 дней</string>
     <string name="search_below">Поиск по имени в папке «%1$s» и вложенных папках</string>
     <string name="clear_search">Очистить поиск</string>
@@ -87,4 +87,12 @@
     <string name="file_save">Сохранение файлов</string>
     <string name="app_install">Установка приложения</string>
     <string name="no_new_file">Не удалось создать файл</string>
+    <string name="select_files">Выбрать файлы</string>
+    <string name="restore_selected">Восстановить (%1$d)</string>
+    <string name="duplicate_here">Создать копию здесь</string>
+    <string name="choose_another">Выбери другую папку</string>
+    <string name="recent_folders">Недавние папки</string>
+    <string name="copy_path">Скопировать полный путь</string>
+    <string name="folder_summary">%1$s без подпапок · %2$s</string>
+    <string name="byte_size">%1$s\u00a0Б</string>
 </resources>

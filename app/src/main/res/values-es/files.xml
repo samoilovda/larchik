@@ -23,7 +23,7 @@
     <string name="trash">Papelera</string>
     <string name="in_trash">En la papelera: %1$d</string>
     <string name="bring_back">Restaurar</string>
-    <string name="empty_trash">Vaciar</string>
+    <string name="empty_trash">Vaciar la papelera</string>
     <string name="empty_sure">¿Vaciar la papelera?</string>
     <string name="trash_empty">La papelera está vacía. Lo que elimines se guardará aquí durante %1$d días.</string>
     <string name="trash_holds">%1$s. Cada archivo se elimina para siempre a los %2$d días.</string>
@@ -39,9 +39,9 @@
     <string name="merge_text">Puedes combinar las carpetas sin reemplazar nada. Si dos archivos distintos se llaman igual, se guardan los dos.</string>
     <string name="merge">Combinar</string>
     <string name="keep_both">Conservar ambas</string>
-    <string name="path">Ubicación</string>
+    <string name="path">Ruta completa</string>
     <string name="size">Tamaño</string>
-    <string name="bytes">%1$s (%2$s bytes)</string>
+    <string name="bytes">%1$s (%2$s)</string>
     <string name="inside">Contenido</string>
     <string name="dimensions">Dimensiones</string>
     <string name="encoding">Codificación</string>
@@ -49,9 +49,9 @@
     <string name="kind">Tipo</string>
     <string name="counting">Calculando…</string>
     <string name="sha256">SHA-256</string>
-    <string name="copy_other">Copiar al otro panel</string>
-    <string name="move_other">Mover al otro panel</string>
-    <string name="extract_other">Extraer al otro panel</string>
+    <string name="copy_other">Copiar a %1$s</string>
+    <string name="move_other">Mover a %1$s</string>
+    <string name="extract_other">Extraer en %1$s</string>
     <string name="used_names">Ya existen estos nombres</string>
     <string name="not_whole">%1$s no llegó completo y no se guardó. Inténtalo de nuevo.</string>
     <string name="simple_list">Lista</string>
@@ -64,7 +64,7 @@
     <string name="photos">Fotos</string>
     <string name="archive_files">Comprimidos</string>
     <string name="apk_filter">APK</string>
-    <string name="large_files">Más de 100 MB</string>
+    <string name="large_files">Más de 100\u00a0MB</string>
     <string name="last_week">Últimos 7 días</string>
     <string name="search_below">Buscar por nombre en %1$s y sus subcarpetas</string>
     <string name="clear_search">Borrar búsqueda</string>
@@ -85,4 +85,12 @@
     <string name="file_save">Guardado de archivos</string>
     <string name="app_install">Instalación de la aplicación</string>
     <string name="no_new_file">No se pudo crear el archivo</string>
+    <string name="select_files">Seleccionar archivos</string>
+    <string name="restore_selected">Restaurar (%1$d)</string>
+    <string name="duplicate_here">Crear una copia aquí</string>
+    <string name="choose_another">Elige otra carpeta</string>
+    <string name="recent_folders">Carpetas recientes</string>
+    <string name="copy_path">Copiar la ruta completa</string>
+    <string name="folder_summary">%1$s sin contar subcarpetas · %2$s</string>
+    <string name="byte_size">%1$s\u00a0B</string>
 </resources>

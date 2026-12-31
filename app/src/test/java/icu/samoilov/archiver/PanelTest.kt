@@ -110,12 +110,44 @@ class PanelTest {
         }
     }
 
+    @Test fun checkboxesBeforeTheFirstPickBelongToOnePanel() {
+        val (left, right) = Panels().both
+        left.selecting = true
+        assertTrue(left.selected.isEmpty())
+        assertTrue(left.picking)
+        assertFalse(right.picking)
+        left.selected = setOf("/a")
+        left.selected = emptySet()
+        assertTrue(left.picking)
+        left.dropSelection()
+        assertFalse(left.picking)
+        left.selected = setOf("/b")
+        assertTrue(left.picking)
+        left.dropSelection()
+        assertTrue(left.selected.isEmpty())
+        assertFalse(left.picking)
+    }
+
+    @Test fun aPasswordForAnInnerArchiveDoesNotFollowNavigation() {
+        val panel = Panel()
+        panel.archive = open("outer.zip")
+        var retried = false
+        val ask = panel.question(false, "inner.7z") { retried = true }
+        assertEquals("inner.7z", ask.archive)
+        assertFalse(ask.skip)
+        panel.archive = open("other.zip")
+        ask.answer("secret")
+        assertFalse(retried)
+    }
+
     @Test fun replyAfterSwitchStaysWithItsArchive() {
         val pair = Panels()
         val left = pair.active
         left.archive = open("a.zip")
         left.selected = setOf("one")
         val question = left.question(true) { left.reveal("books/two") }
+        assertEquals("a.zip", question.archive)
+        assertFalse(question.skip)
         pair.active = pair.other
         pair.active.archive = open("b.zip")
         pair.active.selected = setOf("three")
