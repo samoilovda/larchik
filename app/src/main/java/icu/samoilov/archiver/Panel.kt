@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.referentialEqualityPolicy
 import icu.samoilov.archiver.engine.within
+import icu.samoilov.archiver.ui.Cursor
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import java.io.File
@@ -27,6 +28,9 @@ internal class Panel {
     var more by mutableStateOf<CompletableDeferred<Unit>?>(null)
     fun endSearch() { searching?.cancel(); more = null; search = null }
 
+    val listKey get() = archive?.listKey ?: inside?.let { "inside/${it.text}" }
+        ?: search?.let { "search/$folder/${it.text}" } ?: folder?.path.orEmpty()
+    val cursors = HashMap<String, Cursor>()
     val lists = HashMap<String, LazyListState>()
     fun list(of: String) = lists.getOrPut(of, ::LazyListState)
 

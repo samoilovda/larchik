@@ -32,6 +32,26 @@ The certificate it is signed with has the SHA-256 `4849fee2fdf6621160eda7f5f9545
 
 > Version 0.1.1 is an early one, tested on one phone (Poco F5) and an emulator. Keep copies of what matters.
 
+## Keyboard and mouse
+
+| Keys | Action |
+|---|---|
+| ↑ ↓, Home, End, Page Up, Page Down | Move through the list. Hold Shift to select a range. |
+| Enter, keypad Enter, D-pad centre | Open the item under the cursor |
+| Space, Ctrl+A | Toggle and move down, select all |
+| Tab | Switch panes when both are visible |
+| Backspace, Alt+↑ | Go up one level |
+| F5 or Ctrl+Shift+C | Copy to the other pane, or extract from an archive |
+| F6 or Ctrl+Shift+M | Move to the other pane |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste |
+| F2, Delete, Ctrl+Shift+N | Rename, move to trash, create a folder |
+| Ctrl+F | Find. Press ↓ or Enter in the search field to go to the list. |
+| Esc | Close the viewer or search, clear the selection, then cancel a pending copy or move |
+| ← → in pictures | Previous or next picture |
+| Page Up, Page Down or Space, Home, End in a PDF | Previous, next, first or last page |
+
+With nothing selected, actions use the item under the cursor. Right-click for actions, Ctrl+click to toggle an item, Shift+click to select a range.
+
 ## How it is made
 
 | Part | Where | What it does |

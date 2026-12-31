@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -158,34 +160,38 @@ fun Crumbs(above: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier.
  */
 @Composable
 fun FileRow(
-    name: String, folder: Boolean, details: String, size: String = "", locked: Boolean = false, detailed: Boolean = false,
+    name: String, folder: Boolean, details: String, modifier: Modifier = Modifier, size: String = "", locked: Boolean = false, detailed: Boolean = false,
     picked: Boolean? = null, card: Boolean = false, onPick: (() -> Unit)? = null, onHold: (() -> Unit)? = onPick, picture: (@Composable () -> Unit)? = null, onClick: () -> Unit,
-) = Column(
-    Modifier.background(if (picked == true) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background)
-        .combinedClickable(onLongClick = onHold, onClick = onClick).semantics { if (picked != null) selected = picked },
 ) {
-    val compact = LocalCompact.current
-    val large = largeText()
-    val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = if (detailed) 11.sp else 12.sp, letterSpacing = 0.sp)
-    val faint = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.fillMaxWidth().heightIn(min = if (detailed) 44.dp else if (compact) 48.dp else 60.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        val choose = stringResource(R.string.choose, name)
-        val pick = when {
-            onPick == null -> Modifier
-            picked != null -> Modifier.toggleable(picked, role = Role.Checkbox) { onPick() }
-            else -> Modifier.clickable(role = Role.Checkbox, onClick = onPick)
-        }.then(if (onPick == null) Modifier else Modifier.semantics { contentDescription = choose })
-        Box(Modifier.width(if (detailed) 48.dp else 68.dp).heightIn(min = if (detailed) 44.dp else if (compact) 48.dp else 60.dp).then(pick), Alignment.Center) {
-            if (picked != null) Checkbox(picked, null) else if (picture != null) picture() else Tile(name, folder, locked, small = detailed, card)
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.background(if (picked == true) colors.secondaryContainer else colors.background)
+        .background(colors.onSurface.copy(alpha = if (hovered) 0.09f else 0f))
+        .combinedClickable(interactionSource = source, onLongClick = onHold, onClick = onClick).semantics { if (picked != null) selected = picked }) {
+        val compact = LocalCompact.current
+        val large = largeText()
+        val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = if (detailed) 11.sp else 12.sp, letterSpacing = 0.sp)
+        val faint = MaterialTheme.colorScheme.onSurfaceVariant
+        Row(Modifier.fillMaxWidth().heightIn(min = if (detailed || compact) 48.dp else 60.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            val choose = stringResource(R.string.choose, name)
+            val pick = when {
+                onPick == null -> Modifier
+                picked != null -> Modifier.toggleable(picked, role = Role.Checkbox) { onPick() }
+                else -> Modifier.clickable(role = Role.Checkbox, onClick = onPick)
+            }.then(if (onPick == null) Modifier else Modifier.semantics { contentDescription = choose })
+            Box(Modifier.width(if (detailed) 48.dp else 68.dp).heightIn(min = if (detailed || compact) 48.dp else 60.dp).then(pick), Alignment.Center) {
+                if (picked != null) Checkbox(picked, null) else if (picture != null) picture() else Tile(name, folder, locked, small = detailed, card)
+            }
+            Column(Modifier.weight(1f).padding(vertical = if (detailed || compact) 4.dp else 8.dp)) {
+                Text(name, style = if (detailed) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, maxLines = if ((detailed || compact) && !large) 1 else 3, overflow = TextOverflow.MiddleEllipsis)
+                val under = listOf(if (large) size else "", details).filter { it.isNotEmpty() }.joinToString(" · ")
+                if (under.isNotEmpty()) Text(under, maxLines = if (compact && !large) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis, style = if (detailed) mono else MaterialTheme.typography.bodySmall, color = faint)
+            }
+            if (size.isNotEmpty() && !large) Text(size, Modifier.padding(start = 12.dp), style = mono, color = faint, maxLines = 1)
         }
-        Column(Modifier.weight(1f).padding(vertical = if (detailed || compact) 4.dp else 8.dp)) {
-            Text(name, style = if (detailed) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, maxLines = if ((detailed || compact) && !large) 1 else 3, overflow = TextOverflow.MiddleEllipsis)
-            val under = listOf(if (large) size else "", details).filter { it.isNotEmpty() }.joinToString(" · ")
-            if (under.isNotEmpty()) Text(under, maxLines = if (compact && !large) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis, style = if (detailed) mono else MaterialTheme.typography.bodySmall, color = faint)
-        }
-        if (size.isNotEmpty() && !large) Text(size, Modifier.padding(start = 12.dp), style = mono, color = faint, maxLines = 1)
+        HorizontalDivider(Modifier.padding(start = if (detailed) 48.dp else 68.dp))
     }
-    HorizontalDivider(Modifier.padding(start = if (detailed) 48.dp else 68.dp))
 }
 
 /** What the file is, at a glance: its extension in a square, or a picture where there is none. */

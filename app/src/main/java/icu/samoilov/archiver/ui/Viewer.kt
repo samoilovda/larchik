@@ -101,6 +101,11 @@ private fun Leaves(
     page: @Composable (number: Int, turns: Int, current: Boolean, tapped: () -> Unit, zoomed: (Boolean) -> Unit) -> Unit,
 ) {
     val pager = rememberPagerState(start) { count }
+    val keys = LocalKeys.current
+    DisposableEffect(pager) {
+        keys.pager = pager
+        onDispose { keys.pager = null }
+    }
     var zoomed by remember { mutableStateOf(false) }
     var bar by remember { mutableStateOf(true) }
     val toggle = { bar = !bar }
