@@ -43,15 +43,16 @@ internal suspend fun walk(root: File, failed: (File) -> Unit, visit: (File, Basi
 object Room {
     data class Item(val file: File, val size: Long)
     /** Children have the known part of their size, or null when the folder itself could not be opened. */
-    data class Result(val children: Map<File, Long?>, val biggest: List<Item>, val unreadable: Set<File>)
+    data class Result(val children: Map<File, Long?>, val biggest: List<Item>, val unreadable: Set<File>, val folders: Set<File> = emptySet())
 
     suspend fun scan(root: File, limit: Int, partial: (Result) -> Unit = {}): Result = withContext(Dispatchers.IO) {
         require(limit >= 0)
         val sizes = linkedMapOf<File, Long?>()
         val biggest = PriorityQueue(compareBy(Item::size))
         val failed = mutableSetOf<File>()
+        val folders = mutableSetOf<File>()
         val seen = hashSetOf<Any>()
-        fun result() = Result(sizes.toMap(), biggest.sortedByDescending(Item::size), failed.toSet())
+        fun result() = Result(sizes.toMap(), biggest.sortedByDescending(Item::size), failed.toSet(), folders.toSet())
         var count = 0
         var next = 0L
         walk(root, { file ->
@@ -60,7 +61,7 @@ object Room {
         }) { file, info ->
             if (file != root) {
                 val child = root.resolve(file.relativeTo(root).path.substringBefore(File.separatorChar))
-                if (info.isDirectory) sizes.putIfAbsent(child, 0L)
+                if (info.isDirectory) { sizes.putIfAbsent(child, 0L); if (file.parentFile == root) folders += child }
                 else if (info.fileKey()?.let(seen::add) != false) {
                     sizes[child] = (sizes[child] ?: 0L) + info.size()
                     if (limit > 0 && (biggest.size < limit || info.size() > biggest.peek()!!.size)) {

@@ -96,6 +96,8 @@ internal fun FilesTop(model: ArchiverModel, tight: Boolean, switch: @Composable 
         if (!model.choosing) More {
             item(R.string.new_folder, Icons.Outlined.CreateNewFolder) { naming = true }
             if (carried == null) item(R.string.trash, Icons.Outlined.DeleteOutline) { actions.openTrash() }
+            item(R.string.room, Icons.Outlined.DataUsage) { model.tools.room(folder) }
+            item(R.string.twins_find, Icons.Outlined.FileCopy) { model.tools.twins(folder) }
             if (tight) rest(model)
         }
     }
@@ -217,7 +219,7 @@ private val thumbnails = object : LruCache<String, Bitmap>(12 shl 20) { override
 private fun isVideo(name: String) = Storage.mime(name).startsWith("video/")
 
 @Composable
-private fun Thumbnail(file: File, modified: Long) = key(file, modified) {
+internal fun Thumbnail(file: File, modified: Long) = key(file, modified) {
     val key = "${file.path}/$modified"
     val picture by produceState(thumbnails[key], key) {
         if (value == null) value = reading.withPermit {
@@ -299,6 +301,7 @@ private fun PickedActions(model: ArchiverModel) = Bottom {
             if (files) item(R.string.share, Icons.Outlined.Share) { model.shareSelected() }
             if (!files || picked.size > ArchiverModel.SHARED) item(R.string.compress_share, Icons.Outlined.Share) { model.compressSelected(share = true) }
             if (single != null) item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { renaming = single }
+            else item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { model.tools.rename((actions.search?.found ?: model.files).filter { it.path in picked }) }
             if (single != null) item(R.string.properties, Icons.Outlined.Info) { actions.properties = single }
             if (single != null && files && !Storage.isArchive(single.name)) item(R.string.open_as_archive, Icons.Outlined.FolderZip) { model.openArchive(single) }
             item(R.string.erase, Icons.Outlined.DeleteForever) { erasing = true }

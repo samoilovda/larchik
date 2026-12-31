@@ -78,6 +78,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal val media = Media(app)
     internal val installs = Installations(app, this, ::tidy)
     val actions by lazy { FileActions(app, this) }
+    val tools by lazy { Tools(app, this) }
 
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     /** Lists show all there is to know about a file, in small type. */
@@ -282,7 +283,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 cards = found
                 quick = if (hasAccess) withContext(Dispatchers.IO) { Storage.quick(app) } else emptyList()
                 if (back && job?.isCompleted != false) sweep(unfinished)
-                if (hasAccess && (back || !cleaned)) { cleaned = true; storages().let { viewModelScope.launch { actions.cleanTrash(it) } } }
+                if (hasAccess && (back || !cleaned)) { if (job?.isCompleted != false) tools.recover(); cleaned = true; storages().let { viewModelScope.launch { actions.cleanTrash(it) } } }
                 if (hasAccess && folder == null) recent = withContext(Dispatchers.IO) { Storage.recent(app) }
             } catch (_: SecurityException) { ensureActive(); error = app.getString(R.string.no_place) }
         }
@@ -351,7 +352,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     // --- walking around
 
-    internal val canGoBack get() = about || inside != null || picker != null || viewing != null || result != null ||
+    internal val canGoBack get() = about || tools.open != null || inside != null || picker != null || viewing != null || result != null ||
         archive != null || folder != null || selected.isNotEmpty() && busy == null
 
     private var started = false
@@ -810,6 +811,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val picking = picker
         when {
             about -> about = false
+            tools.open != null -> tools.back()
             inside != null && open == null && result == null && viewing == null && picking == null -> { inside?.stop(); inside = null; lists.remove("inside") }
             viewing == null && result == null && archive == null && picker == null && folder != null && actions.back() -> {}
             picking != null -> up(picking.folder)?.let(::pickIn) ?: cancelPicking()

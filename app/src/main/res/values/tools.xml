@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="room">What takes room</string>
+    <string name="room_inside">Inside</string>
+    <string name="room_files">Biggest files</string>
+    <string name="no_entry">Android does not let in</string>
+    <string name="not_counted">Not counted: no access</string>
+    <string name="twins">Duplicates</string>
+    <string name="twins_find">Find duplicates</string>
+    <string name="no_twins">No duplicates here.</string>
+    <string name="twins_hint">Copies take %1$s. Mark the ones that may go: one in each group always stays.</string>
+    <string name="twins_newest">Mark all but the newest</string>
+    <string name="twins_oldest">Mark all but the oldest</string>
+    <string name="twins_throw">To trash: %1$d, %2$s</string>
+    <string name="one_stays">One copy has to stay.</string>
+    <string name="twins_changed">These have changed or lost their copy since the search, so they stay: %1$s</string>
+    <string name="rename_group">Rename: %1$d</string>
+    <string name="rename_do">Rename: %1$d</string>
+    <string name="renaming">Renaming…</string>
+    <string name="renamed">Renamed: %1$d</string>
+    <string name="names_undo">Old names back</string>
+    <string name="names_wrong">Names that will not do: %1$d</string>
+    <string name="names_changed">The files have changed meanwhile. Look at the new names again.</string>
+    <string name="names_back">Renaming failed, all the files have their old names. %1$s</string>
+    <string name="names_stuck">Some files could not get their old names back. Larchik will try again at the next start. %1$s</string>
+    <string name="names_interrupted">Renaming was interrupted, the files have their old names back.%1$s</string>
+    <string name="name_same">No change</string>
+    <string name="name_empty">The name is empty</string>
+    <string name="name_bad">This cannot be in a name</string>
+    <string name="name_long">The name is too long</string>
+    <string name="name_twice">Two files would get this name</string>
+    <string name="rule_find">Find</string>
+    <string name="rule_replace">Replace with</string>
+    <string name="rule_before">Put before</string>
+    <string name="rule_after">Put after</string>
+    <string name="rule_number">Numbers</string>
+    <string name="rule_from">First number</string>
+    <string name="rule_digits">Digits</string>
+    <string name="rule_lower">lower case</string>
+    <string name="rule_upper">CAPITALS</string>
+    <string name="rule_first">First letter</string>
+    <string name="rule_date">File date</string>
+    <string name="rule_time">With the time</string>
+    <plurals name="twins_group">
+        <item quantity="one">%1$d copy, %2$s each</item>
+        <item quantity="other">%1$d copies, %2$s each</item>
+    </plurals>
+</resources>
