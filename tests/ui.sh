@@ -14,7 +14,7 @@ for m in re.finditer(r'<node [^>]*>',sys.stdin.read()):
         a=list(map(int,re.search(r'bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]',n).groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2); break
 " "$1"; }
 # The first screen lists the owner's own archives: neither printed nor pictured. It is known by its two buttons.
-home() { dump | grep -qE ' text="(Compress files|Сжать файлы)"'; }
+home() { dump | grep -qE ' text="(Compress files|Сжать файлы|Comprimir)"'; }
 case $1 in
 texts) home && { echo "[first screen]"; exit 0; }; dump | python3 -c "import sys,re,html;print(' | '.join(html.unescape(t) for t in re.findall(r' text=\"([^\"]+)\"[^>]* package=\"$P\"',sys.stdin.read())))";;
 tap|long) i=0; while [ $i -lt 9 ]; do xy=$(at "$2"); [ -n "$xy" ] && break; dump | grep -q " package=\"$P\"" || { echo "another app is on the screen"; exit 1; }; [ $i -lt 2 ] && { sleep 1; i=$((i+1)); continue; }; $A shell input swipe 500 1700 500 900 300; i=$((i+1)); done

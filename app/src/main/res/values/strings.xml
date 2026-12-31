@@ -204,4 +204,8 @@
     <string name="stop_search">Stop</string>
     <string name="search_stopped">Search stopped</string>
     <string name="enter_password">Enter password</string>
+    <string name="one_panel">Show one pane</string>
+    <string name="two_panels">Show two panes</string>
+    <string name="active_panel">Active pane</string>
+    <string name="up_level">Up one level</string>
 </resources>

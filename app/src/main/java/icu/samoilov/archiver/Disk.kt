@@ -180,7 +180,9 @@ object Disk {
         }
         if (!keep) {
             plan.same.forEach { (item, target) ->
-                if (!remove(listOf(item))) left += item.source.name else changed(item.source, target)
+                // The other copy may have vanished while the rest of the folder was moving.
+                val stillThere = try { same(item.source, target) } catch (_: IOException) { false }
+                if (!stillThere || !remove(listOf(item))) left += item.source.name else changed(item.source, target)
             }
             // Only empty ones go: whatever came meanwhile keeps its folder.
             plan.folders.asReversed().forEach { if (!it.delete() && it.name !in left) left += it.name }

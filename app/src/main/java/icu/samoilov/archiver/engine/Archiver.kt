@@ -88,8 +88,9 @@ class Archiver(programs: File, cache: File, languages: () -> List<String>) {
 
     /** A compressed tar read by 7zz needs a copy. Never carry it into the next search. */
     internal suspend fun <T> inspect(file: File, password: String?, read: suspend (Archive) -> T): T = inspecting.withLock {
-        try { read(open(file, password)) }
-        finally { withContext(NonCancellable + Dispatchers.IO) { tar.deleteRecursively() } }
+        val dir = tar.resolve("search")
+        try { read(withContext(Dispatchers.IO) { rust.open(file, password, null) ?: sevenZip.read(file, password, null, dir) }) }
+        finally { withContext(NonCancellable + Dispatchers.IO) { dir.deleteRecursively(); tar.delete() } }
     }
 
     /** @param encoding what the user picked, or null to detect it. */

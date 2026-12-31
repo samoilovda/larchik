@@ -210,4 +210,8 @@
     <string name="stop_search">Остановить</string>
     <string name="search_stopped">Поиск остановлен</string>
     <string name="enter_password">Ввести пароль</string>
+    <string name="one_panel">Одна панель</string>
+    <string name="two_panels">Две панели</string>
+    <string name="active_panel">Активная панель</string>
+    <string name="up_level">На уровень выше</string>
 </resources>

@@ -48,7 +48,8 @@ fun goodName(name: String) = name.isNotBlank() && '/' !in name && name.trim() !=
 fun Dialogs(model: ArchiverModel) {
     // Out of the way while a folder is being chosen for the archive.
     if (model.picker == null) model.creating?.let { CreateDialog(model, it) }
-    model.busy?.let { title ->
+    // The work waits for the password, and its late window would cover the question.
+    if (model.askPassword == null) model.busy?.let { title ->
         val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
         if (title != R.string.opening || slow(model.since)) AlertDialog(
             onDismissRequest = { if (!model.canGoBack) back?.onBackPressed() },

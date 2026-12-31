@@ -15,13 +15,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import icu.samoilov.archiver.ArchiverModel
-import icu.samoilov.archiver.FolderPage
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.handleBack
-import java.io.File
 
 /** Longer than a folder usually takes to read, and too short for the finger to feel. */
-private const val HOLD = 150L
+internal const val HOLD = 150L
 
 @Composable
 fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) {
@@ -44,10 +42,8 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         val result = model.result
         val viewing = model.viewing
         // What was on screen stays there until the next folder is read: an empty screen in between would blink.
-        val held = remember { arrayOf<Pair<File?, FolderPage>?>(null) }
-        val unread = folder != null && model.page.files == null && model.actions.search == null
-        val before = if (unread && !slow(folder, HOLD)) held[0] else null
-        SideEffect { if (!unread) held[0] = folder to model.page }
+        var home by remember { mutableStateOf(folder == null) }
+        if (folder == null || model.page.files != null) SideEffect { home = folder == null }
         when {
             model.about -> AboutScreen { model.about = false }
             picker != null -> PickerScreen(model, picker, host)
@@ -57,11 +53,10 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
             // One archive needs no access to all the files: it is read from a copy and goes to Downloads.
             !model.hasAccess && result == null && archive == null && folder == null -> Access(askAccess, model::openUri) { model.receive(it, compress = true) }
             result != null -> ResultScreen(model, result, host)
-            archive != null -> ArchiveScreen(model, archive, host)
-            inside != null -> InsideScreen(model, inside, host)
-            folder != null && model.actions.trash != null -> TrashScreen(model, host)
-            before != null && before.first == null -> HomeScreen(model, host)
-            folder != null -> FilesScreen(model, before?.first ?: folder, before?.second ?: model.page, host)
+            archive == null && inside != null -> InsideScreen(model, inside, host)
+            archive == null && folder != null && model.actions.trash != null -> TrashScreen(model, host)
+            archive == null && folder != null && home && model.page.files == null && !slow(folder, HOLD) -> HomeScreen(model, host)
+            folder != null || archive != null -> Browser(model, host, archive)
             else -> HomeScreen(model, host)
         }
         Dialogs(model)

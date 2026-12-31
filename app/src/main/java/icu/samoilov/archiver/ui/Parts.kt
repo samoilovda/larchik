@@ -57,6 +57,7 @@ fun largeText() = LocalConfiguration.current.fontScale >= 1.3f
 
 @Composable
 fun Bar(title: String, back: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
+    expandedHeight = if (LocalCompact.current) 48.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
     title = { Text(title, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
     navigationIcon = { if (back != null) BackButton(back) },
     actions = actions,
@@ -68,6 +69,7 @@ fun BackButton(back: () -> Unit) = IconButton(back) { Icon(Icons.AutoMirrored.Ou
 /** Takes the place of the title while something is picked. */
 @Composable
 fun PickedBar(model: ArchiverModel, all: List<String>, actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
+    expandedHeight = if (LocalCompact.current) 48.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
     title = { Text(stringResource(R.string.picked, model.selected.size), maxLines = 1) },
     navigationIcon = { IconButton(model::dropPicked) { Icon(Icons.Outlined.Close, stringResource(R.string.drop_picked)) } },
     actions = { actions(); IconButton({ model.invert(all) }) { Icon(Icons.Outlined.FlipToBack, stringResource(R.string.invert)) }; IconButton({ model.pick(all) }) { Icon(Icons.Outlined.SelectAll, if (model.archive == null && model.actions.search != null) stringResource(R.string.pick_found, all.size) else stringResource(R.string.pick_all)) } },
@@ -150,23 +152,24 @@ fun FileRow(
     Modifier.background(if (picked == true) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background)
         .combinedClickable(onLongClick = onHold, onClick = onClick).semantics { if (picked != null) selected = picked },
 ) {
+    val compact = LocalCompact.current
     val large = largeText()
     val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = if (detailed) 11.sp else 12.sp, letterSpacing = 0.sp)
     val faint = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.fillMaxWidth().heightIn(min = if (detailed) 44.dp else 60.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = if (detailed) 44.dp else if (compact) 48.dp else 60.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         val choose = stringResource(R.string.choose, name)
         val pick = when {
             onPick == null -> Modifier
             picked != null -> Modifier.toggleable(picked, role = Role.Checkbox) { onPick() }
             else -> Modifier.clickable(role = Role.Checkbox, onClick = onPick)
         }.then(if (onPick == null) Modifier else Modifier.semantics { contentDescription = choose })
-        Box(Modifier.width(if (detailed) 48.dp else 68.dp).heightIn(min = if (detailed) 44.dp else 60.dp).then(pick), Alignment.Center) {
+        Box(Modifier.width(if (detailed) 48.dp else 68.dp).heightIn(min = if (detailed) 44.dp else if (compact) 48.dp else 60.dp).then(pick), Alignment.Center) {
             if (picked != null) Checkbox(picked, null) else if (picture != null) picture() else Tile(name, folder, locked, small = detailed, card)
         }
-        Column(Modifier.weight(1f).padding(vertical = if (detailed) 4.dp else 8.dp)) {
-            Text(name, style = if (detailed) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, maxLines = if (detailed && !large) 1 else 3, overflow = TextOverflow.MiddleEllipsis)
+        Column(Modifier.weight(1f).padding(vertical = if (detailed || compact) 4.dp else 8.dp)) {
+            Text(name, style = if (detailed) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, maxLines = if ((detailed || compact) && !large) 1 else 3, overflow = TextOverflow.MiddleEllipsis)
             val under = listOf(if (large) size else "", details).filter { it.isNotEmpty() }.joinToString(" · ")
-            if (under.isNotEmpty()) Text(under, style = if (detailed) mono else MaterialTheme.typography.bodySmall, color = faint)
+            if (under.isNotEmpty()) Text(under, maxLines = if (compact && !large) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis, style = if (detailed) mono else MaterialTheme.typography.bodySmall, color = faint)
         }
         if (size.isNotEmpty() && !large) Text(size, Modifier.padding(start = 12.dp), style = mono, color = faint, maxLines = 1)
     }

@@ -49,4 +49,9 @@
     <string name="kind">Tipo</string>
     <string name="counting">Calculando…</string>
     <string name="sha256">SHA-256</string>
+    <string name="copy_other">Copiar al otro panel</string>
+    <string name="move_other">Mover al otro panel</string>
+    <string name="extract_other">Extraer al otro panel</string>
+    <string name="used_names">Ya existen estos nombres</string>
+    <string name="not_whole">%1$s no llegó completo y no se guardó. Inténtalo de nuevo.</string>
 </resources>

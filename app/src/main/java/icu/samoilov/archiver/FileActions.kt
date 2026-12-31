@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,10 +50,9 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     data class Search(val text: String, val found: List<File>? = null, val running: Boolean = false) {
         internal var info: Map<File, FileInfo> = emptyMap()
     }
-    var search by mutableStateOf<Search?>(null); private set
-    private var searching: Job? = null
-    internal var more by mutableStateOf<CompletableDeferred<Unit>?>(null); private set
-    internal fun continueSearch() { more?.complete(Unit); more = null }
+    val search get() = model.active.search
+    internal val more get() = model.active.more
+    internal fun continueSearch() = with(model.active) { more?.complete(Unit); more = null }
 
     var properties by mutableStateOf<File?>(null)
 
@@ -89,8 +89,15 @@ class FileActions(private val app: Application, private val model: ArchiverModel
 
     fun put() {
         val (files, copy) = carried ?: return
-        val into = model.folder ?: return
-        model.work(if (copy) R.string.copying else R.string.moving) {
+        put(files, model.folder ?: return, copy)
+    }
+
+    internal fun put(files: List<File>, into: File, copy: Boolean, from: Panel? = null) {
+        if (files.isEmpty()) return
+        if (!copy && files.any(::system)) { model.error = app.getString(R.string.system_folder); return }
+        model.work(if (copy) R.string.copying else R.string.moving, panel = from ?: model.active) {
+            model.checkPlace(into)
+            if (withContext(Dispatchers.IO) { files.any { !it.exists() } }) throw ArchiveError(app.getString(R.string.share_missing))
             if (withContext(Dispatchers.IO) { files.any { Disk.within(into, it) } }) throw ArchiveError(app.getString(R.string.into_itself))
             val names = withContext(Dispatchers.IO) { Disk.namesakes(files.filter { it.parentFile != into }, into) }
             val merge = if (names.isEmpty()) false else {
@@ -103,13 +110,14 @@ class FileActions(private val app: Application, private val model: ArchiverModel
             val total = if (far) withContext(Dispatchers.IO) { Disk.size(files) } else 0
             val free = into.usableSpace
             if (total > free) throw ArchiveError(app.getString(R.string.no_space, Formatter.formatShortFileSize(app, total), Formatter.formatShortFileSize(app, free)))
+            model.checkPlace(into)
             val part = model.temporary(into)
             var done = false
             try {
                 val report = { bytes: Long -> if (total > 0) model.advance(Step((bytes * 100 / total).toInt().coerceAtMost(99), bytes, total)) }
                 val result = withContext(Dispatchers.IO) { Disk.bring(files, into, part, copy, !copy, merge, report, model.media::changed) }
                 done = true
-                carried = null
+                if (from == null) carried = null else selected -= files.map { it.path }.toSet()
                 remember(into)
                 model.message = app.getString(if (copy) R.string.copied else R.string.moved, result.files.size)
                 if (result.left.isNotEmpty()) model.error = app.getString(R.string.originals_stay, result.left.take(5).joinToString("\n"))
@@ -121,6 +129,39 @@ class FileActions(private val app: Application, private val model: ArchiverModel
             } finally {
                 model.discard(part, done)
             }
+        }
+    }
+
+    internal var conflicts by mutableStateOf<Ask?>(null); private set
+
+    internal fun importFiles(uris: List<Uri>, into: File, release: () -> Unit) {
+        model.work(R.string.copying, finish = release) {
+            model.checkPlace(into)
+            val part = model.temporary(into)
+            try {
+                val files = withContext(Dispatchers.IO) {
+                    Storage.copyShared(app, uris, part, into = into) { bytes, total ->
+                        if (total > 0) model.advance(Step((bytes * 100 / total).toInt().coerceIn(0, 99), bytes, total))
+                    }.second
+                }
+                val names = withContext(Dispatchers.IO) { files.map { it.name }.filter { into.resolve(it).exists() } }
+                if (names.isNotEmpty()) {
+                    val answer = CompletableDeferred<Boolean?>()
+                    conflicts = Ask(names) { answer.complete(it) }
+                    if (try { answer.await() } finally { conflicts = null } != true) return@work
+                }
+                model.checkPlace(into)
+                withContext(Dispatchers.IO) {
+                    for (file in files) {
+                        ensureActive()
+                        val target = Disk.free(into, file.name, false)
+                        java.nio.file.Files.move(file.toPath(), target.toPath())
+                        model.media.added(target)
+                    }
+                }
+                remember(into)
+                model.message = app.getString(R.string.copied, files.size)
+            } finally { model.discard(part, false) }
         }
     }
 
@@ -137,7 +178,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         system(file) -> app.getString(R.string.system_folder)
         !Disk.allowed(name) -> app.getString(R.string.bad_name)
         else -> try {
-            if (Disk.rename(file, name)) { model.media.changed(file, file.resolveSibling(name)); model.dropPicked(); model.refresh(); null } else app.getString(R.string.exists)
+            if (Disk.rename(file, name)) { model.media.changed(file, file.resolveSibling(name)); model.dropPicked(); model.changed(); null } else app.getString(R.string.exists)
         } catch (_: IOException) { app.getString(R.string.not_renamed) }
     }
 
@@ -146,7 +187,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         return when {
             !Disk.allowed(name) -> app.getString(R.string.bad_name)
             made.exists() -> app.getString(R.string.exists)
-            made.mkdir() -> { model.browse(made, model.choosing); null }
+            made.mkdir() -> { model.browse(made, model.choosing); model.changed(); null }
             else -> app.getString(R.string.no_folder)
         }
     }
@@ -164,7 +205,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
             } finally {
                 // Also what went before a trouble in the middle.
                 thrown = gone
-                model.dropPicked()
+                selected = emptySet()
             }
         }
     }
@@ -185,7 +226,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                 val paths = Media.paths(null, it).toList()
                 !Disk.erase(it).also { model.media.removed(paths) }
             } }
-            model.dropPicked()
+            selected = emptySet()
             if (left.isNotEmpty()) throw IOException(app.getString(R.string.not_erased, left.take(5).joinToString("\n") { it.name }))
         }
     }
@@ -214,17 +255,19 @@ class FileActions(private val app: Application, private val model: ArchiverModel
 
     // --- looking for files
 
-    fun startSearch() { model.dropPicked(); search = Search("") }
-    fun endSearch() { searching?.cancel(); more = null; search = null }
+    fun startSearch() { model.dropPicked(); model.active.search = Search("") }
+    fun endSearch() = model.active.endSearch()
 
     /** In the folder on screen and below. Finds stay while one of them is being looked at. */
-    fun find(text: String) {
-        val top = model.folder ?: return
+    fun find(text: String) = find(model.active, text)
+
+    internal fun find(panel: Panel, text: String): Unit = with(panel) {
+        val top = folder ?: return
         searching?.cancel()
         more = null
-        if (search?.text != text) model.list("search").requestScrollToItem(0)
+        if (search?.text != text) list("search").requestScrollToItem(0)
         val wanted = text.trim()
-        search = Search(text, running = wanted.isNotEmpty())
+        if (search?.text != text || search?.found == null) search = Search(text, running = wanted.isNotEmpty())
         if (wanted.isEmpty()) return
         val hidden = model.detailed
         searching = model.viewModelScope.launch {
@@ -287,7 +330,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
             Preview.isText(file.name) && file.length() <= Preview.TEXT -> withContext(Dispatchers.IO) {
                 try { Facts(brief.size, encoding = Preview.text(file.readBytes(), model.phoneLanguages()).encoding?.label ?: "UTF") } catch (_: IOException) { brief }
             }
-            Storage.isArchive(file.name) -> try { model.archiver.open(file, null).let { open -> Facts(brief.size, packed = open.entries.count { !it.isFolder }, locked = open.entries.any { it.encrypted }, encoding = open.encoding?.label) } }
+            Storage.isArchive(file.name) -> try { model.archiver.inspect(file, null) { open -> Facts(brief.size, packed = open.entries.count { !it.isFolder }, locked = open.entries.any { it.encrypted }, encoding = open.encoding?.label) } }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: icu.samoilov.archiver.engine.PasswordNeeded) { Facts(brief.size, locked = true) }
                 catch (_: Exception) { brief }

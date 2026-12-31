@@ -76,3 +76,36 @@ internal fun navigation(
         }
     }.filterValues { it.length <= 4096 }
 }
+
+/** A missing card must not send us into /storage or /. */
+internal fun nearest(folder: File, roots: List<File>): File {
+    val storage = roots.firstOrNull { folder.startsWith(it) } ?: return roots.first()
+    return generateSequence(folder) { it.parentFile }.takeWhile { it.startsWith(storage) }
+        .firstOrNull { it.isDirectory && it.canRead() } ?: roots.first()
+}
+
+internal fun Panels.location(cache: File, picker: File? = null): Map<String, String> = buildMap {
+    for ((index, panel) in both.withIndex()) with(panel) {
+        val picking = picker.takeIf { this === active }
+        val saved = navigation(folder, choosing, search?.text, archive, cache, picking)
+        if (saved.isEmpty()) return@with
+        val prefix = if (index == 0) "" else "right."
+        for ((key, value) in saved) put(prefix + key, value)
+        val open = generateSequence(archive) { it.outer }.lastOrNull()
+        val key = when {
+            "picker" in saved -> "picker/$picking"
+            open != null -> open.listKey
+            search != null -> "search"
+            else -> folder?.path
+        }
+        lists[key]?.let { put(prefix + "scroll", "${it.firstVisibleItemIndex},${it.firstVisibleItemScrollOffset}") }
+    }
+    if (active === both.last()) put("active", "right")
+}
+
+internal fun Panels.locations(saved: Map<String, String>): Map<Panel, Map<String, String>> {
+    active = if (saved["active"] == "right") both.last() else both.first()
+    val left = saved.filterKeys { !it.startsWith("right.") && it != "active" }
+    val right = saved.filterKeys { it.startsWith("right.") }.mapKeys { it.key.removePrefix("right.") }
+    return mapOf(both.first() to left, both.last() to right)
+}

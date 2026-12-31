@@ -76,6 +76,23 @@ class SevenZipTest {
         assertTrue(!cache.exists())
     }
 
+    @Test fun twoOpenTarsSurviveASearch() = runBlocking<Unit> {
+        val tar = pack("bundle.tar")
+        val source = folder.root.resolve("bundle.tar.Z")
+        assertEquals(0, ProcessBuilder("compress", "-c", tar.path).redirectOutput(source).start().waitFor())
+        val left = archiver.open(source, null)
+        val right = archiver.open(source, null)
+        archiver.inspect(source, null) { assertEquals(10, matches(it, "*.bin").size) }
+        for (open in listOf(left, right)) {
+            val parts = folder.newFolder()
+            val paths = listOf("ten/1.bin", "ten/4.bin")
+            archiver.extract(open, parts, paths) {}
+            val files = extractedRoots(parts, paths)
+            assertEquals(setOf("1.bin", "4.bin"), files.map { it.name }.toSet())
+            assertTrue(files.all { it.length() == 50_000L })
+        }
+    }
+
     @Test fun missingInputAndWriteFailure() = runBlocking<Unit> {
         val gone = folder.root.resolve("gone.jpg")
         val output = folder.root.resolve("out.zip")

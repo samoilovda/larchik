@@ -51,4 +51,9 @@
     <string name="kind">Kind</string>
     <string name="counting">Counting…</string>
     <string name="sha256">SHA-256</string>
+    <string name="copy_other">Copy to other pane</string>
+    <string name="move_other">Move to other pane</string>
+    <string name="extract_other">Extract to other pane</string>
+    <string name="used_names">Names already in use</string>
+    <string name="not_whole">%1$s did not arrive whole and was not saved. Try again.</string>
 </resources>

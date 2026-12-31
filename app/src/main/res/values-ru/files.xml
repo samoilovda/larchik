@@ -51,4 +51,9 @@
     <string name="kind">Тип</string>
     <string name="counting">Считаю…</string>
     <string name="sha256">SHA-256</string>
+    <string name="copy_other">Копировать в другую панель</string>
+    <string name="move_other">Переместить в другую панель</string>
+    <string name="extract_other">Распаковать в другую панель</string>
+    <string name="used_names">Такие имена уже есть</string>
+    <string name="not_whole">%1$s пришёл не целиком и не сохранён. Попробуй ещё раз.</string>
 </resources>

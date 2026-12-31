@@ -207,4 +207,8 @@
     <string name="stop_search">Detener</string>
     <string name="search_stopped">Búsqueda detenida</string>
     <string name="enter_password">Escribir contraseña</string>
+    <string name="one_panel">Un panel</string>
+    <string name="two_panels">Dos paneles</string>
+    <string name="active_panel">Panel activo</string>
+    <string name="up_level">Subir un nivel</string>
 </resources>

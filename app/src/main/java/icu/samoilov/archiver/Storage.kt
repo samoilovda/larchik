@@ -271,31 +271,50 @@ object Storage {
     /** Copies what [uris] hold into [folder], which is new. The names come from other apps, so nothing in them may lead elsewhere. */
     suspend fun copyIn(context: Context, uris: List<Uri>, folder: File): List<File> = copyShared(context, uris, folder).second
 
-    internal suspend fun copyShared(context: Context, uris: List<Uri>, folder: File, compress: Boolean = false): Pair<Delivery, List<File>> {
+    internal fun foreign(scheme: String?, authority: String?, own: String) =
+        scheme == "content" && !authority.isNullOrBlank() && !authority.substringAfterLast('@').equals(own, true)
+
+    internal fun incomingName(raw: String?): String {
+        val leaf = raw.orEmpty().substringAfterLast('/').substringAfterLast('\\')
+        val name = shortened(safe(leaf), 230).trim { it.isWhitespace() || it == '.' }
+        return name.ifBlank { "file" }
+    }
+
+    internal suspend fun copyShared(
+        context: Context, uris: List<Uri>, folder: File, compress: Boolean = false, into: File? = null, progress: (Long, Long) -> Unit = { _, _ -> },
+    ): Pair<Delivery, List<File>> {
         val sizes = mutableListOf<Long?>()
         val names = uris.map { uri ->
             currentCoroutineContext().ensureActive()
             // Our own provider would hand out any file on the phone, on behalf of whoever sent the link.
-            require(uri.scheme == "content" && uri.authority?.substringAfterLast('@') != context.packageName + ".files") { "bad link" }
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+            require(foreign(uri.scheme, uri.authority, context.packageName + ".files")) { "bad link" }
+            var bytes: Long? = null
+            val raw = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
                 ?.use { cursor ->
                     if (!cursor.moveToFirst()) return@use null
                     val size = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    if (size >= 0 && !cursor.isNull(size)) sizes += cursor.getLong(size)
+                    if (size >= 0 && !cursor.isNull(size)) bytes = cursor.getLong(size).takeIf { it >= 0 }
                     cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(cursor::getString)
                 }
-                ?.substringAfterLast('/')?.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file"
+            sizes += bytes
+            if (into != null) incomingName(raw) else raw?.substringAfterLast('/')?.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file"
         }
-        val need = copySize(sizes)
-        val free = context.cacheDir.usableSpace
-        if (need > free) throw IOException(context.getString(R.string.no_space, Formatter.formatShortFileSize(context, need), Formatter.formatShortFileSize(context, free)))
-        val plan = delivery(names, compress)
-        return plan to copyFiles(folder, plan) { context.contentResolver.openInputStream(uris[it]) ?: throw IOException(names[it]) }
+        val free = (into ?: context.cacheDir).usableSpace
+        val plan = delivery(names, compress || into != null)
+        return plan to copyFiles(folder, plan, sizes, free, into != null, progress, { need ->
+            context.getString(R.string.no_space, Formatter.formatShortFileSize(context, need), Formatter.formatShortFileSize(context, free))
+        }, { context.getString(R.string.not_whole, it) }) { context.contentResolver.openInputStream(uris[it]) ?: throw IOException(names[it]) }
     }
 
     /** A failed delivery must not leave earlier files or half of the last one in the cache. */
-    internal suspend fun copyFiles(folder: File, plan: Delivery, open: (Int) -> InputStream): List<File> {
-        check(folder.mkdirs()) { folder.path }
+    internal suspend fun copyFiles(
+        folder: File, plan: Delivery, sizes: List<Long?> = emptyList(), free: Long = Long.MAX_VALUE, dropped: Boolean = false,
+        progress: (Long, Long) -> Unit = { _, _ -> }, noSpace: (Long) -> String = { "no space" }, notWhole: (String) -> String = { it }, open: (Int) -> InputStream,
+    ): List<File> {
+        val need = copySize(sizes)
+        if (need > free) throw IOException(noSpace(need))
+        var copied = 0L
+        check(if (dropped) folder.mkdir() else folder.mkdirs()) { folder.path }
         try {
             val buffer = ByteArray(256 * 1024)
             return plan.names.indices.map { i ->
@@ -306,9 +325,13 @@ object Storage {
                             currentCoroutineContext().ensureActive()
                             val count = input.read(buffer)
                             if (count < 0) break
+                            if (count > free - copied) throw IOException(noSpace(copied + count))
                             output.write(buffer, 0, count)
+                            copied += count
+                            progress(copied, need)
                         }
                     } }
+                    if (dropped && target.length() < (sizes.getOrNull(i) ?: 0)) throw IOException(notWhole(target.name))
                 }
             }
         } catch (e: Throwable) {
