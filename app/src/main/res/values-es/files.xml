@@ -104,7 +104,7 @@
     <string name="drop_changes">Descartar</string>
     <string name="changed_name">%1$s (modificado)</string>
     <string name="add_files">Añadir archivos</string>
-    <string name="save_copy">Guardar un archivo nuevo</string>
+    <string name="save_copy">Guardar la copia</string>
     <string name="keep_old">El archivo original no cambiará.</string>
     <string name="remove_entry">Quitar</string>
     <string name="put_back">Restaurar</string>
@@ -120,9 +120,8 @@
     <string name="zip_layout">Este ZIP contiene datos adicionales o archivos superpuestos.</string>
     <string name="compare_panels">Comparar los paneles</string>
     <string name="swap_panels">Cambiar de lado</string>
-    <string name="compare_count">+%1$d nuevos, −%2$d ausentes, ~%3$d distintos, %4$d por revisar</string>
-    <string name="only_left">Nuevo</string>
-    <string name="only_right">Falta</string>
+    <string name="only_left">Solo a la izquierda</string>
+    <string name="only_right">Solo a la derecha</string>
     <string name="different">Distinto</string>
     <string name="unsure">Por revisar</string>
     <string name="identical">Igual</string>
@@ -150,4 +149,8 @@
     <string name="sum_refused">Línea no válida o ruta no segura</string>
     <string name="sum_skipped">Sin comprobar: %1$d</string>
     <string name="copy_failed">No se pudo copiar %1$s. Comprueba el archivo y su ruta.</string>
+    <string name="sum_missing">Falta</string>
+    <string name="no_differences">Aquí no hay diferencias.</string>
+    <string name="no_changes">Aún no hay cambios</string>
+    <string name="choose_add">Elige qué añadir</string>
 </resources>

@@ -35,7 +35,7 @@ The certificate it is signed with has the SHA-256 `4849fee2fdf6621160eda7f5f9545
 
 ## Changed ZIP copies and comparisons
 
-In a ZIP, choose **Make a changed copy**. Select entries to remove or put back. Add files to the current folder from the picker or the other pane. **Save a new archive** leaves the original in place. Split, damaged and password-protected archives cannot be edited.
+In a ZIP, choose **Make a changed copy**. Select entries to remove or put back. Add files to the current folder from the picker or the other pane. **Save the copy** leaves the original in place. Split, damaged and password-protected archives cannot be edited.
 
 With two panes open, press **Ctrl+D** to compare folders or archives. The arrow points from the source to the destination. Swap the sides to reverse it. Only checked new and changed rows in the current filters are copied, and only into a folder. Previous versions go to the trash. Undo restores them beside the new files.
 

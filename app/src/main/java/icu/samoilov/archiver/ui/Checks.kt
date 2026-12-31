@@ -100,7 +100,7 @@ internal fun CompareScreen(model: ArchiverModel, compare: Comparison, snackbar: 
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item {
                 Column(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(6.dp)) {
-                    Text(from.path + " → " + to.path, style = MaterialTheme.typography.titleSmall)
+                    Text(from.short + "  →  " + to.short, style = MaterialTheme.typography.titleSmall)
                     if (done == null) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         Text(stringResource(R.string.compare_progress))
@@ -108,19 +108,18 @@ internal fun CompareScreen(model: ArchiverModel, compare: Comparison, snackbar: 
                         Text(compare.progress, style = MaterialTheme.typography.bodySmall)
                     } else {
                         if (compare.partial) Text(stringResource(R.string.compare_partial), color = MaterialTheme.colorScheme.error)
-                        Text(stringResource(R.string.compare_count, count(Verdict.OnlyLeft), count(Verdict.OnlyRight),
-                            count(Verdict.Different), count(Verdict.Unsure)))
                     }
                 }
             }
             if (done != null) stickyHeader {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).horizontalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
-                    for (v in Verdict.entries) FilterChip(v in active, { filters[v] = v !in active }, {
+                    for (v in Verdict.entries) if (count(v) > 0) FilterChip(v in active, { filters[v] = v !in active }, {
                         Text(stringResource(R.string.filter_count, stringResource(v.label), count(v)))
                     }, Modifier.heightIn(min = 48.dp))
                 }
             }
+            if (done != null && visible != null && rows.isEmpty()) item { Text(stringResource(R.string.no_differences), Modifier.padding(16.dp)) }
             items(rows) { row ->
                 val path = (row.left ?: row.right!!).path
                 val verdict = row.verdict
@@ -155,7 +154,7 @@ internal fun CompareScreen(model: ArchiverModel, compare: Comparison, snackbar: 
             title = { Text(stringResource(row.verdict.label)) },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 for ((side, item) in listOf(from to row.left, to to row.right)) {
-                    Text(side.path, style = MaterialTheme.typography.labelMedium)
+                    Text(side.short, style = MaterialTheme.typography.labelMedium)
                     if (item != null) Text(item.path)
                     Text(facts(item))
                     if (item != null && !item.folder) {
@@ -201,7 +200,7 @@ internal fun SumsScreen(model: ArchiverModel, file: ArchiverModel.Shown, snackba
                 val label = when (line.state) {
                     State.Ok -> R.string.identical
                     State.Differs -> R.string.different
-                    State.Missing -> R.string.only_right
+                    State.Missing -> R.string.sum_missing
                     State.Unreadable -> R.string.sum_unreadable
                     State.Refused -> R.string.sum_refused
                 }

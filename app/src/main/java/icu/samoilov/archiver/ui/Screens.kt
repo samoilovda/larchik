@@ -380,12 +380,13 @@ private fun Changes(model: ArchiverModel, revision: Revision) = Bottom {
         )
     } else {
         val counts = revision.counts
-        Text(stringResource(R.string.change_count, counts[Revision.State.New] ?: 0, counts[Revision.State.Replaced] ?: 0,
+        val changed = counts.keys.any { it != Revision.State.Same }
+        Text(if (!changed) stringResource(R.string.no_changes) else stringResource(R.string.change_count, counts[Revision.State.New] ?: 0, counts[Revision.State.Replaced] ?: 0,
             counts[Revision.State.Removed] ?: 0), style = MaterialTheme.typography.bodySmall)
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), model::addShared)
         Buttons(
             { OutlinedButton({ if (model.hasAccess) model.chooseAdd() else picker.launch(arrayOf("*/*")) }, it) { Text(stringResource(R.string.add_files)) } },
-            { Button(model::nameCopy, it) { Text(stringResource(R.string.save_copy)) } },
+            { Button(model::nameCopy, it, enabled = changed) { Text(stringResource(R.string.save_copy)) } },
         )
     }
 }
