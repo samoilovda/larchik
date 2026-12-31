@@ -144,6 +144,7 @@
     <string name="save">Save</string>
     <string name="page">Page %1$d</string>
     <string name="no_page">This page cannot be shown.</string>
+    <string name="recent">Recent</string>
     <string name="today">Today</string>
     <string name="this_week">In the last week</string>
     <string name="earlier">Earlier</string>

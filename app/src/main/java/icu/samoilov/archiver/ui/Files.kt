@@ -108,12 +108,12 @@ private fun above(model: ArchiverModel, folder: File) =
     generateSequence(model.up(folder), model::up).toList().asReversed().map { up -> model.title(up) to { model.browse(up, model.choosing) } }
 
 @Composable
-internal fun FilesBottom(model: ArchiverModel) {
+internal fun FilesBottom(model: ArchiverModel, wide: Boolean) {
     val actions = model.actions
     val carried = actions.carried
     when {
         carried != null && !model.choosing -> CarryBar(actions, carried)
-        model.selected.isNotEmpty() -> PickedActions(model)
+        model.selected.isNotEmpty() -> PickedActions(model, wide)
         actions.thrown.isNotEmpty() -> Bottom { Undo(actions) }
     }
 }
@@ -279,13 +279,13 @@ private fun CarryBar(actions: FileActions, carried: FileActions.Carried) = Botto
 }
 
 @Composable
-private fun PickedActions(model: ArchiverModel) = Bottom {
+private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
     val actions = model.actions
     val picked = model.selected
     val single = picked.singleOrNull()?.let(::File)
     var renaming by remember { mutableStateOf<File?>(null) }
     var erasing by remember { mutableStateOf(false) }
-    val compact = LocalCompact.current && !largeText()
+    val compact = wide && !largeText()
     if (!model.choosing) Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 0.dp else 4.dp), Arrangement.SpaceBetween) {
         Act(R.string.move, Icons.AutoMirrored.Outlined.DriveFileMove) { actions.carry(copy = false) }
         Act(R.string.copy, Icons.Outlined.ContentCopy) { actions.carry(copy = true) }
@@ -321,7 +321,7 @@ fun RowScope.Act(@StringRes label: Int, icon: ImageVector, act: () -> Unit) = Co
     Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = act).heightIn(min = 48.dp).padding(4.dp), Arrangement.Center, Alignment.CenterHorizontally,
 ) {
     Icon(icon, null)
-    Text(stringResource(label), style = MaterialTheme.typography.labelMedium, maxLines = 1, textAlign = TextAlign.Center)
+    Text(stringResource(label), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
 }
 
 @Composable

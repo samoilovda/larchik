@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import androidx.compose.foundation.lazy.LazyListState
 import icu.samoilov.archiver.engine.Archive
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -15,6 +16,98 @@ class PanelTest {
         val source = File("/phone/$name")
         val content = Archive(source, emptyList(), null, "guess", false, Archive.Core.Rust)
         return ArchiverModel.OpenArchive(source, File("/phone"), content, guessed = true)
+    }
+
+    @Test fun openingAndLeavingARecentKeepsBothLists() {
+        val pair = Panels()
+        val (left, right) = pair.both
+        val books = File("/phone/books")
+        assertSame(right, pair.showOther(books))
+        assertTrue(left.start)
+        assertEquals(pair.both, pair.visible(true))
+        right.selected = setOf("/phone/books/a")
+        val recent = left.list("")
+        val files = right.list(books.path)
+        val zip = open("a.zip")
+        left.archive = zip
+        assertFalse(left.start)
+        assertEquals(listOf(left), pair.visible(false))
+        assertEquals(pair.both, pair.visible(true))
+        left.leave(zip)
+        assertTrue(left.start)
+        assertSame(recent, left.list(""))
+        assertEquals(books, right.folder)
+        assertSame(files, right.list(books.path))
+        assertEquals(setOf("/phone/books/a"), right.selected)
+    }
+
+    @Test fun backFromRootFocusesVisibleRecentsOnlyInTwoPanes() {
+        val pair = Panels()
+        val (left, right) = pair.both
+        val root = File("/phone")
+        right.folder = root
+        left.selected = setOf("/phone/book.zip")
+        pair.active = right
+        assertNull(pair.showOther(root))
+        assertEquals(listOf(right), pair.visible(false))
+        assertEquals(pair.both, pair.visible(true))
+        assertTrue(left.start)
+        assertTrue(right.selected.isEmpty())
+        pair.backFromRoot(true)
+        assertSame(left, pair.active)
+        assertEquals(setOf("/phone/book.zip"), left.selected)
+        assertEquals(root, right.folder)
+        pair.active = right
+        pair.backFromRoot(false)
+        assertSame(right, pair.active)
+        assertTrue(right.start)
+        assertEquals(listOf(right), pair.visible(false))
+        assertSame(left, pair.showOther(root))
+        assertTrue(right.start)
+        assertTrue(left.selected.isEmpty())
+    }
+
+    @Test fun rightCanGoToRecentsWhenLeftIsBusyBrowsing() {
+        val pair = Panels()
+        val (left, right) = pair.both
+        left.archive = open("a.zip")
+        right.folder = File("/phone")
+        pair.active = right
+        pair.backFromRoot(true)
+        assertSame(right, pair.active)
+        assertTrue(right.start)
+        pair.active = left
+        assertNull(pair.showOther(File("/phone")))
+        assertEquals(pair.both, pair.visible(true))
+        assertNull(right.destination(null))
+        assertNull(right.destination(left.drag("a")))
+        left.leave(left.archive!!)
+        assertSame(right, pair.showOther(File("/phone")))
+        assertEquals(listOf(left), pair.visible(true).filter { it.start })
+    }
+
+    @Test fun restoreRecentsBesideAFolderWithEitherSideActive() {
+        val pair = Panels()
+        val (left, right) = pair.both
+        val books = File("/phone/books")
+        left.lists[""] = LazyListState(8, 19)
+        right.folder = books
+        right.lists[books.path] = LazyListState(2, 7)
+        for ((index, panel) in pair.both.withIndex()) {
+            pair.active = panel
+            val restored = Panels()
+            restored.locations(pair.location(File("/cache")))
+            val (recent, files) = restored.both
+            assertSame(restored.both[index], restored.active)
+            assertTrue(recent.start)
+            assertEquals(books, files.folder)
+            assertEquals(8, recent.list("").firstVisibleItemIndex)
+            assertEquals(19, recent.list("").firstVisibleItemScrollOffset)
+            assertEquals(2, files.list(books.path).firstVisibleItemIndex)
+            assertEquals(7, files.list(books.path).firstVisibleItemScrollOffset)
+            assertEquals(listOf(restored.active), restored.visible(false))
+            assertEquals(restored.both, restored.visible(true))
+        }
     }
 
     @Test fun replyAfterSwitchStaysWithItsArchive() {
@@ -186,7 +279,7 @@ class PanelTest {
         val folder = temp.root
         pair.both.forEachIndexed { i, panel ->
             panel.folder = folder
-            panel.lists[folder.path] = androidx.compose.foundation.lazy.LazyListState(7 + i, 15 + i)
+            panel.lists[folder.path] = LazyListState(7 + i, 15 + i)
         }
         val saved = pair.locations(pair.location(File("/cache")))
         assertEquals("7,15", saved.getValue(pair.active)["scroll"])

@@ -44,6 +44,7 @@ import icu.samoilov.archiver.install.appFile
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** How many files the result shows. */
@@ -51,79 +52,103 @@ private const val FIRST = 5
 
 /** Archives first: people come here with one they have just been sent. */
 @Composable
-fun HomeScreen(model: ArchiverModel, snackbar: @Composable () -> Unit) = Scaffold(
-    topBar = {
-        if (model.selected.isNotEmpty()) PickedBar(model, model.recent.orEmpty().map { it.file.path }) {
-            model.selected.singleOrNull()?.let(::File)?.takeIf { it.appFile() }?.let { file ->
-                More { item(R.string.install, Icons.Outlined.InstallMobile) { model.openArchive(file) } }
-            }
-            IconButton(model::searchInside) { Icon(Icons.Outlined.Search, stringResource(R.string.inside_archives)) }
+internal fun HomeScreen(model: ArchiverModel, snackbar: @Composable () -> Unit, wide: Boolean) = Scaffold(
+    topBar = { RecentTop(model, wide, false) },
+    bottomBar = { RecentBottom(model, wide, false) },
+    snackbarHost = snackbar,
+) { padding -> RecentList(model, model.active, Modifier.padding(padding)) }
+
+@Composable
+internal fun RecentTop(model: ArchiverModel, wide: Boolean, both: Boolean) {
+    if (model.selected.isNotEmpty()) PickedBar(model, model.recent.orEmpty().map { it.file.path }) {
+        if (wide) PanelButton(model)
+        model.selected.singleOrNull()?.let(::File)?.takeIf { it.appFile() }?.let { file ->
+            More { item(R.string.install, Icons.Outlined.InstallMobile) { model.openArchive(file) } }
         }
-        else Bar(stringResource(R.string.app_name), null) {
+        IconButton(model::searchInside) { Icon(Icons.Outlined.Search, stringResource(R.string.inside_archives)) }
+    } else {
+        val tools: @Composable RowScope.() -> Unit = {
             DetailsButton(model.detailed, model::showDetails)
+            if (wide) PanelButton(model)
             IconButton({ model.about = true }) { Icon(Icons.Outlined.Info, stringResource(R.string.about)) }
         }
-    },
-    bottomBar = {
-        if (model.selected.isNotEmpty()) Bottom {
-            // One piece of an archive alone is of no use: they go together.
-            val picked = model.selected
-            var confirm by remember(picked) { mutableStateOf<Pair<Int, List<File>>?>(null) }
-            fun act(action: Int, files: List<File>) {
-                if (action == R.string.share) model.shareSelected(files) else model.actions.throwAway(files)
-            }
-            fun check(action: Int) {
-                val files = Storage.pieces(picked.map(::File))
-                if (files.size > picked.size) confirm = action to files else act(action, files)
-            }
-            confirm?.let { (action, files) ->
-                AlertDialog(
-                    onDismissRequest = { confirm = null },
-                    title = { Text(stringResource(action)) },
-                    text = { Text(pluralStringResource(R.plurals.archives, picked.size, picked.size) + " · " + pluralStringResource(R.plurals.files, files.size, files.size)) },
-                    confirmButton = { TextButton({ confirm = null; act(action, files) }) { Text(stringResource(action)) } },
-                    dismissButton = { TextButton({ confirm = null }) { Text(stringResource(R.string.cancel)) } },
-                )
-            }
-            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                Act(R.string.share, Icons.Outlined.Share) { check(R.string.share) }
-                model.selected.singleOrNull()?.let { Act(R.string.show_in_folder, Icons.Outlined.FolderOpen) { model.reveal(File(it)) } }
-                Act(R.string.delete, Icons.Outlined.DeleteOutline) { check(R.string.delete) }
-            }
-            Button(model::extractSelected, Modifier.fillMaxWidth()) { Text(stringResource(R.string.extract_selected, model.selected.size)) }
-        } else Bottom {
-            if (model.actions.thrown.isNotEmpty()) Undo(model.actions)
-            Buttons(
-                { OutlinedButton({ model.browse() }, it) { Text(stringResource(R.string.all_files)) } },
-                { Button({ model.browse(choose = true) }, it) { Text(stringResource(R.string.compress_files)) } },
-            )
+        if (both) Heads(model, tools) else Bar(stringResource(R.string.app_name), null, actions = tools)
+    }
+}
+
+@Composable
+internal fun RecentBottom(model: ArchiverModel, wide: Boolean, both: Boolean) = Bottom {
+    val panel = model.active
+    val picked = panel.selected
+    if (picked.isEmpty()) {
+        if (model.actions.thrown.isNotEmpty()) Undo(model.actions)
+        Buttons(
+            { OutlinedButton({ model.browse() }, it) { Text(stringResource(R.string.all_files)) } },
+            { Button({ model.browse(choose = true) }, it) { Text(stringResource(R.string.compress_files)) } },
+        )
+        return@Bottom
+    }
+    // One piece of an archive alone is of no use: they go together.
+    val scope = rememberCoroutineScope()
+    var confirm by remember(picked) { mutableStateOf<Pair<Int, List<File>>?>(null) }
+    fun act(action: Int, files: List<File>) {
+        if (action == R.string.share) model.shareSelected(files) else model.actions.throwAway(files)
+    }
+    fun check(action: Int) {
+        scope.launch {
+            val files = withContext(Dispatchers.IO) { Storage.pieces(picked.map(::File)) }
+            if (model.active !== panel || !panel.start || panel.selected != picked) return@launch
+            if (files.size > picked.size) confirm = action to files else act(action, files)
         }
-    },
-    snackbarHost = snackbar,
-) { padding ->
+    }
+    confirm?.let { (action, files) ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(stringResource(action)) },
+            text = { Text(pluralStringResource(R.plurals.archives, picked.size, picked.size) + " · " + pluralStringResource(R.plurals.files, files.size, files.size)) },
+            confirmButton = { TextButton({ confirm = null; act(action, files) }) { Text(stringResource(action)) } },
+            dismissButton = { TextButton({ confirm = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    val compact = wide && !largeText()
+    Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 0.dp else 4.dp)) {
+        Act(R.string.share, Icons.Outlined.Share) { check(R.string.share) }
+        picked.singleOrNull()?.let { path ->
+            Act(R.string.show_in_folder, Icons.Outlined.FolderOpen) { model.reveal(File(path), both) }
+        }
+        Act(R.string.delete, Icons.Outlined.DeleteOutline) { check(R.string.delete) }
+        if (compact) Act(R.string.extract_all, Icons.Outlined.Unarchive, model::extractSelected)
+    }
+    if (!compact) Button(model::extractSelected, Modifier.fillMaxWidth()) { Text(stringResource(R.string.extract_selected, picked.size)) }
+}
+
+@Composable
+internal fun RecentList(model: ArchiverModel, panel: Panel, modifier: Modifier) {
     val context = LocalContext.current
     val recent = model.recent
     val detailed = model.detailed
     when {
-        recent == null -> Box(Modifier.padding(padding)) { SlowRead(model) }
-        recent.isEmpty() -> Column(Modifier.padding(padding).fillMaxSize().padding(32.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-            Mark()
+        recent == null -> Box(modifier) { SlowRead(model) }
+        recent.isEmpty() -> Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+            if (!LocalCompact.current) Mark()
             Text(stringResource(R.string.no_archives), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        else -> LazyColumn(Modifier.padding(padding).fillMaxSize(), model.list("")) {
+        else -> LazyColumn(modifier.fillMaxSize(), panel.list("")) {
             item {
                 if (detailed) Summary(stringResource(R.string.sum_archives, recent.size) + " · " + size(context, recent.sumOf { it.size }))
             }
             val now = System.currentTimeMillis()
             for ((age, found) in recent.groupBy { Storage.age(it.added, now) }) {
-            item(age) { Text(stringResource(when (age) { Storage.Age.Today -> R.string.today; Storage.Age.Week -> R.string.this_week; Storage.Age.Earlier -> R.string.earlier }), Modifier.padding(16.dp, 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
-            items(found, key = { it.file.path }) { item ->
-                val (file, added) = item
-                val from = if (detailed) exactDate(added) + " · " + place(file.parentFile!!) else file.parentFile?.name.orEmpty() + " · " + date(context, added)
-                FileRow(file.name, false, from, if (detailed) number(item.size) else size(context, item.size), detailed = detailed,
-                    picked = if (model.selected.isNotEmpty()) file.path in model.selected else null, onPick = { model.toggle(file.path) }, onHold = { model.hold(file.path, recent.map { it.file.path }) },
-                ) { if (model.selected.isNotEmpty()) model.toggle(file.path) else model.openArchive(file) }
-            }
+                item(age) { Text(stringResource(when (age) { Storage.Age.Today -> R.string.today; Storage.Age.Week -> R.string.this_week; Storage.Age.Earlier -> R.string.earlier }), Modifier.padding(16.dp, 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+                items(found, key = { it.file.path }) { item ->
+                    val (file, added) = item
+                    val from = if (detailed) exactDate(added) + " · " + place(file.parentFile!!) else file.parentFile?.name.orEmpty() + " · " + date(context, added)
+                    FileRow(file.name, false, from, if (detailed) number(item.size) else size(context, item.size), detailed = detailed,
+                        picked = if (panel.selected.isNotEmpty()) file.path in panel.selected else null,
+                        onPick = { model.activate(panel); model.toggle(file.path) },
+                        onHold = { model.activate(panel); model.hold(file.path, recent.map { it.file.path }) },
+                    ) { model.activate(panel); if (panel.selected.isNotEmpty()) model.toggle(file.path) else model.openArchive(file) }
+                }
             }
         }
     }
@@ -166,9 +191,6 @@ internal fun InsideScreen(model: ArchiverModel, search: Inside, snackbar: @Compo
         }
     }
 }
-
-@Composable
-fun ArchiveScreen(model: ArchiverModel, open: ArchiverModel.OpenArchive, snackbar: @Composable () -> Unit) = Browser(model, snackbar, open)
 
 internal class ArchiveRows(
     val open: ArchiverModel.OpenArchive, val shown: List<Entry>, val searching: Boolean, val totals: Map<String, Listing.Totals>?, val found: List<Entry>?,
