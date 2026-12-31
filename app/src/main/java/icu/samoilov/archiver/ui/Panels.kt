@@ -43,8 +43,7 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
     val panels = model.panels.visible(both)
     if (both && panels.size == 1) {
         if (model.busy == null) LaunchedEffect(active) { model.showOther() }
-        HomeScreen(model, snackbar, wide)
-        return
+        if (active.start) { HomeScreen(model, snackbar, wide); return }
     }
 
     val rows = panels.associateWith { panel ->

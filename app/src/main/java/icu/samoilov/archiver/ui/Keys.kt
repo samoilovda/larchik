@@ -5,7 +5,7 @@ import android.view.KeyEvent.*
 import android.view.Window
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.*
@@ -15,7 +15,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
@@ -147,7 +147,8 @@ internal class Keys {
     var visible by mutableStateOf(false)
     var menu by mutableStateOf<IntOffset?>(null)
     var naming by mutableStateOf<String?>(null)
-    var focused = false
+    /** Tab went to the buttons. Without touch Android puts the focus on the first of them by itself, and that is not a wish to press it. */
+    var tabbed = false
     var row: String? = null
     var field: FocusRequester? = null
     var search: FocusRequester? = null
@@ -301,17 +302,19 @@ internal fun Modifier.row(list: KeyList, model: ArchiverModel, path: String): Mo
 @Composable
 internal fun Modifier.keyboard(model: ArchiverModel, keys: Keys, both: Boolean, screen: Screen): Modifier {
     val window = LocalActivity.current?.window ?: return this
-    val focus = LocalFocusManager.current
+    val still = remember { FocusRequester() }
     val handler by rememberUpdatedState<(KeyEvent) -> Boolean> { event ->
         val code = event.keyCode
         val busy = model.busy != null
         val action = if (event.action != ACTION_DOWN || event.isMetaPressed || keys.menu != null) null else command(
             code, screen, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed, both, keys.field != null,
-            keys.focused && keys.row == null, busy, event.repeatCount != 0,
+            keys.tabbed && keys.row == null, busy, event.repeatCount != 0,
         )
+        if (action == null && event.action == ACTION_DOWN && code == KEYCODE_TAB) keys.tabbed = true
         if (action != null && action != Command.Ignore) {
             keys.mouse = false
-            if (action == Command.List || action == Command.Switch || action.movement || keys.row != null) focus.clearFocus()
+            if (action.movement || action == Command.List || action == Command.Switch) keys.tabbed = false
+            if (action == Command.List || action == Command.Switch || action.movement || keys.row != null) still.requestFocus()
             keys.execute(model, action, event.isShiftPressed && !busy, both, screen)
         }
         action != null
@@ -333,12 +336,14 @@ internal fun Modifier.keyboard(model: ArchiverModel, keys: Keys, both: Boolean, 
         window.callback = callback
         onDispose { if (window.callback === callback) window.callback = previous }
     }
-    return onFocusChanged { keys.focused = it.hasFocus }.focusGroup().pointerInput(keys) {
+    // With nothing in focus Android would light up the first button.
+    return focusRequester(still).focusTarget().pointerInput(keys) {
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 if (event.type == PointerEventType.Press || event.type == PointerEventType.Scroll) {
                     keys.visible = false
+                    keys.tabbed = false
                     keys.mouse = event.changes.first().type == PointerType.Mouse
                 }
             }

@@ -36,6 +36,8 @@ internal class Panel {
 
     var archive by mutableStateOf<ArchiverModel.OpenArchive?>(null)
     val start get() = folder == null && archive == null
+    /** Somebody went back to the recent archives here, and it is not a pane that has not been used yet. */
+    var home = false
     val nested = NestedPasswords()
     val innerPaths = HashMap<File, String>()
     var flat by mutableStateOf(false)
@@ -72,7 +74,7 @@ internal class Panels {
     var active by mutableStateOf(both.first())
     val other get() = if (active === both.first()) both.last() else both.first()
 
-    private val needsFolder get() = active.start && other.start
+    private val needsFolder get() = other.start && (active.start || other === both.last() && !other.home)
     fun visible(split: Boolean) = if (split && !needsFolder) both else listOf(active)
 
     fun showOther(folder: File): Panel? {
@@ -82,6 +84,6 @@ internal class Panels {
 
     fun backFromRoot(split: Boolean) {
         if (split && other.start) active = other
-        else { active.folder = null; active.choosing = false }
+        else { active.folder = null; active.choosing = false; active.home = true }
     }
 }
