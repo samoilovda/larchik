@@ -104,7 +104,9 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
             if (search == null) actions.startSearch() else actions.endSearch()
         }
     }
-    if (model.active.picking) PickedBar(model, remember(files) { files.map { it.path } }) {
+    if (model.active.picking) PickedBar(model, remember(files) { files.map { it.path } }, extra = {
+        if (!model.choosing) DocumentActions(model)
+    }) {
         switch()
         val single = model.selected.singleOrNull()
         if (search != null && single != null && !model.choosing) Tool(Icons.Outlined.FolderOpen, stringResource(R.string.show_in_folder)) { model.reveal(File(single)) }
@@ -121,6 +123,7 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
         More {
             if (!model.choosing) {
                 if (carried == null) item(R.string.select_files, Icons.Outlined.CheckBoxOutlineBlank) { model.active.selecting = true }
+                if (search == null) ScanAction(model)
                 item(R.string.new_folder, Icons.Outlined.CreateNewFolder) { keys.naming = "" }
                 item(R.string.new_file, Icons.Outlined.NoteAdd) { keys.naming = ".txt" }
                 Pin(model, folder)
@@ -485,6 +488,7 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
         val extra: @Composable MoreScope.() -> Unit = {
             val files by key(picked) { produceState(false) { value = withContext(Dispatchers.IO) { picked.all { ensureActive(); File(it).isFile } } } }
             if (files && single != null && single.appFile()) item(R.string.install, Icons.Outlined.InstallMobile) { model.openArchive(single) }
+            if (files) DocumentActions(model)
             if (files && archives) item(R.string.inside_archives, Icons.Outlined.Search, model::searchInside)
             if (files) item(R.string.share, Icons.Outlined.Share) { model.shareSelected() }
             if (!files || picked.size > ArchiverModel.SHARED) item(R.string.compress_share, Icons.Outlined.Share) { model.compressSelected(share = true) }

@@ -2,10 +2,14 @@ package icu.samoilov.archiver
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
-import android.os.ParcelFileDescriptor
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -14,6 +18,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.sqrt
 
+class PdfMatch(val page: Int, val boxes: List<RectF>)
+
 /** A PDF drawn by Android itself, which can have only one page open at a time. */
 class PdfPages private constructor(private val renderer: PdfRenderer) {
     val count = renderer.pageCount
@@ -21,7 +27,7 @@ class PdfPages private constructor(private val renderer: PdfRenderer) {
     private var closed = false
 
     /** The page as big as fits into [width] by [height], times [scale]: letters stay sharp when it is brought closer. Null when it cannot be drawn. */
-    suspend fun page(number: Int, width: Int, height: Int, scale: Float): ImageBitmap? = turn.withLock {
+    suspend fun page(number: Int, width: Int, height: Int, scale: Float, hits: List<PdfMatch>? = null, active: PdfMatch? = null): ImageBitmap? = turn.withLock {
         if (closed) null else withContext(Dispatchers.IO) {
             try {
                 renderer.openPage(number).use { page ->
@@ -30,9 +36,20 @@ class PdfPages private constructor(private val renderer: PdfRenderer) {
                     // Pages do not say they are white.
                     bitmap.eraseColor(Color.WHITE)
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    if (!hits.isNullOrEmpty()) {
+                        val canvas = Canvas(bitmap)
+                        canvas.scale(bitmap.width.toFloat() / page.width, bitmap.height.toFloat() / page.height)
+                        val paint = Paint()
+                        for (hit in hits) {
+                            ensureActive()
+                            paint.color = if (hit === active) 0x99ff8800.toInt() else 0x66ffda00
+                            hit.boxes.forEach { canvas.drawRect(it, paint) }
+                        }
+                    }
                     bitmap.asImageBitmap()
                 }
-            } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
         }
     }
 
@@ -42,10 +59,9 @@ class PdfPages private constructor(private val renderer: PdfRenderer) {
         /** Dots in one page: 48 MB of memory. */
         private const val MOST = 12_000_000f
 
-        /** @return null when it is locked with a password or damaged */
+        /** A locked file raises SecurityException. */
         fun open(file: File): PdfPages? {
-            val source = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            val renderer = try { PdfRenderer(source) } catch (_: Exception) { source.close(); return null }
+            val renderer = try { file.renderer() } catch (e: SecurityException) { throw e } catch (_: Exception) { return null }
             return PdfPages(renderer).takeIf { it.count > 0 } ?: run { renderer.close(); null }
         }
     }

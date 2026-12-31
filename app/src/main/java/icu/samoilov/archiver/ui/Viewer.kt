@@ -97,9 +97,10 @@ private fun LightIcons() {
  */
 @Composable
 private fun Leaves(
-    model: ArchiverModel, count: Int, start: Int, item: (Int) -> ArchiverModel.Shown, snackbar: @Composable () -> Unit, pages: Boolean = false,
+    model: ArchiverModel, count: Int, start: Int, item: (Int) -> ArchiverModel.Shown, snackbar: @Composable () -> Unit, pdf: ArchiverModel.Document? = null,
     page: @Composable (number: Int, turns: Int, current: Boolean, tapped: () -> Unit, zoomed: (Boolean) -> Unit) -> Unit,
 ) {
+    val pages = pdf != null
     val pager = rememberPagerState(start) { count }
     val keys = LocalKeys.current
     DisposableEffect(pager) {
@@ -134,11 +135,17 @@ private fun Leaves(
                     Tool(if (picked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, stringResource(R.string.pick_photo), checked = picked) { model.toggle(key) }
                 }
                 Tool(Icons.Outlined.Rotate90DegreesCw, stringResource(R.string.turn)) { turns[if (pages) 0 else pager.currentPage] = (turned(pager.currentPage) + 1) % 4 }
-                Actions(model, shown) { if (pages && count > 1) item(R.string.go_to_page, Icons.Outlined.Numbers) { going = true } }
+                Actions(model, shown) {
+                    if (pdf != null) item(R.string.doc_picture, Icons.Outlined.SaveAlt) { model.documents.picture(pdf) }
+                    if (pages && count > 1) item(R.string.go_to_page, Icons.Outlined.Numbers) { going = true }
+                }
             },
             colors = TopAppBarDefaults.topAppBarColors(Color.Black.copy(alpha = 0.7f), titleContentColor = Color.White, navigationIconContentColor = Color.White, actionIconContentColor = Color.White),
         )
-        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { snackbar() }
+        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()) {
+            snackbar()
+            if (pdf != null) PdfTools(model, pdf, pager, bar)
+        }
     }
     if (going) PageDialog(count, { going = false }) { scope.launch { pager.scrollToPage(it) } }
 }
@@ -182,13 +189,14 @@ fun PicturesScreen(model: ArchiverModel, view: ArchiverModel.Pictures, snackbar:
 
 @Composable
 fun DocumentScreen(model: ArchiverModel, view: ArchiverModel.Document, snackbar: @Composable () -> Unit) =
-    Leaves(model, view.pages.count, 0, { view.item }, snackbar, pages = true) { number, turns, current, tapped, zoomed ->
+    Leaves(model, view.pages.count, view.page, { view.item }, snackbar, pdf = view) { number, turns, current, tapped, zoomed ->
         BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
             var scale by remember { mutableFloatStateOf(1f) }
             // While a sharper one is being drawn the one before stays on.
             val (width, height) = if (turns % 2 == 0) constraints.maxWidth to constraints.maxHeight else constraints.maxHeight to constraints.maxWidth
-            val picture by produceState<Result<ImageBitmap>?>(null, number, scale, width, height) {
-                val drawn = view.pages.page(number, width, height, scale)
+            val hits = view.matches[number]
+            val picture by produceState<Result<ImageBitmap>?>(null, number, scale, width, height, hits, view.highlight) {
+                val drawn = view.pages.page(number, width, height, scale, hits, view.highlight)
                 if (drawn != null || value == null) value = result(drawn)
             }
             Leaf(picture, stringResource(R.string.page, number + 1), R.string.no_page, turns, current, tapped, { scale = it }, zoomed)

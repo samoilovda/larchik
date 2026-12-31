@@ -46,15 +46,17 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         val picker = model.picker
         val result = model.result
         val viewing = model.viewing
+        val book = model.documents.book
+        Camera(model)
         // What was on screen stays there until the next folder is read: an empty screen in between would blink.
         var home by remember(model.active) { mutableStateOf(model.active.start) }
         if (folder == null || model.page.files != null) SideEffect { home = model.active.start }
         val bottom = remember { mutableIntStateOf(0) }
         val keys = remember { Keys() }
         val screen = when {
-            model.about || picker != null || model.choosing -> Screen.Blocked
+            book != null || model.about || picker != null || model.choosing -> Screen.Blocked
             viewing is ArchiverModel.Pictures -> Screen.Pictures
-            viewing is ArchiverModel.Document -> Screen.Pdf
+            viewing is ArchiverModel.Document -> if (viewing.searching) Screen.Blocked else Screen.Pdf
             viewing is ArchiverModel.Page -> Screen.Text
             result != null -> Screen.Blocked
             archive != null -> Screen.Archive
@@ -66,6 +68,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         CompositionLocalProvider(LocalBottomHeight provides bottom, LocalKeys provides keys) {
             Box(Modifier.fillMaxSize().keyboard(model, keys, model.panels.visible(both).size == 2, screen)) {
                 when {
+                    book != null -> key(book) { DocumentEditor(model, book) }
                     model.about -> AboutScreen(model.actions::copy) { model.about = false }
                     picker != null -> PickerScreen(model, picker, host)
                     viewing is ArchiverModel.Pictures -> PicturesScreen(model, viewing, host)
