@@ -578,9 +578,12 @@ fun ResultScreen(model: ArchiverModel, result: ArchiverModel.Result, snackbar: @
         bottomBar = {
             Bottom {
                 val folder = @Composable { modifier: Modifier -> Button(model::openPlace, modifier) { Text(stringResource(R.string.open_folder)) } }
-                if (result.files.isNotEmpty()) Buttons({ OutlinedButton(model::share, it) { Text(stringResource(R.string.share)) } }, folder)
+                if (result.document) Buttons({ OutlinedButton(model::share, it) { Text(stringResource(R.string.share)) } },
+                    { Button({ model.openResult(result.place) }, it) { Text(stringResource(R.string.open)) } })
+                else if (result.files.isNotEmpty()) Buttons({ OutlinedButton(model::share, it) { Text(stringResource(R.string.share)) } }, folder)
                 else folder(Modifier.fillMaxWidth())
-                if (result.created) TextButton(model::checkCreated, Modifier.fillMaxWidth()) { Text(stringResource(R.string.test)) }
+                if (result.document) TextButton(model::openPlace, Modifier.fillMaxWidth()) { Text(stringResource(R.string.open_folder)) }
+                else if (result.created) TextButton(model::checkCreated, Modifier.fillMaxWidth()) { Text(stringResource(R.string.test)) }
                 if (result.archives.isNotEmpty()) TextButton(model::throwArchives, Modifier.fillMaxWidth()) { Text(if (result.archives.size > 1) stringResource(R.string.archives_to_trash, result.archives.size) else stringResource(R.string.delete)) }
             }
         },
@@ -592,7 +595,7 @@ fun ResultScreen(model: ArchiverModel, result: ArchiverModel.Result, snackbar: @
             val whole = result.note == null && result.failed.isEmpty() || result.created
             Icon(if (whole) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, null, Modifier.size(56.dp), if (whole) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
             Text(
-                if (result.created) stringResource(R.string.created) else pluralStringResource(R.plurals.extracted, result.files.size, result.files.size),
+                if (result.document) stringResource(R.string.doc_ready) else if (result.created) stringResource(R.string.created) else pluralStringResource(R.plurals.extracted, result.files.size, result.files.size),
                 style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
             )
             result.done?.let { (done, all) -> Text(stringResource(R.string.archives_done, done, all)) }

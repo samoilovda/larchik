@@ -13,6 +13,7 @@ import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
@@ -58,6 +59,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal var dropping by mutableStateOf(false)
     internal var sums by mutableStateOf<Shown?>(null)
     internal var checked by mutableStateOf<List<Sums.Line>?>(null)
+    internal val documents = Documents(app, this)
     internal var inside get() = active.inside
         private set(value) { active.inside = value }
 
@@ -218,7 +220,12 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     class Page(val item: Shown, val file: File, val size: Long, val end: Boolean, val bytes: ByteArray, val text: Preview.Text, override val folder: File?) : Viewing {
         val whole get() = size <= bytes.size
     }
-    class Document(val item: Shown, val pages: PdfPages, override val folder: File?) : Viewing
+    class Document(val item: Shown, val pages: PdfPages, override val folder: File?, val file: File, val key: String?, var page: Int) : Viewing {
+        val matches = mutableStateMapOf<Int, List<PdfMatch>>()
+        var highlight by mutableStateOf<PdfMatch?>(null)
+        var searching by mutableStateOf(false)
+        val home get() = item.file?.parentFile ?: Storage.downloads
+    }
 
     /** @property problems a line for each, none when all is well. @property unsure the archive has no sums to tell a spoilt file by */
     data class Tested(val name: String, val problems: List<String>, val unsure: Boolean)
@@ -248,7 +255,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
      */
     data class Result(
         val place: File, val files: List<File>, val created: Boolean, val note: String?, val archives: List<File>, val done: Pair<Int, Int>? = null,
-        val failed: List<Pair<File, String>> = emptyList(), val thrown: List<Trash.Thrown> = emptyList(),
+        val failed: List<Pair<File, String>> = emptyList(), val thrown: List<Trash.Thrown> = emptyList(), val document: Boolean = false,
     ) { internal var password: String? = null }
 
     /** Pieces that are not there. @property again looks once more, @property anyway goes on without them */
@@ -438,12 +445,14 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     private var started = false
     private var restoring: Map<String, String>? = null
-    internal fun location() = restoring ?: panels.location(app.cacheDir, picker?.folder)
+    internal fun location() = (restoring ?: panels.location(app.cacheDir, picker?.folder)) +
+        documents.pending?.let { mapOf("shot" to it) }.orEmpty()
 
     /** A configuration change keeps this model, including any work already under way. */
     internal fun start(saved: Map<String, String>) {
         if (started) return
         started = true
+        documents.start(saved["shot"])
         if (!hasAccess || saved.isEmpty()) return
         val locations = panels.locations(saved)
         for (panel in panels.both) panel.search?.let { actions.find(panel, it.text) }
@@ -769,9 +778,13 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** One with a password, or one Android cannot draw, is for an app made for them. */
     private suspend fun document(item: Shown, file: File, folder: File?): Document? {
-        withContext(Dispatchers.IO) { PdfPages.open(file) }?.let { return Document(item, it, folder) }
+        val panel = active
+        val key = panel.listKey
+        val open = archive
+        val view = withContext(Dispatchers.IO) { documents.read(item, file, folder, open) }
+        if (active !== panel || key != panel.listKey || open !== archive) { view?.pages?.close(); throw CancellationException() }
+        if (view != null) return view
         if (!show(file)) message = app.getString(R.string.no_app)
         return null
     }
@@ -874,6 +887,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun stopViewing() {
+        documents.drop()
         val closed = viewing ?: return
         viewing = null
         if (closed is Document) viewModelScope.launch { closed.pages.close() }
@@ -1610,6 +1624,12 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     // --- what to do with the result
+
+    internal fun documentReady(file: File) {
+        stopViewing()
+        if (archive == null) dropPicked()
+        result = Result(file, listOf(file), true, null, emptyList(), document = true)
+    }
 
     fun openPlace() {
         val done = result ?: return

@@ -45,6 +45,14 @@ Use **Ctrl+F** in text, **Enter** or **Shift+Enter** to move between matches and
 
 Select files and choose **Make a .sha256**. Open a `.sha256`, `.sha256sum` or `sha256sum.txt` file in its folder to check the files listed in it. Problems appear first.
 
+## Scans and PDF
+
+In **All files**, choose **Scan a document** in the folder menu to use the phone’s camera app. Drag the corners or edges, choose a look and add more pages. You can also select photos and choose **Make a PDF**.
+
+Open a PDF and choose **Pages** to reorder, turn, remove or extract pages and add photos or another PDF. Select several PDFs in a folder to join them. **Sign** adds a picture you draw, import or type. It has no electronic signature and is kept for reuse only if you ask. Changes go to a new file. Password-protected PDFs are unsupported.
+
+The viewer remembers your page, exports it as a PNG and can search text on Android 15 and later.
+
 ## Keyboard and mouse
 
 | Keys | Action |
@@ -71,6 +79,7 @@ With nothing selected, actions use the item under the cursor. Right-click for ac
 |---|---|---|
 | Rust core | `core/` | reads 7z, ZIP and tar, creates 7z and ZIP |
 | 7-Zip 26.07 | `third_party/7zip`, changed by `native/patches` | reads everything else, RAR included |
+| PDF | `pdf/` | reads, combines and stamps pages |
 | The app | `app/` | Kotlin and Jetpack Compose: screens, encodings, files, work in the background |
 
 Both cores are separate programs, so an archive that breaks one does not take the app down. The Rust core makes no links and writes nothing outside the target folder.
@@ -83,7 +92,7 @@ You need the Android SDK with NDK 28.2.13676358, JDK 25, and Rust from rustup wi
 git clone --recurse-submodules https://github.com/samoilovda/larchik && cd larchik
 ```
 ```bash
-native/build-7zz.sh && native/build-core.sh && ./gradlew assembleRelease
+native/build-7zz.sh && native/build-core.sh && native/build-docs.sh && ./gradlew assembleRelease
 ```
 
 The APK is signed with your debug key, so it does not install over the one from the releases.

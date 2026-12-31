@@ -8,7 +8,8 @@ Larchik's own code is under the [MIT licence](LICENSE). These parts are not:
 | Its RAR decoder, from unRAR by Alexander Roshal | the same | GNU LGPL with the unRAR restriction, see below |
 | Changes to 7-Zip, made in December 2026 | `native/patches` | GNU LGPL 2.1 or later, as 7-Zip itself |
 | Letter frequencies and sample file names, counted from [wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer | `app/src/main/resources/names.models`, `app/src/test/resources/names.tsv` | CC BY-SA 4.0 |
-| Rust crates, Kotlin, AndroidX, Jetpack Compose, Material Icons | fetched when building | MIT, Apache 2.0, BSD, zlib and the like |
+| [lopdf](https://github.com/J-F-Liu/lopdf) 0.48, used by the separate PDF program | `pdf/Cargo.lock` | MIT |
+| Other Rust crates, Kotlin, AndroidX, Jetpack Compose, Material Icons | fetched when building | MIT, Apache 2.0, BSD, zlib and the like |
 
 The full texts are in [licenses.txt](app/src/main/assets/licenses.txt), and the app shows them under "About".
 
