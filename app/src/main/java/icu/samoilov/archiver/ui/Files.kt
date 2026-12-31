@@ -113,7 +113,7 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
             OrderButton(model.order, model::sortBy)
         }
     }
-    else frame(if (model.choosing) stringResource(R.string.choose_files) else model.title(folder), above(model, folder)) {
+    else frame(if (model.choosing) stringResource(if (model.adding != null) R.string.choose_add else R.string.choose_files) else model.title(folder), above(model, folder)) {
         switch()
         find()
         OrderButton(model.order, model::sortBy)

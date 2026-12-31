@@ -105,7 +105,7 @@
     <string name="drop_changes">Discard</string>
     <string name="changed_name">%1$s (changed)</string>
     <string name="add_files">Add files</string>
-    <string name="save_copy">Save a new archive</string>
+    <string name="save_copy">Save the copy</string>
     <string name="keep_old">The old archive will not change.</string>
     <string name="remove_entry">Remove</string>
     <string name="put_back">Put back</string>
@@ -121,9 +121,8 @@
     <string name="zip_layout">This ZIP has extra data or overlapping files.</string>
     <string name="compare_panels">Compare the panels</string>
     <string name="swap_panels">Swap sides</string>
-    <string name="compare_count">+%1$d new, −%2$d missing, ~%3$d differ, %4$d to check</string>
-    <string name="only_left">New</string>
-    <string name="only_right">Missing</string>
+    <string name="only_left">Only on the left</string>
+    <string name="only_right">Only on the right</string>
     <string name="different">Different</string>
     <string name="unsure">To check</string>
     <string name="identical">Same</string>
@@ -151,4 +150,8 @@
     <string name="sum_refused">Invalid line or unsafe path</string>
     <string name="sum_skipped">Not checked: %1$d</string>
     <string name="copy_failed">Could not copy %1$s. Check the file and its path.</string>
+    <string name="sum_missing">Missing</string>
+    <string name="no_differences">No differences here.</string>
+    <string name="no_changes">No changes yet</string>
+    <string name="choose_add">Choose what to add</string>
 </resources>

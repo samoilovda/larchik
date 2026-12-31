@@ -13,9 +13,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 internal class Comparison(model: ArchiverModel) {
-    class Side(val panel: Panel) {
+    class Side(val panel: Panel, root: File) {
         val open = panel.archive
         val folder = panel.folder
         val current get() = panel.archive === open && panel.folder == folder
@@ -24,9 +25,10 @@ internal class Comparison(model: ArchiverModel) {
             (generateSequence(open) { it.outer }.toList().asReversed().mapIndexed { i, a ->
                 (if (i == 0) a.source.path else a.source.name) + "/" + a.path
             }).joinToString("/").replace("//", "/")
+        val short = path.removePrefix(root.path + "/")
     }
 
-    val sides = model.panels.both.map(::Side)
+    val sides = model.panels.both.map { Side(it, model.root) }
     val filters = mutableStateMapOf<Compare.Verdict, Boolean>()
     val unchecked = mutableStateMapOf<String, Boolean>()
     var swapped by mutableStateOf(false); private set

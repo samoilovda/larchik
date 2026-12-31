@@ -107,7 +107,7 @@
     <string name="drop_changes">Отменить изменения</string>
     <string name="changed_name">%1$s (изменённый)</string>
     <string name="add_files">Добавить файлы</string>
-    <string name="save_copy">Сохранить новый архив</string>
+    <string name="save_copy">Сохранить копию</string>
     <string name="keep_old">Старый архив не изменится.</string>
     <string name="remove_entry">Убрать</string>
     <string name="put_back">Вернуть</string>
@@ -123,9 +123,8 @@
     <string name="zip_layout">В ZIP есть лишние данные или файлы перекрывают друг друга.</string>
     <string name="compare_panels">Сравнить панели</string>
     <string name="swap_panels">Поменять местами</string>
-    <string name="compare_count">+%1$d новых, −%2$d отсутствует, ~%3$d отличаются, проверить %4$d</string>
-    <string name="only_left">Новый</string>
-    <string name="only_right">Отсутствует</string>
+    <string name="only_left">Только слева</string>
+    <string name="only_right">Только справа</string>
     <string name="different">Отличается</string>
     <string name="unsure">Проверить</string>
     <string name="identical">Совпадает</string>
@@ -153,4 +152,8 @@
     <string name="sum_refused">Ошибка в строке или опасный путь</string>
     <string name="sum_skipped">Не проверено: %1$d</string>
     <string name="copy_failed">Не удалось скопировать %1$s. Проверь файл и путь к нему.</string>
+    <string name="sum_missing">Отсутствует</string>
+    <string name="no_differences">Здесь различий нет.</string>
+    <string name="no_changes">Изменений пока нет</string>
+    <string name="choose_add">Выбери, что добавить</string>
 </resources>
