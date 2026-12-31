@@ -115,6 +115,20 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         }
         fun found(order: Order): List<Entry> = sorted(Listing.find(content.entries, FileActions.matcher(finding.orEmpty().trim())), order) { it.size ?: 0 }
 
+        internal fun extraction(selected: Set<String>, found: List<Entry>?, flat: Boolean): Extraction? {
+            // Empty means the whole archive to both cores. No matches must never get that far.
+            val paths = when {
+                selected.isNotEmpty() -> selected.toList()
+                finding != null -> if (finding.isBlank() || found.isNullOrEmpty()) return null else found.map { it.path }
+                path.isNotEmpty() -> listOf(path)
+                else -> emptyList()
+            }
+            // Files in different folders, or a folder with files below it.
+            val spread = selected.isNotEmpty() && (selected.map { it.substringBeforeLast('/', "") }.distinct().size > 1 ||
+                content.entries.any { !it.isFolder && it.path !in selected && it.path.within(selected) })
+            return Extraction(paths, spread, flat && spread)
+        }
+
         private fun sorted(entries: List<Entry>, order: Order, size: (Entry) -> Long): List<Entry> {
             val by: Comparator<Entry> = when (order.by) {
                 By.Name -> compareBy(Storage.natural) { it.path }
@@ -124,6 +138,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             return entries.sortedWith(compareBy<Entry> { !it.isFolder }.then(if (order.back) by.reversed() else by).thenBy(Storage.natural) { it.path })
         }
     }
+    internal class Extraction(val paths: List<String>, val spread: Boolean, val flat: Boolean)
+
     enum class By { Name, Date, Size }
     /** The names are kept in the settings. @property back from the end of the alphabet, the newest, the biggest */
     enum class Order(val by: By, val back: Boolean) { Name(By.Name, false), NameBack(By.Name, true), Date(By.Date, true), DateBack(By.Date, false), Size(By.Size, true), SizeBack(By.Size, false) }
@@ -308,21 +324,36 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     /** An archive another app handed over. The cores need a real file, so it is copied first. */
     fun openUri(uri: Uri) = work(R.string.opening) {
-        load(copyIn(listOf(uri)).single(), Storage.downloads, null, null)
+        load(copyIn(listOf(uri)).second.single(), Storage.downloads, null, null)
     }
 
     /** Files another app shared: an archive opens, the rest is to be compressed. */
     fun receive(uris: List<Uri>) = work(R.string.opening) {
-        val sources = copyIn(uris)
-        val single = sources.singleOrNull()
-        if (single != null && Storage.isArchive(single.name)) load(single, Storage.downloads, null, null)
-        else { result = null; picker = null; creating = NewArchive(sources, Storage.downloads, single?.nameWithoutExtension ?: app.getString(R.string.files)) }
+        val (plan, sources) = copyIn(uris)
+        creating = null
+        cancelPicking()
+        if (plan.first != null) load(sources[plan.first], Storage.downloads, null, null)
+        else {
+            if (plan.missing.isNotEmpty()) error = app.getString(R.string.no_pieces, listed(plan.missing))
+            compressShared(sources)
+        }
     }
 
-    private suspend fun copyIn(uris: List<Uri>): List<File> {
+    internal fun compressShared(sources: List<File>) {
+        result = null
+        creating = NewArchive(sources, Storage.downloads, sources.singleOrNull()?.nameWithoutExtension ?: app.getString(R.string.files))
+    }
+
+    /** Each delivery has its own folder, including when it arrived while another archive was open. */
+    internal fun shared(source: File): List<File> {
+        val folder = source.parentFile ?: return emptyList()
+        return if (folder.parentFile == received) folder.listFiles().orEmpty().toList() else emptyList()
+    }
+
+    private suspend fun copyIn(uris: List<Uri>): Pair<Storage.Delivery, List<File>> {
         val folder = received.resolve(System.nanoTime().toString())
         incoming = folder
-        return withContext(Dispatchers.IO) { Storage.copyIn(app, uris, folder) }
+        return withContext(Dispatchers.IO) { Storage.copyShared(app, uris, folder) }
     }
 
     /** Copies of what other apps gave may be big: they go as soon as nothing on screen needs them. */
@@ -355,9 +386,10 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             val old = if (outer == null && archive?.source != source) opened.listFiles().orEmpty().toList() else emptyList()
             viewModelScope.launch(Dispatchers.IO) { old.forEach { it.deleteRecursively() } }
             lists.keys.removeAll { it.startsWith("$source/") }
+            flat = false
             archive = OpenArchive(source, home, content, outer = outer, guessed = guessed)
             result = null
-            picker = null
+            cancelPicking()
             selected = emptySet()
             if (content.damaged) message = app.getString(R.string.damaged)
         } catch (e: PasswordNeeded) {
@@ -581,14 +613,14 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         when {
             about -> about = false
             viewing == null && result == null && archive == null && picker == null && folder != null && actions.back() -> {}
-            picking != null -> up(picking.folder)?.let(::pickIn) ?: run { picker = null }
+            picking != null -> up(picking.folder)?.let(::pickIn) ?: cancelPicking()
             viewing != null -> stopViewing()
             result != null -> { result = null; refresh() }
             // On the way through folders the choice is not to be lost.
             selected.isNotEmpty() && (!choosing || at == root) -> selected = emptySet()
             open?.finding != null -> find(null)
             open != null && open.path.isNotEmpty() -> archive = open.copy(path = open.path.substringBeforeLast('/', ""))
-            open != null -> { archive = open.outer; refresh(); tidy() }
+            open != null -> { flat = false; archive = open.outer; refresh(); tidy() }
             at == root -> { folder = null; choosing = false; refresh() }
             at != null -> browse(up(at) ?: root, choosing)
             else -> return false
@@ -600,12 +632,12 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     fun find(text: String?) { archive = archive?.copy(finding = text) }
 
     /** Back to an archive this one was found in. */
-    fun goOut(to: OpenArchive) { selected = emptySet(); archive = to; refresh(); tidy() }
+    fun goOut(to: OpenArchive) { selected = emptySet(); flat = false; archive = to; refresh(); tidy() }
 
     /** To a folder further up in the same archive. */
     fun goTo(path: String) {
         archive?.let { if (!it.path.startsWith("$path/") && path.isNotEmpty()) lists.remove("${it.source}/$path") }
-        archive = archive?.copy(path = path)
+        archive = archive?.copy(path = path, finding = null)
         selected = emptySet()
     }
 
@@ -681,8 +713,13 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     /** All the files into one folder, without the folders they were in. */
     var flat by mutableStateOf(false)
 
-    /** What the main button takes out: what is picked, or the folder on screen. Empty for the whole archive. */
-    fun scope(open: OpenArchive): List<String> = selected.toList().ifEmpty { if (open.path.isEmpty() || open.finding != null) emptyList() else listOf(open.path) }
+    /** Outside the screen the list of matches is not at hand. */
+    private fun current(open: OpenArchive): Extraction? {
+        val found = if (selected.isEmpty() && !open.finding.isNullOrBlank()) open.found(order) else null
+        return open.extraction(selected, found, flat)
+    }
+
+    fun scope(open: OpenArchive): List<String> = current(open)?.paths.orEmpty()
 
     /** @property unknown the archive does not tell all the sizes, so it is this much or more */
     class Need(val files: Int, val size: Long, val unknown: Boolean, val free: Long)
@@ -714,8 +751,13 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             picker = Picker(at, (if (at == root) cards.map { it.folder } else emptyList()) + withContext(Dispatchers.IO) { at.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.sortedBy { it.name.lowercase() } })
         }
     }
-    fun pickFolder() { (creating?.home ?: archive?.home)?.let { pickIn(it.takeIf(::ours) ?: root) } }
-    fun cancelPicking() { picker = null }
+    private var pending: Extraction? = null
+    internal fun pickFolder(take: Extraction?) {
+        pending = take
+        (creating?.home ?: archive?.home)?.let { pickIn(it.takeIf(::ours) ?: root) }
+    }
+    fun pickFolder() = pickFolder(if (creating == null) archive?.let(::current) else null)
+    fun cancelPicking() { picker = null; pending = null }
     fun newFolder(name: String) {
         val made = picker?.folder?.resolve(name) ?: return
         if (made.mkdir() || made.isDirectory) pickIn(made) else error = app.getString(R.string.no_folder)
@@ -723,24 +765,27 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     /** The folder is chosen: for the new archive, or for the files of the open one. */
     fun placeHere() {
         val home = picker?.folder ?: return
-        picker = null
+        val take = pending
+        cancelPicking()
         creating?.let { creating = it.copy(home = home); return }
         archive = archive?.copy(home = home)
-        extract()
+        if (take != null) extract(take)
     }
 
     /** @param paths null for what is picked or on screen, empty for everything */
     fun extract(password: String? = archive?.content?.password, paths: List<String>? = null) {
         val open = archive ?: return
-        val wanted = paths ?: scope(open)
-        // Everything picked is the same as nothing picked.
-        val picked = wanted.toHashSet().let { all -> wanted.takeUnless { _ -> open.content.entries.all { it.path.within(all) } } }.orEmpty()
-        val locked = password == null && open.content.files(picked).any { it.encrypted }
-        if (locked) { askPassword(false) { extract(it, wanted) }; return }
-        val flat = flat && selected.isNotEmpty()
-        work(R.string.extracting, { extract(it, wanted) }) {
+        val take = if (paths == null) current(open) ?: return else Extraction(paths, false, false)
+        extract(take, password)
+    }
+
+    internal fun extract(take: Extraction, password: String? = archive?.content?.password) {
+        val open = archive ?: return
+        val locked = password == null && open.content.files(take.paths).any { it.encrypted }
+        if (locked) { askPassword(false) { extract(take, it) }; return }
+        work(R.string.extracting, { extract(take, it) }) {
             val done = open.copy(content = open.content.copy(password = password))
-            val out = unpack(done, picked, ::advance, flat)
+            val out = unpack(done, take.paths, ::advance, take.flat)
             archive = done.copy(guessed = false)
             selected = emptySet()
             this.flat = false
@@ -873,7 +918,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 problem.onlyLinks -> app.getString(R.string.no_links)
                 else -> app.getString(R.string.extracted_partly, describe(problem))
             }
-            return Unpacked(place, files, note, whole = problem == null && missing <= 0 && picked.isEmpty() && !content.damaged && ours(open.source) && !Storage.isSplit(open.source))
+            return Unpacked(place, files, note, whole = problem == null && missing <= 0 && picked.isEmpty() && !content.damaged && ours(open.source) && !withContext(Dispatchers.IO) { Storage.isSplit(open.source) })
         } finally {
             discard(parts, done)
         }
@@ -923,10 +968,16 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     fun share() { result?.let { send(it.files) } }
 
     /** Folders do not travel between apps, so the button is there for files only. */
-    fun shareSelected(files: List<File> = selected.map(::File)) { send(files.filter { it.isFile }.ifEmpty { return }) }
+    fun shareSelected(files: List<File> = selected.map(::File)) { send(files) }
 
     private fun send(files: List<File>) {
-        val uris = ArrayList(files.take(SHARED).map { Storage.shareable(app, it) })
+        val all = toShare(files)
+        if (all.isEmpty()) {
+            if (files.isNotEmpty()) error = app.getString(R.string.share_limit, app.resources.getQuantityString(R.plurals.files, files.size, files.size), SHARED)
+            return
+        }
+        if (all.any { !it.isFile }) { error = app.getString(R.string.share_missing); return }
+        val uris = ArrayList(all.map { Storage.shareable(app, it) })
         val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0]).setType(Storage.mime(files[0].name))
         else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).setType("*/*")
         send.clipData = ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
@@ -1012,7 +1063,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 selected = emptySet()
                 result = Result(files.first(), files, created = true, note = if (files.size > 1) app.getString(R.string.in_pieces, files.size) else null, archives = emptyList())
                 // Turned down there, it stays where the result says.
-                if (new.share && files.size <= SHARED) send(files)
+                if (new.share) send(files)
             } finally {
                 discard(part, done)
             }
@@ -1024,6 +1075,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val ask = askPassword ?: return
         askPassword = null
         ask.answer(password?.ifEmpty { null })
+        if (password.isNullOrEmpty() && incoming != null) { incoming = null; tidy() }
     }
 
     /** Comes from the threads that do the work. */
@@ -1056,7 +1108,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 error = describe(e)
             } finally {
                 busy = null
-                incoming = null
+                if (askPassword == null) incoming = null
                 // A question from the middle of cancelled work has nobody to answer to.
                 if (askPassword?.archive != null) askPassword = null
                 tidy()
@@ -1089,6 +1141,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         private val GONE = setOf(Environment.MEDIA_EJECTING, Environment.MEDIA_UNMOUNTED, Environment.MEDIA_REMOVED, Environment.MEDIA_BAD_REMOVAL)
         /** More files do not fit into one message between apps. */
         const val SHARED = 100
+        internal fun toShare(files: List<File>) = if (files.size <= SHARED) files else emptyList()
         /** Letters, two bytes each. */
         private const val CLIP = 300_000
         private const val KEPT = 300L shl 20

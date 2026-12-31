@@ -60,6 +60,16 @@ class SevenZipTest {
         assertEquals(null, got.trouble)
     }
 
+    @Test fun sharedRarWithCopyNumbers() = runBlocking<Unit> {
+        val parts = samples.listFiles().orEmpty().filter { it.name.startsWith("test_read_format_rar5_multiarchive.part") }.sortedDescending()
+        assumeTrue("run tests/make/fixtures.py first", parts.isNotEmpty())
+        val plan = Storage.delivery(parts.map { it.nameWithoutExtension + " (1).RAR" })
+        val copies = parts.mapIndexed { i, part -> part.copyTo(plan.target(folder.root, i)) }
+        val got = extract(archiver.open(copies[plan.first!!], null))
+        assertEquals(null, got.trouble)
+        assertEquals(2, got.files.size)
+    }
+
     @Test fun testsWithoutWriting() = runBlocking<Unit> {
         for ((name, switches) in listOf("t.7z" to listOf("-pPass", "-ms=off"), "t.zip" to listOf("-pPass", "-mem=AES256", "-mx0"), "u.zip" to listOf("-mx0"), "t.tar" to emptyList())) {
             val archive = pack(name, *switches.toTypedArray())

@@ -37,7 +37,7 @@ object Storage {
     private val split = Regex("""\.(part\d+\.rar|001)$""", RegexOption.IGNORE_CASE)
 
     fun isArchive(name: String) = name.substringAfterLast('.', "").lowercase() in archives
-    fun isSplit(file: File) = split.containsMatchIn(file.name) || file.resolveSibling(file.nameWithoutExtension + ".r00").exists() || file.resolveSibling(file.nameWithoutExtension + ".z01").exists()
+    fun isSplit(file: File) = split.containsMatchIn(file.name) || pieces(file).size > 1
 
     /** Pieces of a cut file are of one size, all but the last: when the last one here is as big as the first, there may be more. */
     fun mayMissPieces(first: File): Boolean {
@@ -62,33 +62,141 @@ object Storage {
 
     /** The archive with all the pieces that lie beside it: one of them alone is of no use to anybody. */
     fun pieces(first: File): List<File> {
-        if (!isSplit(first)) return listOf(first)
         val name = first.name
         val base = Regex.escape(name.replace(split, "").let { if (it == name) first.nameWithoutExtension else it })
+        val start = when (first.extension.lowercase()) {
+            "rar" -> "r00"
+            "zip" -> "z01"
+            else -> null
+        }
         val own = when {
             name.endsWith(".001") -> Regex("""$base\.\d{3}""", RegexOption.IGNORE_CASE)
             split.containsMatchIn(name) -> Regex("""$base\.part\d+\.rar""", RegexOption.IGNORE_CASE)
-            else -> Regex("""$base\.[rsz]\d\d""", RegexOption.IGNORE_CASE)
+            start == "r00" -> Regex("""$base\.[rs]\d\d""", RegexOption.IGNORE_CASE)
+            start == "z01" -> Regex("""$base\.z\d\d""", RegexOption.IGNORE_CASE)
+            else -> return listOf(first)
         }
-        return listOf(first) + first.parentFile?.listFiles().orEmpty().filter { it != first && it.isFile && own.matches(it.name) }.sortedWith(compareBy(natural) { it.name })
+        val others = first.parentFile?.listFiles().orEmpty().filter { it != first && own.matches(it.name) && it.isFile }
+        if (!split.containsMatchIn(name) && others.none { it.extension.equals(start, true) }) return listOf(first)
+        return listOf(first) + others.sortedWith(compareBy(natural) { it.name })
     }
 
-    /** Names of files from different folders for one folder: report.pdf, report (2).pdf. The phone takes Report.pdf for the same name. */
+    internal fun pieces(archives: List<File>) = archives.flatMap { pieces(it) }.distinct()
+
+    internal class Delivery(val names: List<String>, val first: Int?, val missing: List<String>) {
+        /** A set already has distinct names and a common prefix, even at the length limit. */
+        fun target(folder: File, index: Int) = if (first != null && names.size > 1) folder.resolve(names[index]) else free(folder, names[index])
+    }
+
+    private val volume = Regex("""(.+?)\.(?:([0-9]{3})|part([0-9]+)\.rar|(rar|zip)|([rsz])([0-9]{2}))""", RegexOption.IGNORE_CASE)
+    private val copyNumber = Regex(""" *\([0-9]+\)(?=$|\.[^.]+$)""")
+    private class Volume(val base: String, val kind: String, val number: Int, val width: Int = 0)
+
+    private fun volume(name: String): Volume? {
+        val (base, cut, part, main, letter, digits) = volume.matchEntire(name)?.destructured ?: return null
+        return when {
+            cut.isNotEmpty() -> Volume(base, "001", cut.toInt())
+            part.isNotEmpty() -> Volume(base, "part", part.toIntOrNull() ?: return null, part.length)
+            main.isNotEmpty() -> Volume(base, main.lowercase(), 0)
+            letter.equals("z", true) -> Volume(base, "zip", digits.toInt().takeIf { it > 0 } ?: return null)
+            else -> Volume(base, "rar", digits.toInt() + if (letter.equals("r", true)) 1 else 101)
+        }
+    }
+
+    /** Decide before making copies: two files called a.001 are not a.001 and a.002. */
+    internal fun delivery(names: List<String>): Delivery {
+        val ordinary = Delivery(names, 0.takeIf { names.singleOrNull()?.let(::isArchive) == true }, emptyList())
+        if (names.size < 2) return ordinary
+        val parts = names.map { name ->
+            // A messenger may put (1) between part01 and .rar.
+            val clean = name.replace(copyNumber, "")
+            val part = volume(clean) ?: return ordinary
+            if (part.kind == "part") part else volume(name) ?: part
+        }
+        val start = parts.minBy { it.number }
+        val numbers = parts.map { it.number }.toSet()
+        if (numbers.size != parts.size || parts.any { it.kind != start.kind }) return ordinary
+        if (parts.any { it.width != 0 && it.width != maxOf(start.width, it.number.toString().length) }) return ordinary
+        // Keep a common (1). Different additions without a plain name might be different archives.
+        val common = parts.minBy { it.base.length }.base
+        if (parts.any { !it.base.equals(common, true) && !it.base.replace(copyNumber, "").equals(common, true) }) return ordinary
+        val first = if (start.kind == "001" || start.kind == "part") 1 else 0
+        if (start.number < first) return ordinary
+        fun suffix(n: Int) = when (start.kind) {
+            "001" -> n.toString().padStart(3, '0')
+            "part" -> "part" + n.toString().padStart(start.width, '0') + ".rar"
+            "zip" -> if (n == 0) "zip" else "z" + n.toString().padStart(2, '0')
+            else -> when {
+                n == 0 -> "rar"
+                n <= 100 -> "r" + (n - 1).toString().padStart(2, '0')
+                else -> "s" + (n - 101).toString().padStart(2, '0')
+            }
+        }
+        val last = numbers.max()
+        val base = shortened(common, 254 - suffix(last).length)
+        if (base.isBlank()) return ordinary
+        fun name(n: Int) = "$base.${suffix(n)}"
+        // A number supplied by another app may be very large. Only five names fit in the message.
+        val gaps = (first..last).asSequence().filter { it !in numbers }.take(5).map(::name).toList()
+        if (gaps.isNotEmpty()) return Delivery(names, null, gaps)
+        return Delivery(parts.map { name(it.number) }, parts.indexOf(start), emptyList())
+    }
+
+    /** Keep the last letter whole, even when it takes four bytes. */
+    private fun shortened(name: String, bytes: Int): String {
+        if (bytes <= 0) return ""
+        val utf8 = name.toByteArray()
+        if (utf8.size <= bytes) return name
+        var end = bytes
+        while (utf8[end].toInt() and 0xc0 == 0x80) end--
+        return utf8.decodeToString(0, end)
+    }
+
+    /** Try the nearest folder first. Only the names still alike need the folder above it. */
     fun apart(names: List<String>): List<String> {
+        val files = names.map { it.substringAfterLast('/') }
+        val groups = files.indices.groupBy { files[it].lowercase() }
+        val folders = arrayOfNulls<String>(files.size)
         val taken = HashSet<String>()
+        for ((key, group) in groups) {
+            if (group.size == 1 && files[group.single()].toByteArray().size <= 255) { taken += key; continue }
+            var parents = group.associateWith { names[it].substringBeforeLast('/', "") }
+            while (parents.isNotEmpty()) {
+                val counts = parents.values.groupingBy { it.substringAfterLast('/').lowercase() }.eachCount()
+                val higher = mutableMapOf<Int, String>()
+                for ((i, path) in parents) {
+                    val folder = path.substringAfterLast('/')
+                    if (folder.isEmpty()) continue
+                    if (counts[folder.lowercase()] == 1) folders[i] = folder
+                    else higher[i] = path.substringBeforeLast('/', "")
+                }
+                parents = higher
+            }
+        }
         val next = HashMap<String, Int>()
-        return names.map { name ->
+        return files.mapIndexed { i, name ->
+            if (groups.getValue(name.lowercase()).size == 1 && name.toByteArray().size <= 255) return@mapIndexed name
             val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
-            val key = name.lowercase()
+            fun candidate(n: Int): String {
+                val number = if (n == 1) "" else " ($n)"
+                val tail = number + shortened(name.drop(dot), 254 - number.length)
+                val file = shortened(name.take(dot), 255 - tail.toByteArray().size) + tail
+                val folder = folders[i]?.let { shortened(it, 255 - " — $file".toByteArray().size) }.orEmpty()
+                return if (folder.isEmpty()) file else "$folder — $file"
+            }
+            val key = candidate(1).lowercase()
             // Counting on from the last number: a thousand files of one name would try them all over again.
-            generateSequence(next[key] ?: 1) { it + 1 }.map { next[key] = it + 1; if (it == 1) name else "${name.take(dot)} ($it)${name.drop(dot)}" }.first { taken.add(it.lowercase()) }
+            generateSequence(next[key] ?: 1) { it + 1 }.map { next[key] = it + 1; candidate(it) }.first { taken.add(it.lowercase()) }
         }
     }
 
     /** Moves all the files below [from] into [into], which has no folders. Files of one name all stay. */
     fun flatten(from: File, into: File) {
         val files = from.walk().onEnter { it != into }.filter { it.isFile }.sortedWith(compareBy(natural) { it.path }).toList()
-        files.zip(apart(files.map { it.name })).forEach { (file, name) -> if (!file.renameTo(free(into, name))) throw java.io.IOException("${file.name}: cannot be moved") }
+        files.zip(apart(files.map { it.toRelativeString(from) })).forEach { (file, name) ->
+            val target = into.resolve(name)
+            if (!file.renameTo(if (target.exists()) free(into, name) else target)) throw java.io.IOException("${file.name}: cannot be moved")
+        }
     }
 
     /** Archives anywhere on the phone, the newest first. */
@@ -142,15 +250,20 @@ object Storage {
     fun shareable(context: Context, file: File): Uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
 
     /** Copies what [uris] hold into [folder], which is new. The names come from other apps, so nothing in them may lead elsewhere. */
-    suspend fun copyIn(context: Context, uris: List<Uri>, folder: File): List<File> {
+    suspend fun copyIn(context: Context, uris: List<Uri>, folder: File): List<File> = copyShared(context, uris, folder).second
+
+    internal suspend fun copyShared(context: Context, uris: List<Uri>, folder: File): Pair<Delivery, List<File>> {
         folder.mkdirs()
-        return uris.map { uri ->
+        val names = uris.map { uri ->
             // Our own provider would hand out any file on the phone, on behalf of whoever sent the link.
             require(uri.scheme == "content" && uri.authority?.substringAfterLast('@') != context.packageName + ".files") { "bad link" }
-            val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getString(0) else null }
                 ?.substringAfterLast('/')?.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file"
-            free(folder, name).also { target ->
+        }
+        val plan = delivery(names)
+        return plan to uris.mapIndexed { i, uri ->
+            plan.target(folder, i).also { target ->
                 context.contentResolver.openInputStream(uri)!!.use { input -> target.outputStream().use { output ->
                     val buffer = ByteArray(256 * 1024)
                     while (true) {

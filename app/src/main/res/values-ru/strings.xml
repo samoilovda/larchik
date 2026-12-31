@@ -7,6 +7,15 @@
     <string name="empty">Пусто</string>
     <string name="back">Назад</string>
     <string name="extract_all">Распаковать</string>
+    <string name="extract_found">Распаковать найденные (%1$d)</string>
+    <string name="share_limit">Выбрано %1$s. За раз можно отправить не больше %2$d.</string>
+    <string name="share_missing">Не все файлы доступны. Ничего не отправлено.</string>
+    <plurals name="archives">
+        <item quantity="one">%1$d архив</item>
+        <item quantity="few">%1$d архива</item>
+        <item quantity="many">%1$d архивов</item>
+        <item quantity="other">%1$d архива</item>
+    </plurals>
     <string name="extract_selected">Распаковать: %1$d</string>
     <string name="compress">Сжать: %1$d</string>
     <string name="names">Имена: %1$s</string>

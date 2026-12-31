@@ -29,9 +29,23 @@ object Listing {
         return entries
     }
 
-    /** Files anywhere in the archive whose names fit. One path may be there twice, and lists need them all different. */
-    fun find(entries: List<Entry>, fits: (String) -> Boolean): List<Entry> =
-        entries.asSequence().filter { !it.isFolder && fits(it.path.substringAfterLast('/')) }.distinctBy { it.path }.toList()
+    /** A folder may only be there in the paths of its files. Visit each one once. */
+    fun find(entries: List<Entry>, fits: (String) -> Boolean): List<Entry> {
+        val found = LinkedHashMap<String, Entry>()
+        val folders = HashSet<String>()
+        for (entry in entries) {
+            val path = entry.path.trimEnd('/')
+            if (path.isNotEmpty() && fits(path.substringAfterLast('/'))) {
+                if (entry.isFolder) found[path] = entry.copy(path = path) else found.putIfAbsent(path, entry)
+            }
+            var parent = path.substringBeforeLast('/', "")
+            while (parent.isNotEmpty() && folders.add(parent)) {
+                if (fits(parent.substringAfterLast('/'))) found.putIfAbsent(parent, Entry(parent, true, null, null, false))
+                parent = parent.substringBeforeLast('/', "")
+            }
+        }
+        return found.values.toList()
+    }
 
     class Totals(var files: Int = 0, var size: Long = 0)
 

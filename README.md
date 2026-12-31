@@ -7,7 +7,9 @@ An archiver and file manager for Android that reads old file names. [По-рус
 - **Names in old encodings read right.** Russian, Chinese, Japanese, Korean and some fifteen other languages are recognised from the names themselves; you can also choose by a live example.
 - **Saves such an archive with readable names**: a new ZIP beside the old one that any phone or computer reads.
 - **Opens** 7z, ZIP, tar (gz, bz2, xz, zst, lzma), RAR, ISO, CAB, ARJ, LZH and more, also in pieces and with passwords. **Creates** 7z and ZIP, also in pieces and encrypted.
-- **Finds files inside an archive** by a part of a name or by `*.pdf`, and takes them all out, into one folder if you like. Says beforehand how much room they need.
+- **Finds files and folders** by part of a name or a pattern like `*.pdf`. Extract the matches directly, including the contents of matching folders, or pick just a few. The app shows how much space they need. When extracting without subfolders, it uses folder names to tell files apart, such as `January — bill.pdf` and `February — bill.pdf`.
+- **Opens a set of pieces shared together** in any order (`.001`, `.part1.rar`, `.rar` with `.r00`, or `.zip` with `.z01`). It names missing pieces when a later one is present. Use **Compress** in the archive menu to pack the pieces instead. Mixed files open the creation dialog.
+- **Sharing and deleting recent archives** includes their matching pieces. If that adds files, you see both counts before you confirm. Sharing more than 100 files at once sends nothing.
 - **Tests an archive** without writing anything, and says so when a format has no checksums to go by.
 - **Shows** pictures, PDF and texts itself, in old encodings too, and saves such texts in UTF-8.
 - **Files**: move, copy, rename, search, sorting folders by size, comparing checksums, a trash that keeps things for 30 days, extracted archives too. Merging folders never replaces a file. When files go to another storage, the original is deleted only after the copy has been checked.

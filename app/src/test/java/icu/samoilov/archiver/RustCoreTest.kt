@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -77,7 +78,19 @@ class RustCoreTest {
         val archive = folder.root.resolve("s.zip").also { core.create(it, listOf(source), 5, null) {} }
         val target = folder.root.resolve("flat")
         core.extract(core.open(archive, null, null)!!, target, emptyList(), flat = true) {}
+        assertEquals(setOf("a — x.txt", "b — X.txt", "c — x.txt", "x (2).txt", "y"), target.list()!!.toSet())
         assertEquals(listOf("1", "2", "3", "4", "5"), target.listFiles()!!.map { it.readText() }.sorted())
+    }
+
+    @Test fun longFolderNames() = runBlocking<Unit> {
+        val source = folder.newFolder("s")
+        val long = "😀".repeat(62)
+        for (letter in listOf("a", "b")) source.resolve("$long$letter/счёт.pdf").apply { parentFile!!.mkdir(); writeText(letter) }
+        val archive = folder.root.resolve("s.zip").also { core.create(it, listOf(source), 5, null) {} }
+        val target = folder.root.resolve("flat")
+        core.extract(core.open(archive, null, null)!!, target, emptyList(), flat = true) {}
+        assertEquals(listOf("a", "b"), target.listFiles()!!.map { it.readText() }.sorted())
+        assertTrue(target.list()!!.all { it.toByteArray().size <= 255 && it.endsWith(".pdf") })
     }
 
     @Test fun leavesOthersTo7Zip() = runBlocking<Unit> {

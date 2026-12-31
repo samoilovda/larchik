@@ -59,11 +59,28 @@ fun HomeScreen(model: ArchiverModel, snackbar: @Composable () -> Unit) = Scaffol
     bottomBar = {
         if (model.selected.isNotEmpty()) Bottom {
             // One piece of an archive alone is of no use: they go together.
-            val files = { model.selected.flatMap { Storage.pieces(File(it)) } }
+            val picked = model.selected
+            var confirm by remember(picked) { mutableStateOf<Pair<Int, List<File>>?>(null) }
+            fun act(action: Int, files: List<File>) {
+                if (action == R.string.share) model.shareSelected(files) else model.actions.throwAway(files)
+            }
+            fun check(action: Int) {
+                val files = Storage.pieces(picked.map(::File))
+                if (files.size > picked.size) confirm = action to files else act(action, files)
+            }
+            confirm?.let { (action, files) ->
+                AlertDialog(
+                    onDismissRequest = { confirm = null },
+                    title = { Text(stringResource(action)) },
+                    text = { Text(pluralStringResource(R.plurals.archives, picked.size, picked.size) + " · " + pluralStringResource(R.plurals.files, files.size, files.size)) },
+                    confirmButton = { TextButton({ confirm = null; act(action, files) }) { Text(stringResource(action)) } },
+                    dismissButton = { TextButton({ confirm = null }) { Text(stringResource(R.string.cancel)) } },
+                )
+            }
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                Act(R.string.share, Icons.Outlined.Share) { model.shareSelected(files()) }
+                Act(R.string.share, Icons.Outlined.Share) { check(R.string.share) }
                 model.selected.singleOrNull()?.let { Act(R.string.show_in_folder, Icons.Outlined.FolderOpen) { model.reveal(File(it)) } }
-                Act(R.string.delete, Icons.Outlined.DeleteOutline) { model.actions.throwAway(files()) }
+                Act(R.string.delete, Icons.Outlined.DeleteOutline) { check(R.string.delete) }
             }
             Button(model::extractSelected, Modifier.fillMaxWidth()) { Text(stringResource(R.string.extract_selected, model.selected.size)) }
         } else Bottom {
@@ -111,21 +128,20 @@ fun ArchiveScreen(model: ArchiverModel, open: ArchiverModel.OpenArchive, snackba
     val wanted = finding?.trim().orEmpty()
     val here = remember(open.content, open.path, model.order) { open.shown(model.order) }
     // There may be hundreds of thousands of files to go through. Null until the first ones come.
-    val found by produceState<Pair<String, List<Entry>>?>(null, open.content, model.order, wanted) {
-        if (wanted.isEmpty()) { value = null; return@produceState }
-        if (value != null) delay(200)
-        value = withContext(Dispatchers.Default) { wanted to open.found(model.order) }
+    val order = model.order
+    var found by remember(open.content, order, wanted) { mutableStateOf<List<Entry>?>(null) }
+    LaunchedEffect(open.content, order, wanted) {
+        if (wanted.isEmpty()) return@LaunchedEffect
+        delay(200)
+        found = withContext(Dispatchers.Default) { open.found(order) }
     }
-    val shown = if (wanted.isEmpty()) here else found?.second.orEmpty()
-    val searching = wanted.isNotEmpty() && found?.first != wanted
+    val shown = if (wanted.isEmpty()) here else found.orEmpty()
+    val searching = wanted.isNotEmpty() && found == null
     val totals = remember(open.content, open.path) { Listing.totals(open.content.entries, open.path) }
     val picking = model.selected.isNotEmpty()
-    val scope = remember(open.path, finding == null, model.selected) { model.scope(open) }
-    // Only files from several folders have something to lose their folders for.
-    val spread = picking && remember(open.content, model.selected) { model.selected.size > 1 && model.selected.map { it.substringBeforeLast('/', "") }.distinct().size > 1 || open.content.files(model.selected).any { it.path !in model.selected } }
-    val flat = spread && model.flat
-    val target = remember(open.content, open.home, scope, flat, model.result) { model.destination(open, scope, flat) }
-    val need by produceState<ArchiverModel.Need?>(null, open.content, open.home, scope) { value = model.need(open, scope) }
+    val take = remember(open, model.selected, found, model.flat) { open.extraction(model.selected, found, model.flat) }
+    val target = remember(open, take, model.result) { take?.let { model.destination(open, it.paths, it.flat) } }
+    val need by key(take) { produceState<ArchiverModel.Need?>(null) { if (take != null) value = model.need(open, take.paths) } }
     Scaffold(
         topBar = {
             if (picking) PickedBar(model, shown.map { it.path }) {
@@ -136,18 +152,31 @@ fun ArchiveScreen(model: ArchiverModel, open: ArchiverModel.OpenArchive, snackba
                 IconButton({ model.find(if (finding == null) "" else null) }) { Icon(if (finding == null) Icons.Outlined.Search else Icons.Outlined.SearchOff, stringResource(if (finding == null) R.string.find else R.string.stop_finding)) }
                 OrderButton(model.order, model::sortBy)
                 DetailsButton(detailed, model::showDetails)
-                More { item(R.string.test, Icons.Outlined.Verified) { model.test() } }
+                More {
+                    item(R.string.test, Icons.Outlined.Verified) { model.test() }
+                    val shared = remember(open.source) { model.shared(open.source) }
+                    if (shared.size > 1) item(R.string.compress_now, Icons.Outlined.FolderZip) { model.compressShared(shared) }
+                }
             }
         },
         bottomBar = {
-            val where = @Composable { modifier: Modifier -> Where(target, modifier, model.hasAccess, model::pickFolder) }
+            val where = @Composable { modifier: Modifier ->
+                if (target != null) Where(target, modifier, model.hasAccess) { model.pickFolder(take) }
+            }
             val extract = @Composable { modifier: Modifier ->
-                Button({ model.extract() }, modifier) { Text(if (picking) stringResource(R.string.extract_selected, model.selected.size) else stringResource(R.string.extract_all)) }
+                Button({ take?.let { model.extract(it) } }, modifier, enabled = take != null) {
+                    Text(when {
+                        picking -> stringResource(R.string.extract_selected, model.selected.size)
+                        finding != null -> stringResource(R.string.extract_found, take?.paths?.size ?: 0)
+                        open.path.isNotEmpty() -> stringResource(R.string.extract_folder)
+                        else -> stringResource(R.string.extract_all)
+                    })
+                }
             }
             Bottom {
                 need?.let { need ->
                     val lacks = need.size > need.free
-                    if (picking || lacks) Text(
+                    if (picking || finding != null || lacks) Text(
                         listOfNotNull(
                             pluralStringResource(R.plurals.files, need.files, need.files), size(context, need.size).let { if (need.unknown) stringResource(R.string.at_least, it) else it },
                             stringResource(R.string.free, size(context, need.free)), if (lacks) stringResource(R.string.lacks, size(context, need.size - need.free)) else null,
@@ -155,16 +184,15 @@ fun ArchiveScreen(model: ArchiverModel, open: ArchiverModel.OpenArchive, snackba
                         color = if (lacks) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                if (spread) Row(Modifier.toggleable(model.flat, role = Role.Checkbox) { model.flat = it }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (take?.spread == true) Row(Modifier.toggleable(model.flat, role = Role.Checkbox) { model.flat = it }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(model.flat, null, Modifier.padding(end = 12.dp)); Text(stringResource(R.string.flat))
                 }
                 // Inside a folder people mostly want that folder.
-                if (!picking && scope.isNotEmpty()) {
+                if (!picking && (finding != null || open.path.isNotEmpty())) {
                     where(Modifier.fillMaxWidth())
                     val whole = @Composable { modifier: Modifier -> OutlinedButton({ model.extract(paths = emptyList()) }, modifier) { Text(stringResource(R.string.extract_whole)) } }
-                    val folder = @Composable { modifier: Modifier -> Button({ model.extract() }, modifier) { Text(stringResource(R.string.extract_folder)) } }
-                    if (largeText()) { folder(Modifier.fillMaxWidth()); whole(Modifier.fillMaxWidth()) }
-                    else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) { whole(Modifier); folder(Modifier.weight(1f)) }
+                    if (largeText()) { extract(Modifier.fillMaxWidth()); whole(Modifier.fillMaxWidth()) }
+                    else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) { whole(Modifier); extract(Modifier.weight(1f)) }
                 }
                 else if (largeText()) { where(Modifier.fillMaxWidth()); extract(Modifier.fillMaxWidth()) }
                 else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { where(Modifier.weight(1f)); extract(Modifier) }
@@ -326,7 +354,7 @@ fun ResultScreen(model: ArchiverModel, result: ArchiverModel.Result, snackbar: @
         bottomBar = {
             Bottom {
                 val folder = @Composable { modifier: Modifier -> Button(model::openPlace, modifier) { Text(stringResource(R.string.open_folder)) } }
-                if (result.files.size in 1..ArchiverModel.SHARED) Buttons({ OutlinedButton(model::share, it) { Text(stringResource(R.string.share)) } }, folder)
+                if (result.files.isNotEmpty()) Buttons({ OutlinedButton(model::share, it) { Text(stringResource(R.string.share)) } }, folder)
                 else folder(Modifier.fillMaxWidth())
                 if (result.archives.isNotEmpty()) TextButton(model::throwArchives, Modifier.fillMaxWidth()) { Text(if (result.archives.size > 1) stringResource(R.string.archives_to_trash, result.archives.size) else stringResource(R.string.archive_to_trash)) }
             }

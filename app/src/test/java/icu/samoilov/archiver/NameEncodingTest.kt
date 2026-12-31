@@ -90,6 +90,36 @@ class NameEncodingTest {
         assertEquals(emptyList<String>(), NameDetector.samples(listOf("a.txt")))
     }
 
+    private fun searching(query: String): ArchiverModel.OpenArchive {
+        val file = java.io.File("a.zip")
+        val entries = listOf("a/pdf/one", "b/two.pdf", "b/three").map { Entry(it, false, 5, null, true) }
+        return ArchiverModel.OpenArchive(file, java.io.File("."), Archive(file, entries, null, null, false, Archive.Core.Rust), finding = query)
+    }
+
+    @Test fun extractWhatWasFound() {
+        val open = searching("pdf")
+        val found = open.found(ArchiverModel.Order.Name)
+        assertEquals(null, open.extraction(emptySet(), null, false))
+        assertEquals(null, open.extraction(emptySet(), emptyList(), false))
+        val paths = open.extraction(emptySet(), found, false)!!.paths
+        assertEquals(listOf("a/pdf", "b/two.pdf"), paths)
+        assertEquals(listOf("a/pdf/one", "b/two.pdf"), open.content.files(paths).map { it.path })
+        assertEquals(listOf("b/three"), open.extraction(setOf("b/three"), found, false)!!.paths)
+        val all = searching("*")
+        val matches = all.found(ArchiverModel.Order.Name)
+        assertEquals(matches.map { it.path }, all.extraction(emptySet(), matches, false)!!.paths)
+    }
+
+    @Test fun hiddenSwitchDoesNothing() {
+        val open = searching("pdf")
+        fun flat(vararg paths: String) = open.extraction(paths.toSet(), null, true)!!.flat
+        assertEquals(false, flat("b/three"))
+        assertEquals(false, flat("b/two.pdf", "b/three"))
+        assertEquals(true, flat("a/pdf/one", "b/three"))
+        assertEquals(true, flat("a"))
+        assertEquals(false, open.extraction(emptySet(), open.found(ArchiverModel.Order.Name), true)!!.flat)
+    }
+
     @Test fun orderInAnArchive() {
         fun entry(path: String, size: Long) = Entry(path, false, size, "2026-01-0$size", false)
         val open = ArchiverModel.OpenArchive(java.io.File("a.zip"), java.io.File("."), Archive(java.io.File("a.zip"), listOf(entry("small/1.pdf", 1), entry("big/2.PDF", 5), entry("a.txt", 3), entry("b.txt", 4), entry("small/1.pdf", 1)), null, null, false, Archive.Core.Rust))

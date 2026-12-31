@@ -245,8 +245,9 @@ private fun PickedActions(model: ArchiverModel) = Bottom {
         Act(R.string.copy, Icons.Outlined.ContentCopy) { actions.carry(copy = true) }
         Act(R.string.delete, Icons.Outlined.DeleteOutline, actions::throwAway)
         More {
-            if (picked.size <= ArchiverModel.SHARED && remember(picked) { picked.all { File(it).isFile } }) item(R.string.share, Icons.Outlined.Share) { model.shareSelected() }
-            else item(R.string.compress_share, Icons.Outlined.Share) { model.compressSelected(share = true) }
+            val files = remember(picked) { picked.all { File(it).isFile } }
+            if (files) item(R.string.share, Icons.Outlined.Share) { model.shareSelected() }
+            if (!files || picked.size > ArchiverModel.SHARED) item(R.string.compress_share, Icons.Outlined.Share) { model.compressSelected(share = true) }
             if (single != null) item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { renaming = single }
             if (single != null) item(R.string.properties, Icons.Outlined.Info) { actions.properties = single }
             if (single != null && !single.isDirectory && !Storage.isArchive(single.name)) item(R.string.open_as_archive, Icons.Outlined.FolderZip) { model.openArchive(single) }
