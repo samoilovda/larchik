@@ -579,12 +579,16 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         (actions.search?.info ?: page.info).getValue(file).folder -> browse(file, choosing)
         choosing -> toggle(file.path)
         Preview.isSum(file.name) -> offerCheck(Shown(file))
-        Storage.isArchive(file.name) -> openArchive(file)
         Preview.shows(file.name) -> look(file, actions.search?.found ?: files)
+        Storage.isArchive(file.name) -> openArchive(file)
         else -> work(R.string.opening) {
             val home = file.parentFile ?: root
             if (!installs.review(file) { open(file, home, null, null) } && !show(file)) load(file, home, null, null)
         }
+    }
+
+    internal fun openRecent(file: File) {
+        if (readable(file.name)) look(file, listOf(file)) else openArchive(file)
     }
 
     fun openArchive(file: File) = active.openArchiveHere(file)
@@ -606,9 +610,33 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     internal fun openRestored(file: File) = active.open(file, if (file.startsWith(app.cacheDir)) Storage.downloads else file.parentFile ?: root, null, null)
 
-    /** An archive another app handed over. The cores need a real file, so it is copied first. */
-    fun openUri(uri: Uri) = work(R.string.opening) {
-        inspectFile(copyIn(listOf(uri)).second.single(), Storage.downloads)
+    fun openUri(uri: Uri, type: String? = null) = work(R.string.opening) {
+        val still = documents.current()
+        val search = inside
+        search?.finish()
+        if (!still() || inside !== search) return@work
+        val file = withContext(Dispatchers.IO) {
+            val part = temporary(app.cacheDir)
+            try {
+                val copy = Storage.copyShared(app, listOf(uri), part, viewType = type.orEmpty()).second.single()
+                // FileProvider can lend copies from opened to another reader.
+                val home = if (readable(copy.name)) opened else received
+                home.mkdirs()
+                val dir = home.resolve(System.nanoTime().toString())
+                ensureActive()
+                java.nio.file.Files.move(part.toPath(), dir.toPath())
+                dir.resolve(copy.name)
+            } finally { discard(part, true) }
+        }
+        if (!still() || inside !== search) return@work
+        inside = null
+        incoming = file.parentFile
+        if (readable(file.name)) {
+            stopViewing()
+            cancelPicking()
+            about = false
+            viewing = Reading(Shown(file), file, file.parentFile, uri = uri.toString())
+        } else inspectFile(file, Storage.downloads)
     }
 
     /** Files another app shared: an archive opens, the rest is to be compressed. */
@@ -725,6 +753,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             val pictures = around.filter { !it.isFolder && Preview.isPicture(it.path) }.ifEmpty { listOf(entry) }
             Pictures(pictures.map(::Shown), pictures.indexOfFirst { it.path == entry.path }.coerceAtLeast(0), folder)
         }
+        readable(entry.path) -> look(entry) { folder -> Reading(Shown(entry), taken.getValue(entry.path), folder, archive) }
         Preview.isPdf(entry.path) -> look(entry) { folder -> document(Shown(entry), taken.getValue(entry.path), folder) }
         Preview.isText(entry.path) -> textEntry(entry)
         else -> openOutside(entry)
@@ -747,11 +776,16 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun copyText(cell: String? = null) {
-        val page = viewing as? Page ?: return
-        val text = cell ?: page.text.whole
+        val view = viewing
+        val text = cell ?: (view as? Page)?.text?.whole ?: return
+        val name = when (view) {
+            is Reading -> view.item.name
+            is Page -> view.item.name
+            else -> return
+        }
         // What goes between apps has to fit into a megabyte, all together.
         if (text.length > CLIP) { message = app.getString(R.string.too_long); return }
-        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(page.item.name, text))
+        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(name, text))
         message = app.getString(R.string.text_copied)
     }
 
@@ -791,7 +825,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     /** A file of the phone. It is shown from where it lies and is never touched. */
     private fun look(file: File, around: List<File>) {
-        if (Preview.isPicture(file.name)) {
+        if (readable(file.name)) viewing = Reading(Shown(file), file, null)
+        else if (Preview.isPicture(file.name)) {
             val panel = active
             val at = folder
             val done = result
@@ -824,10 +859,13 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val open = archive ?: return
         if (entry.encrypted && password == null) { askPassword = question(false) { look(entry, it, show) }; return }
         work(R.string.opening, { look(entry, it, show) }, panel = this) {
+            val still = documents.current()
             val content = open.content.copy(password = password)
             val folder = opened.resolve(System.nanoTime().toString()).also { copies += it }
             try {
-                taken = linkedMapOf(entry.path to (take(content, entry, folder) ?: throw ArchiveError(app.getString(R.string.no_file))))
+                val file = take(content, entry, folder) ?: throw ArchiveError(app.getString(R.string.no_file))
+                if (!still()) throw CancellationException()
+                taken = linkedMapOf(entry.path to file)
                 archive = open.copy(content = content)
                 viewing = show(folder)
             } catch (e: Throwable) {
@@ -914,7 +952,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             when {
                 file == null -> error = app.getString(R.string.no_file)
                 installs.review(file) { innerPaths[file] = entry.path; open(file, open.home, null, null, archive) } -> {}
-                Storage.isArchive(file.name) -> { innerPaths[file] = entry.path; load(file, open.home, null, null, archive) }
+                Storage.isArchive(file.name) && !readable(file.name) -> { innerPaths[file] = entry.path; load(file, open.home, null, null, archive) }
                 !show(file) -> message = app.getString(R.string.no_app)
             }
         }
@@ -922,8 +960,11 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     /** @return false when no app on the phone knows such files. */
     private fun show(file: File): Boolean = if (file.appFile()) false else try {
-        app.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Storage.shareable(app, file), Storage.mime(file.name))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Storage.shareable(app, file), Storage.mime(file.name))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val target = if (readable(file.name)) Intent.createChooser(intent, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+            arrayOf(android.content.ComponentName(app, MainActivity::class.java))) else intent
+        app.startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     } catch (_: ActivityNotFoundException) { false }
 
@@ -1639,8 +1680,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     fun openResult(file: File) = when {
         Preview.isSum(file.name) -> offerCheck(Shown(file))
         Preview.isSum(file.name) -> offerCheck(Shown(file))
-        Storage.isArchive(file.name) -> openArchive(file)
         Preview.shows(file.name) -> look(file, result?.files.orEmpty())
+        Storage.isArchive(file.name) -> openArchive(file)
         !show(file) -> message = app.getString(R.string.no_app)
         else -> {}
     }

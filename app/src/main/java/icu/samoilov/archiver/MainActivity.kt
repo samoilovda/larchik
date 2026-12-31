@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
             "icu.samoilov.archiver.TRASH" -> model.shortcut(trash = true)
             "icu.samoilov.archiver.COMPRESS" -> model.shortcut(choose = true)
             WorkService.OPEN -> model.shortcut(model.lastFolder)
-            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "content" }?.let(model::openUri)
+            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "content" }?.let { model.openUri(it, intent.type) }
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 val uris = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                     ?: listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))

@@ -1,10 +1,13 @@
 package icu.samoilov.archiver.read
 
-internal fun Store.relationships(path: String): Map<String, String> {
+internal fun Store.relationships(path: String, external: MutableMap<String, String>? = null): Map<String, String> {
     val file = path.substringBeforeLast('/') + "/_rels/" + path.substringAfterLast('/') + ".rels"
     val links = mutableMapOf<String, String>()
     for (rel in optional(file).all("relationship")) {
-        if (rel["targetmode"].equals("External", true)) continue
+        if (rel["targetmode"].equals("External", true)) {
+            if (external != null) webLink(rel["target"])?.let { external[rel["id"]] = it }
+            continue
+        }
         val target = rel["target"]
         val value = resolve(path, target, true) ?: continue
         links[rel["id"]] = value
@@ -42,7 +45,8 @@ internal fun Store.office(odt: Boolean): Book {
     val numbering = if (odt) Node("") else optional("word/numbering.xml")
     val abstract = numbering.all("abstractnum").associateBy { it["abstractnumid"] }
     val numbers = numbering.all("num").associate { it["numid"] to abstract[it.value("abstractnumid")] }
-    val links = relationships(path)
+    val external = mutableMapOf<String, String>()
+    val links = relationships(path, external)
     val chapters = mutableListOf<Chapter>()
     val notes = mutableListOf<Pair<String, Node>>()
     val footnotes = if (odt) emptyMap() else optional("word/footnotes.xml").all("footnote").associateBy { it["id"] }
@@ -168,8 +172,8 @@ internal fun Store.office(odt: Boolean): Book {
             "hyperlink","a" -> {
                 val href = when {
                     n["anchor"] != "" -> link("", "#" + n["anchor"])
-                    odt -> link("", n["href"])
-                    else -> links[n["id"]]?.let { address(it) }
+                    odt -> link("", n["href"]) ?: webLink(n["href"])
+                    else -> external[n["id"]] ?: links[n["id"]]?.let { address(it) }
                 }
                 if (href != null) out.append("<a href=\"").append(href.escape()).append("\">")
                 children()

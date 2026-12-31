@@ -66,7 +66,7 @@ internal fun css(source: String, base: String): String = buildString {
     }
 }
 
-internal fun clean(root: Node, base: String, chapters: MutableList<Chapter>? = null): String = buildString {
+internal fun Store.clean(root: Node, base: String, chapters: MutableList<Chapter>? = null): String = buildString {
     fun visit(n: Node) {
         checkRead()
         val tag = n.name
@@ -83,7 +83,10 @@ internal fun clean(root: Node, base: String, chapters: MutableList<Chapter>? = n
             if (n["id"].isEmpty()) attr("id", id)
             chapters.add(Chapter(n.text().trim(), tag[1] - '1', address("", id)))
         }
-        if (tag == "a" || tag == "link") link(base, n["href"])?.let { attr("href", it) }
+        if (tag == "a" || tag == "link") {
+            val href = link(base, n["href"]) ?: if (tag == "a") webLink(n["href"]) else null
+            if (href != null) attr("href", href)
+        }
         if (tag == "link") attr("rel", "stylesheet")
         if (tag == "img") {
             val path = resolve(base, n["src"])

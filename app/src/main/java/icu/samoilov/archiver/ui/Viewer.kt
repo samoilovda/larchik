@@ -192,7 +192,7 @@ fun DocumentScreen(model: ArchiverModel, view: ArchiverModel.Document, snackbar:
     }
 
 @Composable
-private fun Zoomable(picture: ImageBitmap, name: String, turns: Int, current: Boolean, tapped: () -> Unit, settled: (Float) -> Unit, changed: (Boolean) -> Unit) {
+internal fun Zoomable(picture: ImageBitmap, name: String, turns: Int, current: Boolean, tapped: () -> Unit, settled: (Float) -> Unit, changed: (Boolean) -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     fun reset() { scale = 1f; offset = Offset.Zero }

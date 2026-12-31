@@ -40,7 +40,7 @@ internal fun List<File>.quickFolders(others: List<Storage.Card>, title: (File) -
 
 internal enum class Filter { Photos, Documents, Archives, Apk, Large, Week }
 
-private val documents = setOf("txt", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "csv", "md", "epub", "fb2")
+private val documents = setOf("txt", "pdf", "ppt", "pptx", "odp", "rtf", "csv")
 
 internal fun filter(text: String, chips: Set<Filter>, now: Long): (File, FileInfo) -> Boolean {
     val matches = FileActions.matcher(text.trim())
@@ -51,6 +51,7 @@ internal fun filter(text: String, chips: Set<Filter>, now: Long): (File, FileInf
             (Filter.Week !in chips || row.modified in (now - 7 * 86400000L)..now) &&
             (kinds.isEmpty() || !row.folder && when {
                 file.appFile() -> Filter.Apk in kinds
+                Filter.Documents in kinds && readable(file.name) -> true
                 Storage.isArchive(file.name) -> Filter.Archives in kinds
                 Preview.isPicture(file.name) -> Filter.Photos in kinds
                 else -> Filter.Documents in kinds && file.extension.lowercase() in documents

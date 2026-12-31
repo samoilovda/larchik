@@ -29,7 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-internal enum class Screen { Files, Recent, Archive, Hits, Pictures, Pdf, Text, Blocked }
+internal enum class Screen { Files, Recent, Archive, Hits, Pictures, Pdf, Text, Reading, Blocked }
 internal enum class Command {
     Left, Right, Up, Down, Home, End, PageUp, PageDown, Open, Toggle, All, Switch, Parent, CopyAcross, MoveAcross,
     Copy, Cut, Paste, Rename, Delete, Find, ComparePanels, NextMatch, PreviousMatch, NewFolder, Escape, List, Ignore;
@@ -43,13 +43,15 @@ internal fun command(
     if (screen == Screen.Blocked || code == KEYCODE_BACK) return null
     val enter = code == KEYCODE_ENTER || code == KEYCODE_NUMPAD_ENTER || code == KEYCODE_DPAD_CENTER
     val plain = !ctrl && !alt && !shift
+    val text = screen == Screen.Text || screen == Screen.Reading
     val files = screen == Screen.Files
     val archive = screen == Screen.Archive
     val action = when {
         plain && code == KEYCODE_ESCAPE -> Command.Escape
-        screen == Screen.Text && ctrl && !shift && !alt && code == KEYCODE_F -> Command.Find
-        screen == Screen.Text && field && enter && !ctrl && !alt -> if (shift) Command.PreviousMatch else Command.NextMatch
+        text && ctrl && !shift && !alt && code == KEYCODE_F -> Command.Find
+        text && field && enter && !ctrl && !alt -> if (shift) Command.PreviousMatch else Command.NextMatch
         ctrl && !shift && !alt && both && (files || archive) && code == KEYCODE_D -> Command.ComparePanels
+        screen == Screen.Reading && field -> null
         field -> if (plain && (enter || code == KEYCODE_DPAD_DOWN)) Command.List else null
         button && plain && (enter || code == KEYCODE_SPACE || code in KEYCODE_DPAD_UP..KEYCODE_DPAD_RIGHT) -> null
         screen == Screen.Pictures -> when {
@@ -58,7 +60,11 @@ internal fun command(
             else -> null
         }
         screen == Screen.Text -> null
-        screen == Screen.Pdf -> if (!plain) null else when (code) {
+        screen == Screen.Pdf || screen == Screen.Reading -> if (!plain) null else when (code) {
+            KEYCODE_DPAD_LEFT -> Command.Left.takeIf { screen == Screen.Reading }
+            KEYCODE_DPAD_RIGHT -> Command.Right.takeIf { screen == Screen.Reading }
+            KEYCODE_DPAD_UP -> Command.Up.takeIf { screen == Screen.Reading }
+            KEYCODE_DPAD_DOWN -> Command.Down.takeIf { screen == Screen.Reading }
             KEYCODE_PAGE_UP -> Command.PageUp
             KEYCODE_PAGE_DOWN, KEYCODE_SPACE -> Command.PageDown
             KEYCODE_MOVE_HOME -> Command.Home
@@ -385,7 +391,7 @@ internal fun Modifier.keyboard(model: ArchiverModel, keys: Keys, both: Boolean, 
 
 private fun Keys.execute(model: ArchiverModel, action: Command, shift: Boolean, both: Boolean, screen: Screen) = with(model) {
     if (viewing != null) {
-        if (screen == Screen.Text) text?.invoke(action)
+        if (screen == Screen.Text || screen == Screen.Reading && text != null) text?.invoke(action)
         else if (action == Command.Escape) back()
         else pager?.let { it.requestScrollToPage(action.move(it.currentPage, it.pageCount - 1, 1)) }
         return

@@ -18,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.R
+import icu.samoilov.archiver.Reading
 import icu.samoilov.archiver.handleBack
 
 /** Longer than a folder usually takes to read, and too short for the finger to feel. */
@@ -59,6 +60,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
             book != null || model.about || picker != null || model.choosing -> Screen.Blocked
             viewing is ArchiverModel.Pictures -> Screen.Pictures
             viewing is ArchiverModel.Document -> if (viewing.searching) Screen.Blocked else Screen.Pdf
+            viewing is Reading -> Screen.Reading
             viewing is ArchiverModel.Page -> Screen.Text
             result != null || compare != null || sums != null -> Screen.Blocked
             archive != null -> Screen.Archive
@@ -75,6 +77,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
                     picker != null -> PickerScreen(model, picker, host)
                     viewing is ArchiverModel.Pictures -> PicturesScreen(model, viewing, host)
                     viewing is ArchiverModel.Document -> DocumentScreen(model, viewing, host)
+                    viewing is Reading -> key(viewing) { ReadingScreen(model, viewing, host) }
                     viewing is ArchiverModel.Page -> PageScreen(model, viewing, host)
                     sums != null -> SumsScreen(model, sums, host)
                     compare != null -> CompareScreen(model, compare, host)

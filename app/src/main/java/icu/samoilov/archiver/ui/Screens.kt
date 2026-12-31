@@ -141,7 +141,7 @@ internal fun RecentList(model: ArchiverModel, panel: Panel, modifier: Modifier) 
             }
             val positions = remember(groups) { Groups(groups.values.map { it.size }) }
             val paths = remember(recent) { recent.map { it.file.path } }
-            val list = keyList(model, panel, "", state, paths, { positions.position(it) + 1 }) { model.openArchive(recent[it].file) }
+            val list = keyList(model, panel, "", state, paths, { positions.position(it) + 1 }) { model.openRecent(recent[it].file) }
             LazyColumn(modifier.fillMaxSize(), state) {
                 item {
                     Text(stringResource(R.string.recent_archives), Modifier.padding(16.dp, 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
@@ -156,7 +156,7 @@ internal fun RecentList(model: ArchiverModel, panel: Panel, modifier: Modifier) 
                             modifier = Modifier.row(list, model, file.path), picked = if (panel.selected.isNotEmpty()) file.path in panel.selected else null,
                             onPick = { model.activate(panel); model.toggle(file.path) },
                             onHold = { model.activate(panel); model.hold(file.path, paths) },
-                        ) { model.activate(panel); if (panel.selected.isNotEmpty() && !keys.mouse) model.toggle(file.path) else model.openArchive(file) }
+                        ) { model.activate(panel); if (panel.selected.isNotEmpty() && !keys.mouse) model.toggle(file.path) else model.openRecent(file) }
                     }
                 }
                 if (recent.size == Storage.RECENT) item { Summary(stringResource(R.string.recent_limit, Storage.RECENT)) }

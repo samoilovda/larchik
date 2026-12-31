@@ -1,0 +1,28 @@
+<resources>
+    <string name="read_title">Title</string>
+    <string name="read_author">Author</string>
+    <string name="read_look">Appearance</string>
+    <string name="read_size">Text size · %1$d %%</string>
+    <string name="read_progress">%1$d %%</string>
+    <string name="read_margin">Margins</string>
+    <string name="read_spacing">Line spacing</string>
+    <string name="read_original">Book font</string>
+    <string name="read_serif">Serif</string>
+    <string name="read_sans">Sans serif</string>
+    <string name="read_justify">Justify text</string>
+    <string name="read_sepia">Sepia</string>
+    <string name="read_contents">Contents</string>
+    <string name="read_previous">Previous chapter</string>
+    <string name="read_next">Next chapter</string>
+    <string name="read_browser">Open the address in the browser?</string>
+    <string name="read_no_browser">No browser found.</string>
+    <string name="read_webview">Install or enable Android System WebView to read this file.</string>
+    <string name="read_crashed">The page stopped responding. Try opening the file again.</string>
+    <string name="read_doc">This is an old Word file. Save it as DOCX to read it here.</string>
+    <string name="read_xls">This is an old Excel file. Save it as XLSX to read it here.</string>
+    <string name="read_drm">This book is locked. Open it in the app you got it from.</string>
+    <string name="read_fixed">This book has a fixed page layout that Larchik cannot display.</string>
+    <string name="read_large">This document is too large to read here.</string>
+    <string name="read_depth">The document has too many levels of nesting.</string>
+    <string name="read_broken">The file is damaged or incomplete.</string>
+</resources>

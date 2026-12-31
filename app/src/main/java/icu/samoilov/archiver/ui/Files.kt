@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import icu.samoilov.archiver.ArchiverModel
+import icu.samoilov.archiver.read.reads
 import icu.samoilov.archiver.Disk
 import icu.samoilov.archiver.FileActions
 import icu.samoilov.archiver.FileInfo
@@ -504,7 +505,7 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
             if (single != null && (actions.search?.info ?: model.page.info)[single]?.folder == true) Pin(model, single)
             if (single != null) item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { keys.naming = single.path }
             if (single != null) item(R.string.properties, Icons.Outlined.Info) { actions.properties = single }
-            if (single != null && files && !Storage.isArchive(single.name)) item(R.string.open_as_archive, Icons.Outlined.FolderZip) { model.openArchive(single) }
+            if (single != null && files && (!Storage.isArchive(single.name) || reads(single.name))) item(R.string.open_as_archive, Icons.Outlined.FolderZip) { model.openArchive(single) }
             Erase { erasing = true }
         }
         val all = primary + listOfNotNull(compress, extract.takeIf { archives })
@@ -644,6 +645,8 @@ private fun Properties(model: ArchiverModel, file: File, close: () -> Unit) {
                             val bytes = exactSize(known.size)
                             val short = size(context, known.size)
                             Fact(R.string.size, if (short == bytes) bytes else stringResource(R.string.bytes, short, bytes))
+                            if (known.title.isNotBlank()) Fact(R.string.read_title, known.title)
+                            if (known.author.isNotBlank()) Fact(R.string.read_author, known.author)
                             known.files?.let { Fact(R.string.inside, pluralStringResource(R.plurals.files, it, it)) }
                             known.packed?.let { Fact(R.string.inside, pluralStringResource(R.plurals.files, it, it)) }
                             known.dimensions?.let { Fact(R.string.dimensions, it) }

@@ -266,7 +266,7 @@ object Storage {
     val downloads: File get() = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
 
     fun mime(name: String): String =
-        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+        readingMime(name) ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 
     fun shareable(context: Context, file: File): Uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
 
@@ -283,7 +283,7 @@ object Storage {
     }
 
     internal suspend fun copyShared(
-        context: Context, uris: List<Uri>, folder: File, compress: Boolean = false, into: File? = null, progress: (Long, Long) -> Unit = { _, _ -> },
+        context: Context, uris: List<Uri>, folder: File, compress: Boolean = false, into: File? = null, viewType: String? = null, progress: (Long, Long) -> Unit = { _, _ -> },
     ): Pair<Delivery, List<File>> {
         val sizes = mutableListOf<Long?>()
         val names = uris.map { uri ->
@@ -299,7 +299,8 @@ object Storage {
                     cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(cursor::getString)
                 }
             sizes += bytes
-            if (into != null) incomingName(raw) else raw?.substringAfterLast('/')?.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file"
+            if (viewType != null) readingName(incomingName(raw), viewType.ifBlank { context.contentResolver.getType(uri) })
+            else if (into != null) incomingName(raw) else raw?.substringAfterLast('/')?.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file"
         }
         val free = (into ?: context.cacheDir).usableSpace
         val plan = delivery(names, compress || into != null)

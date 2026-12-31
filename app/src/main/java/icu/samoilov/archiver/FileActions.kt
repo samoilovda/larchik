@@ -20,6 +20,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import icu.samoilov.archiver.read.isTable
+import icu.samoilov.archiver.read.openBook
+import icu.samoilov.archiver.read.reads
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
@@ -425,7 +428,8 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     // --- all there is to know
 
     /** @property dimensions of a picture, @property files in a folder with all below, @property packed files in an archive */
-    class Facts(val size: Long, val files: Int? = null, val dimensions: String? = null, val encoding: String? = null, val packed: Int? = null, val locked: Boolean = false)
+    class Facts(val size: Long, val files: Int? = null, val dimensions: String? = null, val encoding: String? = null, val packed: Int? = null, val locked: Boolean = false,
+        val title: String = "", val author: String = "")
 
     /** What the list shows at once, without waiting for a whole folder of photos to be opened. */
     suspend fun brief(file: File): Facts = withContext(Dispatchers.IO) {
@@ -444,6 +448,9 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         val brief = brief(file)
         return when {
             file.isDirectory -> brief
+            reads(file.name) && !isTable(file.name) -> try {
+                openBook(file).use { Facts(brief.size, title = it.title, author = it.author) }
+            } catch (_: IOException) { brief } catch (_: OutOfMemoryError) { brief }
             Preview.isText(file.name) -> withContext(Dispatchers.IO) {
                 try { Facts(brief.size, encoding = Preview.text(Preview.bytes(file), model.phoneLanguages()).charset) } catch (_: IOException) { brief }
             }

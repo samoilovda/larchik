@@ -50,13 +50,20 @@ fun reads(name: String) = name.endsWith(".fb2.zip", true) || isTable(name) ||
 
 private const val limit = 100L * 1024 * 1024
 
-internal class Store(private val source: File) : Closeable {
+internal class Store(private val source: File, private val webLinks: Boolean) : Closeable {
     private var zip: ZipFile? = null
     @Volatile private var closed = false
     val names = linkedSetOf<String>()
     private val local = mutableMapOf<String, Long>()
     private var total = 0L
     val title = source.nameWithoutExtension
+
+    // Only links a reader can tap. Resource addresses always go through resolve.
+    fun webLink(href: String): String? {
+        if (!webLinks || href.length > 8192 || !href.startsWith("http", true)) return null
+        val uri = try { URI(href) } catch (_: java.net.URISyntaxException) { return null }
+        return href.takeIf { uri.scheme?.lowercase() in setOf("http","https") && !uri.host.isNullOrBlank() }
+    }
 
     fun unzip() {
         val archive = ZipFile(source)
@@ -140,8 +147,8 @@ internal class Store(private val source: File) : Closeable {
     }
 }
 
-internal suspend fun <T> open(source: File, block: (Store) -> T): T {
-    val store = Store(source)
+internal suspend fun <T> open(source: File, webLinks: Boolean = false, block: (Store) -> T): T {
+    val store = Store(source, webLinks)
     try { return reading { block(store) } }
     catch (e: Throwable) { store.close(); throw e }
 }
@@ -247,7 +254,7 @@ internal fun Store.single(html: String, chapters: List<Chapter>, title: String =
     Book(this, title, author, chapters.ifEmpty { listOf(Chapter(title, 0, "/")) },
         listOf(Part("/", html.length.toLong())), null) { if (it != "") broken() else html }
 
-suspend fun openBook(source: File): Book = open(source) { store ->
+suspend fun openBook(source: File, webLinks: Boolean = false): Book = open(source, webLinks) { store ->
     when (source.extension.lowercase()) {
         "doc" -> throw ReadError(Reason.DOC)
         "epub" -> { store.unzip(); store.epub() }

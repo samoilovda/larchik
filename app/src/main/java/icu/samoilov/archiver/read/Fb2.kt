@@ -104,7 +104,7 @@ internal fun Store.fb2(path: String): Book {
                 val id = sections[n] ?: refs[n] ?: n["id"]
                 append("<$tag")
                 if (id.isNotEmpty()) append(" id=\"").append(id.escape()).append('"')
-                if (tag == "a") ids[n["href"].removePrefix("#")]?.let { append(" href=\"").append(it.escape()).append('"') }
+                if (tag == "a") (ids[n["href"].removePrefix("#")] ?: webLink(n["href"]))?.let { append(" href=\"").append(it.escape()).append('"') }
                 if (tag == "td" || tag == "th") for (key in listOf("colspan","rowspan"))
                     n[key].toIntOrNull()?.let { append(" $key=\"$it\"") }
                 append('>')

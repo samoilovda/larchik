@@ -45,6 +45,12 @@ Use **Ctrl+F** in text, **Enter** or **Shift+Enter** to move between matches and
 
 Select files and choose **Make a .sha256**. Open a `.sha256`, `.sha256sum` or `sha256sum.txt` file in its folder to check the files listed in it. Problems appear first.
 
+## Books and office documents
+
+Open EPUB, FB2 (also .fb2.zip), DOCX, ODT, Markdown or HTML from a folder, an archive or another app. Use the contents or **Ctrl+F** to move through a book. Tap the middle to hide the controls. **Appearance** applies to all books. Larchik remembers your place in the last 100 files, except in protected archives.
+
+XLSX and ODS open with a tab for each sheet. Tap a cell to read or copy its full value. Old DOC and XLS files and books with copy protection need another app.
+
 ## Scans and PDF
 
 In **All files**, choose **Scan a document** in the folder menu to use the phone’s camera app. Drag the corners or edges, choose a look and add more pages. You can also select photos and choose **Make a PDF**.

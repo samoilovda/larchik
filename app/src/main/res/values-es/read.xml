@@ -1,0 +1,28 @@
+<resources>
+    <string name="read_title">Título</string>
+    <string name="read_author">Autor</string>
+    <string name="read_look">Aspecto</string>
+    <string name="read_size">Tamaño del texto · %1$d %%</string>
+    <string name="read_progress">%1$d %%</string>
+    <string name="read_margin">Márgenes</string>
+    <string name="read_spacing">Interlineado</string>
+    <string name="read_original">Letra del libro</string>
+    <string name="read_serif">Con remates</string>
+    <string name="read_sans">Sin remates</string>
+    <string name="read_justify">Justificar el texto</string>
+    <string name="read_sepia">Sepia</string>
+    <string name="read_contents">Índice</string>
+    <string name="read_previous">Capítulo anterior</string>
+    <string name="read_next">Capítulo siguiente</string>
+    <string name="read_browser">¿Abrir la dirección en el navegador?</string>
+    <string name="read_no_browser">No se encontró ningún navegador.</string>
+    <string name="read_webview">Para leer el archivo, instala o activa Android System WebView.</string>
+    <string name="read_crashed">La página dejó de responder. Vuelve a abrir el archivo.</string>
+    <string name="read_doc">Es un documento antiguo de Word. Guárdalo como DOCX para leerlo aquí.</string>
+    <string name="read_xls">Es un archivo antiguo de Excel. Guárdalo como XLSX para leerlo aquí.</string>
+    <string name="read_drm">El libro está protegido. Ábrelo en la aplicación donde lo conseguiste.</string>
+    <string name="read_fixed">Larchik no puede mostrar libros con páginas de diseño fijo.</string>
+    <string name="read_large">El documento es demasiado grande para leerlo aquí.</string>
+    <string name="read_depth">El documento tiene demasiados niveles de anidación.</string>
+    <string name="read_broken">El archivo está dañado o incompleto.</string>
+</resources>

@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -188,7 +189,6 @@ private fun Sheet(model: ArchiverModel, text: Preview.Text, separator: Char?, ch
         catch (e: OutOfMemoryError) { asText(); model.error = model.describe(e) }
     } }
     var menu by remember { mutableStateOf(false) }
-    var cell by remember { mutableStateOf<String?>(null) }
     val marks = mapOf(',' to R.string.comma_mark, ';' to R.string.semicolon_mark, '\t' to R.string.tab_mark, '|' to R.string.bar_mark)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
         Box {
@@ -204,10 +204,17 @@ private fun Sheet(model: ArchiverModel, text: Preview.Text, separator: Char?, ch
     }
     if (data == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); return }
     val (rows, sample) = data!!
+    key(table) { Cells(model, rows.size, sample, rememberLazyListState()) { rows[it] } }
+}
+
+@Composable
+internal fun Cells(model: ArchiverModel, count: Int, sample: IntArray, list: LazyListState,
+    row: (Int) -> List<String>?) {
+    var cell by remember { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
     val widths = remember(sample, density) { with(density) { sample.map { (it * 9).sp.toDp().coerceAtMost(260.dp) + 24.dp } } }
     val edges = remember(widths, density) { widths.runningFold(0) { sum, w -> sum + with(density) { w.roundToPx() } } }
-    val scroll = key(table) { rememberScrollState() }
+    val scroll = rememberScrollState()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val room = constraints.maxWidth
         val visible by remember(scroll, edges, room) { derivedStateOf(structuralEqualityPolicy()) {
@@ -216,7 +223,7 @@ private fun Sheet(model: ArchiverModel, text: Preview.Text, separator: Char?, ch
         } }
         val width = maxOf(maxWidth, with(density) { edges.last().toDp() })
         val draw = @Composable { row: List<String>, head: Boolean ->
-            Row(Modifier.fillMaxWidth().background(if (head) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(if (head) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface)) {
                 Spacer(Modifier.width(with(density) { edges[visible.first].toDp() }))
                 for (i in visible) {
                     val value = row.getOrNull(i).orEmpty()
@@ -229,10 +236,14 @@ private fun Sheet(model: ArchiverModel, text: Preview.Text, separator: Char?, ch
             HorizontalDivider()
         }
         Box(Modifier.horizontalScroll(scroll)) {
-            LazyColumn(Modifier.fillMaxHeight().width(width)) {
-                if (rows.isNotEmpty()) {
-                    stickyHeader { draw(rows.first(), true) }
-                    items(rows.lastIndex) { draw(rows[it + 1], false) }
+            LazyColumn(Modifier.fillMaxHeight().width(width), list) {
+                if (count > 0) {
+                    stickyHeader { draw(row(0).orEmpty(), true) }
+                    items(count - 1) {
+                        val cells = row(it + 1)
+                        if (cells != null) draw(cells, false)
+                        else Box(Modifier.height(49.dp)) { LinearProgressIndicator() }
+                    }
                 }
             }
         }

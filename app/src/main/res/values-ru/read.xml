@@ -1,0 +1,28 @@
+<resources>
+    <string name="read_title">Название</string>
+    <string name="read_author">Автор</string>
+    <string name="read_look">Вид страницы</string>
+    <string name="read_size">Размер текста · %1$d %%</string>
+    <string name="read_progress">%1$d %%</string>
+    <string name="read_margin">Поля</string>
+    <string name="read_spacing">Расстояние между строками</string>
+    <string name="read_original">Шрифт книги</string>
+    <string name="read_serif">С засечками</string>
+    <string name="read_sans">Без засечек</string>
+    <string name="read_justify">Выровнять по ширине</string>
+    <string name="read_sepia">Сепия</string>
+    <string name="read_contents">Оглавление</string>
+    <string name="read_previous">Предыдущая глава</string>
+    <string name="read_next">Следующая глава</string>
+    <string name="read_browser">Открыть адрес в браузере?</string>
+    <string name="read_no_browser">Браузер не найден.</string>
+    <string name="read_webview">Чтобы прочитать файл, установите или включите Android System WebView.</string>
+    <string name="read_crashed">Страница перестала отвечать. Попробуйте открыть файл ещё раз.</string>
+    <string name="read_doc">Это старый формат Word. Чтобы читать здесь, сохраните документ в DOCX.</string>
+    <string name="read_xls">Это старый формат Excel. Чтобы читать здесь, сохраните таблицу в XLSX.</string>
+    <string name="read_drm">Книга защищена. Откройте её в приложении, где вы её получили.</string>
+    <string name="read_fixed">Ларчик не умеет показывать книги с фиксированной разметкой страниц.</string>
+    <string name="read_large">Документ слишком большой для просмотра.</string>
+    <string name="read_depth">В документе слишком много уровней вложенности.</string>
+    <string name="read_broken">Файл повреждён или записан не целиком.</string>
+</resources>

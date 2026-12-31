@@ -215,8 +215,14 @@ internal class Documents(private val app: Application, private val model: Archiv
             catch (_: Exception) { return null }
             return null
         }
+        val key = positionKey(item, file, open)
+        val page = key?.let { positions.getInt(it, 0) } ?: 0
+        return ArchiverModel.Document(item, pages, folder, file, key, page.coerceIn(0, pages.count - 1))
+    }
+
+    private fun positionKey(item: ArchiverModel.Shown, file: File, open: ArchiverModel.OpenArchive?): String? {
         val chain = generateSequence(open) { it.outer }.toList()
-        val key = when {
+        return when {
             item.file != null -> JSONArray(listOf(file.path, file.length(), file.lastModified())).toString()
             item.entry?.encrypted == true || chain.any { it.content.password != null || it.content.entries.any { entry -> entry.encrypted } } -> null
             else -> chain.lastOrNull()?.source?.let {
@@ -224,19 +230,32 @@ internal class Documents(private val app: Application, private val model: Archiv
                 JSONArray(listOf(it.path, it.length(), it.lastModified(), path, item.key, item.entry?.size, item.entry?.modified)).toString()
             }
         }
-        val page = key?.let { positions.getInt(it, 0) } ?: 0
-        return ArchiverModel.Document(item, pages, folder, file, key, page.coerceIn(0, pages.count - 1))
     }
 
     private val queue = Dispatchers.IO.limitedParallelism(1)
+    private val books = app.getSharedPreferences("books", 0)
+
+    fun bookmark(view: Reading): Pair<String?, Long> {
+        val key = view.uri?.let { JSONArray(listOf(it, view.file.length())).toString() }
+            ?: positionKey(view.item, view.file, view.archive)
+        return key to (key?.let { books.getLong(it, 0) } ?: 0L)
+    }
+
+    fun rememberBook(key: String?, value: Long) {
+        if (key != null) savePosition(books, key) { putLong(key, value) }
+    }
 
     fun rememberPage(view: ArchiverModel.Document, page: Int) {
         view.page = page
         val key = view.key ?: return
+        savePosition(positions, key) { putInt(key, page) }
+    }
+
+    private fun savePosition(store: android.content.SharedPreferences, key: String, write: android.content.SharedPreferences.Editor.() -> Unit) {
         model.viewModelScope.launch(queue) {
-            val old = JSONArray(positions.getString("order", "[]"))
+            val old = JSONArray(store.getString("order", "[]"))
             val keys = List(old.length()) { old.getString(it) } - key + key
-            val edit = positions.edit().putInt(key, page)
+            val edit = store.edit().apply(write)
             keys.dropLast(100).forEach { edit.remove(it) }
             edit.putString("order", JSONArray(keys.takeLast(100)).toString()).apply()
         }

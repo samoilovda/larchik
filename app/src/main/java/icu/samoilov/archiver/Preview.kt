@@ -34,11 +34,13 @@ object Preview {
 
     fun isPdf(name: String) = kind(name) == "pdf"
     /** Whether it is worth trying: what is inside may still turn out to be something else. */
-    fun shows(name: String) = isPicture(name) || isPdf(name) || isText(name)
+    fun shows(name: String) = readable(name) || isPicture(name) || isPdf(name) || isText(name)
 
     /** @return null for a file that only looks like a picture. */
-    fun picture(file: File): ImageBitmap? = try {
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+    fun picture(file: File): ImageBitmap? = picture(ImageDecoder.createSource(file))
+
+    internal fun picture(source: ImageDecoder.Source): ImageBitmap? = try {
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             // A photo of 200 megapixels is far more than the screen shows and the memory holds.
             var sample = 1
             while (maxOf(info.size.width, info.size.height) / sample > SIDE) sample *= 2
