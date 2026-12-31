@@ -199,4 +199,14 @@
     <string name="count_sum">Посчитать SHA-256</string>
     <string name="copy_sum">Скопировать сумму</string>
     <string name="not_archive">Это не архив, или он сильно повреждён.</string>
+    <string name="pick_photo">Выбрать</string>
+    <string name="source_changed">Файл изменился или недоступен — %1$s. Архив не создан.</string>
+    <string name="no_output">Не удалось распаковать ни одного файла.</string>
+    <string name="search_more">Продолжить поиск</string>
+    <string name="search_paused">Показано %1$d. Поиск не закончен.</string>
+    <string name="inside_archives">Найти внутри</string>
+    <string name="skipped_archives">Пропущены</string>
+    <string name="stop_search">Остановить</string>
+    <string name="search_stopped">Поиск остановлен</string>
+    <string name="enter_password">Ввести пароль</string>
 </resources>

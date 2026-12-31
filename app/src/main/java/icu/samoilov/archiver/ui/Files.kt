@@ -57,6 +57,7 @@ import icu.samoilov.archiver.Trash
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -67,6 +68,8 @@ import java.time.format.DateTimeFormatter
 
 private val seconds = DateTimeFormatter.ofPattern("dd.MM.yy HH:mm:ss")
 private fun toSeconds(time: Long): String = seconds.format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()))
+
+private class FolderSize(val folders: Int, val files: Int, val bytes: Long, val free: Long)
 
 /** A folder of the phone. While files are being carried or picked to compress it is the same folder with another bar below. */
 @Composable
@@ -83,7 +86,7 @@ fun FilesScreen(model: ArchiverModel, folder: File, snackbar: @Composable () -> 
     var naming by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
-            if (model.selected.isNotEmpty()) PickedBar(model, files.map { it.path }) {
+            if (model.selected.isNotEmpty()) PickedBar(model, remember(files) { files.map { it.path } }) {
                 val single = model.selected.singleOrNull()
                 if (search != null && single != null && !model.choosing) IconButton({ model.reveal(File(single)) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.show_in_folder)) }
                 if (model.choosing) OrderButton(model.order, model::sortBy)
@@ -113,9 +116,20 @@ fun FilesScreen(model: ArchiverModel, folder: File, snackbar: @Composable () -> 
             if (carried != null) Places(actions.places.filter { it != folder && it.isDirectory }, model)
             if (top && model.quick.isNotEmpty()) QuickFolders(model.quick) { model.browse(it, model.choosing) }
             if (detailed && search == null) {
-                val (folders, plain) = model.files.partition { it.isDirectory }
-                Summary(listOf(stringResource(R.string.sum_folders, folders.size), stringResource(R.string.sum_files, plain.size), size(context, plain.sumOf { it.length() }),
-                    stringResource(R.string.free, size(context, folder.usableSpace))).joinToString(" · "))
+                val total by produceState<FolderSize?>(null, folder, files) {
+                    value = withContext(Dispatchers.IO) {
+                        val (folders, plain) = files.partition { it.isDirectory }
+                        FolderSize(folders.size, plain.size, plain.sumOf { it.length() }, folder.usableSpace)
+                    }
+                }
+                total?.let {
+                    Summary(listOf(stringResource(R.string.sum_folders, it.folders), stringResource(R.string.sum_files, it.files),
+                        size(context, it.bytes), stringResource(R.string.free, size(context, it.free))).joinToString(" · "))
+                }
+            }
+            if (actions.more != null && search != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.search_paused, files.size), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton(actions::continueSearch) { Text(stringResource(R.string.search_more)) }
             }
             if (search?.running == true) LinearProgressIndicator(Modifier.fillMaxWidth())
             when {
@@ -149,9 +163,10 @@ fun Undo(actions: FileActions) = Row(Modifier.fillMaxWidth(), verticalAlignment 
 private fun OneFile(model: ArchiverModel, file: File, where: String?, all: List<File>, picking: Boolean, carrying: Boolean) {
     val context = LocalContext.current
     val detailed = model.detailed
-    val folder = remember(file) { file.isDirectory }
-    val modified = remember(file, model.files) { file.lastModified() }
-    val length = remember(file, model.files) { file.length() }
+    val info by produceState<Triple<Boolean, Long, Long>?>(null, file, model.files) {
+        value = withContext(Dispatchers.IO) { Triple(file.isDirectory, file.lastModified(), file.length()) }
+    }
+    val (folder, modified, length) = info ?: run { Spacer(Modifier.height(if (detailed) 44.dp else 60.dp)); return }
     // Folders are added up only while they are in sight.
     val facts by produceState<FileActions.Facts?>(null, file, detailed, modified) {
         value = if (detailed && (folder || Preview.isPicture(file.name))) reading.withPermit { model.actions.brief(file) } else null
@@ -245,7 +260,8 @@ private fun PickedActions(model: ArchiverModel) = Bottom {
         Act(R.string.copy, Icons.Outlined.ContentCopy) { actions.carry(copy = true) }
         Act(R.string.delete, Icons.Outlined.DeleteOutline, actions::throwAway)
         More {
-            val files = remember(picked) { picked.all { File(it).isFile } }
+            val files by produceState(false, picked) { value = withContext(Dispatchers.IO) { picked.all { File(it).isFile } } }
+            if (files && picked.all(Storage::isArchive)) item(R.string.inside_archives, Icons.Outlined.Search, model::searchInside)
             if (files) item(R.string.share, Icons.Outlined.Share) { model.shareSelected() }
             if (!files || picked.size > ArchiverModel.SHARED) item(R.string.compress_share, Icons.Outlined.Share) { model.compressSelected(share = true) }
             if (single != null) item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { renaming = single }

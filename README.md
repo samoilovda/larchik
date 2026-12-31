@@ -10,9 +10,12 @@ An archiver and file manager for Android that reads old file names. [По-рус
 - **Finds files and folders** by part of a name or a pattern like `*.pdf`. Extract the matches directly, including the contents of matching folders, or pick just a few. The app shows how much space they need. When extracting without subfolders, it uses folder names to tell files apart, such as `January — bill.pdf` and `February — bill.pdf`.
 - **Opens a set of pieces shared together** in any order (`.001`, `.part1.rar`, `.rar` with `.r00`, or `.zip` with `.z01`). It names missing pieces when a later one is present. Use **Compress** in the archive menu to pack the pieces instead. Mixed files open the creation dialog.
 - **Sharing and deleting recent archives** includes their matching pieces. If that adds files, you see both counts before you confirm. Sharing more than 100 files at once sends nothing.
-- **Tests an archive** without writing anything, and says so when a format has no checksums to go by.
+- **Search inside several archives** from Recents or All files. Results appear by archive. Tap a match to locate it and go back to the same results. Skipped archives are listed with reasons and you can retry a locked listing with a password. Searching reads names, so use **Test archive** to check the data.
+- **Test archive** is also available right after creation, including for encrypted and split archives. If a source disappears or changes size while being packed, creation fails. Partial extraction keeps good files and shows the first errors. A nested archive’s password is remembered while its parent is open.
 - **Shows** pictures, PDF and texts itself, in old encodings too, and saves such texts in UTF-8.
 - **Files**: move, copy, rename, search, sorting folders by size, comparing checksums, a trash that keeps things for 30 days, extracted archives too. Merging folders never replaces a file. When files go to another storage, the original is deleted only after the copy has been checked.
+- **Select photos while viewing** to extract or compress them together. Phone searches show 500 more results at a time. Select all applies to the results on screen.
+- **Gallery and player updates** run in the background after file changes. Android may take a while to catch up. Hidden folders and the trash stay out of the gallery.
 - **No internet permission.** Under 5 MB.
 
 **[Download the APK](https://github.com/samoilovda/larchik/releases)**, about 5 MB. Android 11 or newer, arm64. English and Russian.
@@ -44,7 +47,7 @@ native/build-7zz.sh && native/build-core.sh && ./gradlew assembleRelease
 
 The APK is signed with your debug key, so it does not install over the one from the releases.
 
-Tests: `tests/core/run.sh` checks the Rust core against 7-Zip both ways, with damaged archives among others; `./gradlew testDebugUnitTest` checks the rest. Known limits are listed in the [Russian README](README.ru.md#известные-ограничения).
+Tests: `tests/core/run.sh` checks the Rust core against 7-Zip both ways, with damaged archives among others; `./gradlew testDebugUnitTest` checks the rest, using the Mac’s `zip` and `compress` for desktop ZIP and tar.Z samples. Known limits are listed in the [Russian README](README.ru.md#известные-ограничения).
 
 ## Licence
 

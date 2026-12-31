@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import icu.samoilov.archiver.ArchiverModel
+import icu.samoilov.archiver.Inside
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Storage
 import icu.samoilov.archiver.Trash
@@ -50,7 +51,9 @@ private const val FIRST = 5
 @Composable
 fun HomeScreen(model: ArchiverModel, snackbar: @Composable () -> Unit) = Scaffold(
     topBar = {
-        if (model.selected.isNotEmpty()) PickedBar(model, model.recent.orEmpty().map { it.file.path })
+        if (model.selected.isNotEmpty()) PickedBar(model, model.recent.orEmpty().map { it.file.path }) {
+            IconButton(model::searchInside) { Icon(Icons.Outlined.Search, stringResource(R.string.inside_archives)) }
+        }
         else Bar(stringResource(R.string.app_name), null) {
             DetailsButton(model.detailed, model::showDetails)
             IconButton({ model.about = true }) { Icon(Icons.Outlined.Info, stringResource(R.string.about)) }
@@ -121,30 +124,79 @@ fun HomeScreen(model: ArchiverModel, snackbar: @Composable () -> Unit) = Scaffol
 }
 
 @Composable
+internal fun InsideScreen(model: ArchiverModel, search: Inside, snackbar: @Composable () -> Unit) = Scaffold(
+    topBar = { Bar(stringResource(R.string.inside_archives), { model.back() }) {
+        if (search.reading != null) TextButton(search::stop) { Text(stringResource(R.string.stop_search)) }
+    } },
+    snackbarHost = snackbar,
+) { padding ->
+    val state = model.list("inside")
+    Column(Modifier.padding(padding).fillMaxSize()) {
+        SearchField(search.text, false) { state.requestScrollToItem(0); search.find(it) }
+        search.reading?.let {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Summary(it.name)
+        }
+        if (search.stopped) Summary(stringResource(R.string.search_stopped))
+        val groups = search.groups
+        if (groups.isEmpty() && search.text.isNotBlank() && search.reading == null && !search.stopped) Nothing(stringResource(R.string.not_found), Modifier)
+        LazyColumn(Modifier.fillMaxSize(), state) {
+            for (group in groups) if (group.problem == null) {
+                item { Summary(group.file.name + " · " + stringResource(R.string.found, group.paths.size)) }
+                items(group.paths) { path ->
+                    FileRow(path.substringAfterLast('/'), false, path.substringBeforeLast('/', "")) { model.openHit(group, path) }
+                }
+            }
+            if (groups.any { it.problem != null }) item { Summary(stringResource(R.string.skipped_archives)) }
+            for (group in groups) if (group.problem != null) item {
+                Column(Modifier.padding(16.dp, 8.dp)) {
+                    Text(group.file.name)
+                    Text(group.problem, style = MaterialTheme.typography.bodySmall)
+                    if (group.locked && search.reading == null) TextButton({ model.unlockGroup(group) }) { Text(stringResource(R.string.enter_password)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun ArchiveScreen(model: ArchiverModel, open: ArchiverModel.OpenArchive, snackbar: @Composable () -> Unit) {
     val context = LocalContext.current
     val detailed = model.detailed
     val finding = open.finding
     val wanted = finding?.trim().orEmpty()
-    val here = remember(open.content, open.path, model.order) { open.shown(model.order) }
+    var here by remember(open.content, open.path, model.order) { mutableStateOf<List<Entry>?>(null) }
+    var totals by remember(open.content, open.path) { mutableStateOf<Map<String, Listing.Totals>>(emptyMap()) }
     // There may be hundreds of thousands of files to go through. Null until the first ones come.
     val order = model.order
+    LaunchedEffect(open.content, open.path, order) {
+        here = withContext(Dispatchers.Default) { open.shown(order) }
+        totals = withContext(Dispatchers.Default) { Listing.totals(open.content.entries, open.path) }
+    }
     var found by remember(open.content, order, wanted) { mutableStateOf<List<Entry>?>(null) }
     LaunchedEffect(open.content, order, wanted) {
         if (wanted.isEmpty()) return@LaunchedEffect
         delay(200)
         found = withContext(Dispatchers.Default) { open.found(order) }
     }
-    val shown = if (wanted.isEmpty()) here else found.orEmpty()
-    val searching = wanted.isNotEmpty() && found == null
-    val totals = remember(open.content, open.path) { Listing.totals(open.content.entries, open.path) }
-    val picking = model.selected.isNotEmpty()
-    val take = remember(open, model.selected, found, model.flat) { open.extraction(model.selected, found, model.flat) }
-    val target = remember(open, take, model.result) { take?.let { model.destination(open, it.paths, it.flat) } }
-    val need by key(take) { produceState<ArchiverModel.Need?>(null) { if (take != null) value = model.need(open, take.paths) } }
+    val shown = if (wanted.isEmpty()) here.orEmpty() else found.orEmpty()
+    val searching = if (wanted.isEmpty()) here == null else found == null
+    val selected = model.selected
+    val picking = selected.isNotEmpty()
+    val flat = model.flat
+    val hits = found
+    var take by remember(open, selected, hits, flat) { mutableStateOf<ArchiverModel.Extraction?>(null) }
+    LaunchedEffect(open, selected, hits, flat) {
+        take = withContext(Dispatchers.Default) { open.extraction(selected, hits, flat) }
+    }
+    val plan = take
+    val target by key(plan) { produceState<File?>(null, model.result) {
+        if (plan != null) value = withContext(Dispatchers.IO) { model.destination(open, plan.paths, plan.flat) }
+    } }
+    val need by key(plan) { produceState<ArchiverModel.Need?>(null) { if (plan != null) value = model.need(open, plan.paths) } }
     Scaffold(
         topBar = {
-            if (picking) PickedBar(model, shown.map { it.path }) {
+            if (picking) PickedBar(model, remember(shown) { shown.map { it.path } }) {
                 val single = model.selected.singleOrNull()
                 if (wanted.isNotEmpty() && single != null) IconButton({ model.reveal(single) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.show_in_folder)) }
             }
@@ -161,10 +213,10 @@ fun ArchiveScreen(model: ArchiverModel, open: ArchiverModel.OpenArchive, snackba
         },
         bottomBar = {
             val where = @Composable { modifier: Modifier ->
-                if (target != null) Where(target, modifier, model.hasAccess) { model.pickFolder(take) }
+                target?.let { Where(it, modifier, model.hasAccess) { model.pickFolder(plan) } }
             }
             val extract = @Composable { modifier: Modifier ->
-                Button({ take?.let { model.extract(it) } }, modifier, enabled = take != null) {
+                Button({ plan?.let { model.extract(it) } }, modifier, enabled = plan != null) {
                     Text(when {
                         picking -> stringResource(R.string.extract_selected, model.selected.size)
                         finding != null -> stringResource(R.string.extract_found, take?.paths?.size ?: 0)
@@ -184,7 +236,7 @@ fun ArchiveScreen(model: ArchiverModel, open: ArchiverModel.OpenArchive, snackba
                         color = if (lacks) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                if (take?.spread == true) Row(Modifier.toggleable(model.flat, role = Role.Checkbox) { model.flat = it }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (plan?.spread == true) Row(Modifier.toggleable(model.flat, role = Role.Checkbox) { model.flat = it }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(model.flat, null, Modifier.padding(end = 12.dp)); Text(stringResource(R.string.flat))
                 }
                 // Inside a folder people mostly want that folder.
@@ -221,7 +273,10 @@ fun ArchiveScreen(model: ArchiverModel, open: ArchiverModel.OpenArchive, snackba
                     AssistChip(model::askRenew, { Text(stringResource(R.string.renew)) }, Modifier.padding(horizontal = 16.dp))
                 }
             }
-            if (detailed) Summary(remember(open.content) { summary(context, open.source, open.content.entries) })
+            if (detailed) {
+                val text by produceState("", open.content) { value = withContext(Dispatchers.IO) { summary(context, open.source, open.content.entries) } }
+                if (text.isNotEmpty()) Summary(text)
+            }
             if (shown.isEmpty()) { if (!searching) Nothing(stringResource(if (wanted.isEmpty()) R.string.empty else R.string.not_found), Modifier) }
             else key(open.source, open.path, wanted) {
                 val state = model.list(if (wanted.isEmpty()) "${open.source}/${open.path}" else "${open.source}/?$wanted")
@@ -356,6 +411,7 @@ fun ResultScreen(model: ArchiverModel, result: ArchiverModel.Result, snackbar: @
                 val folder = @Composable { modifier: Modifier -> Button(model::openPlace, modifier) { Text(stringResource(R.string.open_folder)) } }
                 if (result.files.isNotEmpty()) Buttons({ OutlinedButton(model::share, it) { Text(stringResource(R.string.share)) } }, folder)
                 else folder(Modifier.fillMaxWidth())
+                if (result.created) TextButton(model::checkCreated, Modifier.fillMaxWidth()) { Text(stringResource(R.string.test)) }
                 if (result.archives.isNotEmpty()) TextButton(model::throwArchives, Modifier.fillMaxWidth()) { Text(if (result.archives.size > 1) stringResource(R.string.archives_to_trash, result.archives.size) else stringResource(R.string.archive_to_trash)) }
             }
         },

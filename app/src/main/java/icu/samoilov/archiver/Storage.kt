@@ -51,7 +51,17 @@ object Storage {
 
     /** The pieces known to be missing: there are later ones. Whether the last one here is the last nobody can tell. */
     fun gaps(first: File): List<String> {
-        val (head, number, tail) = numbered.find(first.name)?.groupValues?.drop(1)?.chunked(3)?.first { it[0].isNotEmpty() } ?: return emptyList()
+        val fields = numbered.find(first.name)
+        if (fields == null) {
+            if (first.extension.lowercase() !in setOf("zip", "rar")) return emptyList()
+            val kind = first.extension.lowercase()
+            val others = first.parentFile?.list().orEmpty().filter { name ->
+                name.length == first.name.length && name.substringBeforeLast('.').equals(first.nameWithoutExtension, true) &&
+                    volume(name)?.let { it.kind == kind && it.number > 0 } == true
+            }
+            return delivery(listOf(first.name) + others).missing
+        }
+        val (head, number, tail) = fields.groupValues.drop(1).chunked(3).first { it[0].isNotEmpty() }
         val all = first.parentFile?.list().orEmpty().mapNotNull { name ->
             if (name.length < head.length + tail.length || !name.startsWith(head, ignoreCase = true) || !name.endsWith(tail, ignoreCase = true)) null
             else name.substring(head.length, name.length - tail.length).takeIf { it.length in 1..4 && (tail.isNotEmpty() || it.length == 3) && it.all(Char::isDigit) }?.toInt()
@@ -283,13 +293,14 @@ object Storage {
         var j = 0
         while (i < a.length && j < b.length) {
             if (a[i].isDigit() && b[j].isDigit()) {
-                val x = a.drop(i).takeWhile(Char::isDigit)
-                val y = b.drop(j).takeWhile(Char::isDigit)
-                val (m, n) = x.trimStart('0') to y.trimStart('0')
-                val order = compareValuesBy(m, n, { it.length }, { it })
-                if (order != 0) return@Comparator order
-                i += x.length
-                j += y.length
+                while (i < a.length && a[i] == '0') i++
+                while (j < b.length && b[j] == '0') j++
+                val x = i
+                val y = j
+                while (i < a.length && a[i].isDigit()) i++
+                while (j < b.length && b[j].isDigit()) j++
+                if (i - x != j - y) return@Comparator (i - x) - (j - y)
+                for (k in 0 until i - x) if (a[x + k] != b[y + k]) return@Comparator a[x + k] - b[y + k]
             } else {
                 val order = a[i].lowercaseChar().compareTo(b[j].lowercaseChar())
                 if (order != 0) return@Comparator order

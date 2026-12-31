@@ -80,7 +80,7 @@ object Disk {
     private class Plan {
         val moves = mutableListOf<Pair<File, File>>()
         /** Files that are there already, to the last byte. */
-        val same = mutableListOf<Item>()
+        val same = mutableListOf<Pair<Item, File>>()
         /** Folders whose contents went on their own, the outer ones first. */
         val folders = mutableListOf<File>()
     }
@@ -96,7 +96,7 @@ object Disk {
             else -> {
                 // Looked at before the comparison: a change after it shows.
                 val item = if (merge && attributes(source).isRegularFile && there(target)) scan(source).single() else null
-                if (item != null && same(source, target)) plan.same += item else plan.moves += source to into
+                if (item != null && same(source, target)) plan.same += item to target else plan.moves += source to into
             }
         }
     }
@@ -132,18 +132,25 @@ object Disk {
     /** @param atOnce false only in tests: this computer has no second storage to move to */
     suspend fun move(sources: List<File>, into: File, part: File, merge: Boolean = false, atOnce: Boolean = true, progress: (Long) -> Unit = {}): Done = bring(sources, into, part, keep = false, atOnce, merge, progress)
 
-    private suspend fun bring(sources: List<File>, into: File, part: File, keep: Boolean, atOnce: Boolean, merge: Boolean, progress: (Long) -> Unit): Done {
+    internal fun roots(files: List<File>): List<File> {
+        val all = files.toHashSet()
+        return files.filter { file -> generateSequence(file.parentFile) { it.parentFile }.none { it in all } }
+    }
+
+    internal suspend fun bring(sources: List<File>, into: File, part: File, keep: Boolean, atOnce: Boolean, merge: Boolean, progress: (Long) -> Unit, changed: (File?, File) -> Unit = { _, _ -> }): Done {
         sources.forEach { require(!within(into, it)) { "into itself" } }
         // What goes with its folder does not go once more.
-        @Suppress("NAME_SHADOWING") val sources = sources.filter { file -> sources.none { it != file && file.startsWith(it) } }
+        @Suppress("NAME_SHADOWING") val sources = roots(sources).toSet()
         val done = mutableListOf<File>()
         val left = mutableListOf<String>()
         var copied = 0L
         val plan = Plan()
         for (source in sources) {
             if (!keep && Files.isSameFile(source.parentFile!!.toPath(), into.toPath())) { done += source; continue }
+            val folders = plan.folders.size
+            val same = plan.same.size
             plan(source, into, merge, plan)
-            if (source in plan.folders || plan.same.any { it.source == source }) done += into.resolve(source.name)
+            if (plan.folders.size > folders || plan.same.size > same) done += into.resolve(source.name)
         }
         for ((number, move) in plan.moves.withIndex()) {
             val (source, into) = move
@@ -151,7 +158,7 @@ object Disk {
             val folder = attributes(source).isDirectory
             if (atOnce) {
                 val target = free(into, source.name, folder)
-                if (moveAtOnce(source, target)) { if (source in sources) done += target; continue }
+                if (moveAtOnce(source, target)) { changed(source, target); if (source in sources) done += target; continue }
             }
             // One by one: after a cancel each is either here or there, whole.
             val items = scan(source)
@@ -169,9 +176,12 @@ object Disk {
             if (!moveAtOnce(made, target)) throw IOException("${into.name}: cannot be written")
             if (source in sources) done += target
             if (!keep && !remove(items)) left += source.name
+            changed(source.takeUnless { keep }, target)
         }
         if (!keep) {
-            plan.same.forEach { if (!remove(listOf(it))) left += it.source.name }
+            plan.same.forEach { (item, target) ->
+                if (!remove(listOf(item))) left += item.source.name else changed(item.source, target)
+            }
             // Only empty ones go: whatever came meanwhile keeps its folder.
             plan.folders.asReversed().forEach { if (!it.delete() && it.name !in left) left += it.name }
         }

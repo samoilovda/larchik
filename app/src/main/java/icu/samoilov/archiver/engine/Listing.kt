@@ -60,8 +60,24 @@ object Listing {
         return result
     }
 
+    /** No sorting or building the list just to name the destination. */
+    internal fun rootFolder(entries: List<Entry>): String? {
+        var name: String? = null
+        for (entry in entries) {
+            val path = entry.path.trimEnd('/')
+            if (path.isEmpty()) continue
+            val top = path.substringBefore('/')
+            if (top == "." || top == ".." || top != name && name != null || !entry.isFolder && path == top) return null
+            name = top
+        }
+        return name
+    }
+
     /** What [folder] ("" for the top) shows, with folders that only exist inside longer paths. */
-    fun children(entries: List<Entry>, folder: String): List<Entry> {
+    fun children(entries: List<Entry>, folder: String): List<Entry> =
+        unsorted(entries, folder).sortedWith(compareBy({ !it.isFolder }, { it.path.lowercase() }))
+
+    internal fun unsorted(entries: List<Entry>, folder: String): List<Entry> {
         val prefix = if (folder.isEmpty()) "" else "$folder/"
         val result = LinkedHashMap<String, Entry>()
         for (entry in entries) {
@@ -76,6 +92,6 @@ object Listing {
             if (slash < 0) result[path] = entry.copy(path = path)
             else path.substring(0, slash).let { result.putIfAbsent(it, Entry(it, true, null, null, false)) }
         }
-        return result.values.sortedWith(compareBy({ !it.isFolder }, { it.path.lowercase() }))
+        return result.values.toList()
     }
 }

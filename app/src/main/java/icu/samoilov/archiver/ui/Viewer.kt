@@ -22,6 +22,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.Rotate90DegreesCw
@@ -122,6 +124,12 @@ private fun Leaves(
             },
             navigationIcon = { BackButton { model.back() } },
             actions = {
+                if (!pages) ArchiverModel.photoKey(shown, model.result)?.let { key ->
+                    val picked = model.isPicked(key)
+                    IconToggleButton(picked, { model.toggle(key) }) {
+                        Icon(if (picked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, stringResource(R.string.pick_photo))
+                    }
+                }
                 IconButton({ turns[if (pages) 0 else pager.currentPage] = (turned(pager.currentPage) + 1) % 4 }) { Icon(Icons.Outlined.Rotate90DegreesCw, stringResource(R.string.turn)) }
                 Actions(model, shown) { if (pages && count > 1) item(R.string.go_to_page, Icons.Outlined.Numbers) { going = true } }
             },

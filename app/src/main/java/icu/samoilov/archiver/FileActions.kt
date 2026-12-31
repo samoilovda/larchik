@@ -46,6 +46,8 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     data class Search(val text: String, val found: List<File>? = null, val running: Boolean = false)
     var search by mutableStateOf<Search?>(null); private set
     private var searching: Job? = null
+    internal var more by mutableStateOf<CompletableDeferred<Unit>?>(null); private set
+    internal fun continueSearch() { more?.complete(Unit); more = null }
 
     var properties by mutableStateOf<File?>(null)
 
@@ -83,8 +85,8 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     fun put() {
         val (files, copy) = carried ?: return
         val into = model.folder ?: return
-        if (files.any { Disk.within(into, it) }) { model.error = app.getString(R.string.into_itself); return }
         model.work(if (copy) R.string.copying else R.string.moving) {
+            if (withContext(Dispatchers.IO) { files.any { Disk.within(into, it) } }) throw ArchiveError(app.getString(R.string.into_itself))
             val names = withContext(Dispatchers.IO) { Disk.namesakes(files.filter { it.parentFile != into }, into) }
             val merge = if (names.isEmpty()) false else {
                 val answer = CompletableDeferred<Boolean?>()
@@ -100,7 +102,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
             var done = false
             try {
                 val report = { bytes: Long -> if (total > 0) model.advance(Step((bytes * 100 / total).toInt().coerceAtMost(99), bytes, total)) }
-                val result = withContext(Dispatchers.IO) { if (copy) Disk.copy(files, into, part, merge, report) else Disk.move(files, into, part, merge, progress = report) }
+                val result = withContext(Dispatchers.IO) { Disk.bring(files, into, part, copy, !copy, merge, report, model.media::changed) }
                 done = true
                 carried = null
                 remember(into)
@@ -130,7 +132,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         system(file) -> app.getString(R.string.system_folder)
         !Disk.allowed(name) -> app.getString(R.string.bad_name)
         else -> try {
-            if (Disk.rename(file, name)) { model.dropPicked(); model.refresh(); null } else app.getString(R.string.exists)
+            if (Disk.rename(file, name)) { model.media.changed(file, file.resolveSibling(name)); model.dropPicked(); model.refresh(); null } else app.getString(R.string.exists)
         } catch (_: IOException) { app.getString(R.string.not_renamed) }
     }
 
@@ -153,7 +155,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         model.work(R.string.deleting) {
             val gone = mutableListOf<Trash.Thrown>()
             try {
-                withContext(Dispatchers.IO) { files.forEach { currentCoroutineContext().ensureActive(); gone += Trash.put(it, model.storage(it) ?: throw IOException("${it.name}: cannot be deleted")) } }
+                withContext(Dispatchers.IO) { files.forEach { currentCoroutineContext().ensureActive(); gone += model.trash(it) } }
             } finally {
                 // Also what went before a trouble in the middle.
                 thrown = gone
@@ -165,7 +167,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     fun undo() = bringBack(thrown)
 
     fun bringBack(items: List<Trash.Thrown>) = model.work(R.string.restoring) {
-        try { withContext(Dispatchers.IO) { items.forEach(Trash::restore) } } finally { thrown = emptyList(); reload() }
+        try { withContext(Dispatchers.IO) { items.forEach(model::restore) } } finally { thrown = emptyList(); reload() }
         model.message = app.getString(R.string.restored, items.size)
     }
 
@@ -173,7 +175,11 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     fun eraseSelected() {
         val files = picked() ?: return
         model.work(R.string.deleting) {
-            val left = withContext(Dispatchers.IO) { files.filter { currentCoroutineContext().ensureActive(); !Disk.erase(it) } }
+            val left = withContext(Dispatchers.IO) { files.filter {
+                currentCoroutineContext().ensureActive()
+                val paths = Media.paths(null, it).toList()
+                !Disk.erase(it).also { model.media.removed(paths) }
+            } }
             model.dropPicked()
             if (left.isNotEmpty()) throw IOException(app.getString(R.string.not_erased, left.take(5).joinToString("\n") { it.name }))
         }
@@ -195,12 +201,13 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     // --- looking for files
 
     fun startSearch() { model.dropPicked(); search = Search("") }
-    fun endSearch() { searching?.cancel(); search = null }
+    fun endSearch() { searching?.cancel(); more = null; search = null }
 
     /** In the folder on screen and below. Finds stay while one of them is being looked at. */
     fun find(text: String) {
         val top = model.folder ?: return
         searching?.cancel()
+        more = null
         val wanted = text.trim()
         search = Search(text, running = wanted.isNotEmpty())
         if (wanted.isEmpty()) return
@@ -208,22 +215,31 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         searching = model.viewModelScope.launch {
             // Not at every letter.
             delay(250)
-            val found = mutableListOf<File>()
-            withContext(Dispatchers.IO) {
+            val found = withContext(Dispatchers.IO) {
                 val fits = matcher(wanted)
-                var shown = System.nanoTime()
-                val folders = ArrayDeque(listOf(top))
-                while (folders.isNotEmpty() && found.size < FOUND) {
-                    currentCoroutineContext().ensureActive()
-                    for (file in folders.removeFirst().listFiles().orEmpty().sortedWith(compareBy(Storage.natural) { it.name })) {
-                        if (!visible(file.name, hidden)) continue
-                        if (fits(file.name)) found += file
-                        if (file.isDirectory) folders += file
+                val job = currentCoroutineContext()
+                val walk = sequence {
+                    val folders = ArrayDeque(listOf(top))
+                    while (folders.isNotEmpty()) {
+                        job.ensureActive()
+                        for (file in folders.removeFirst().listFiles().orEmpty().sortedWith(compareBy(Storage.natural) { it.name })) {
+                            job.ensureActive()
+                            if (!visible(file.name, hidden)) continue
+                            if (file.isDirectory) folders += file
+                            yield(file)
+                        }
                     }
-                    if (System.nanoTime() - shown > 300_000_000 && found.isNotEmpty()) { shown = System.nanoTime(); val now = found.toList(); withContext(Dispatchers.Main) { search = Search(text, now, true) } }
+                }
+                pages(walk, fits) { now, pause ->
+                    val wait = if (pause) CompletableDeferred<Unit>() else null
+                    withContext(Dispatchers.Main) { search = Search(text, now, !pause); more = wait }
+                    if (wait != null) {
+                        wait.await()
+                        withContext(Dispatchers.Main) { search = Search(text, now, true) }
+                    }
                 }
             }
-            search = Search(text, found.take(FOUND))
+            search = Search(text, found)
         }
     }
 
@@ -294,6 +310,25 @@ class FileActions(private val app: Application, private val model: ArchiverModel
 
         private const val PLACES = 6
         const val FOUND = 500
+        /** Pause in the middle of a folder without losing the rest or walking it again. */
+        internal suspend fun pages(files: Sequence<File>, fits: (String) -> Boolean, show: suspend (List<File>, Boolean) -> Unit): List<File> {
+            val found = mutableListOf<File>()
+            val walk = files.iterator()
+            var shown = System.nanoTime()
+            var count = 0
+            while (walk.hasNext()) {
+                val file = walk.next()
+                if (fits(file.name)) found += file
+                if (found.size == count) continue
+                val pause = found.size % FOUND == 0 && walk.hasNext()
+                if (pause || System.nanoTime() - shown > 300_000_000) {
+                    show(found.toList(), pause)
+                    shown = System.nanoTime()
+                    count = found.size
+                }
+            }
+            return found
+        }
 
         /** Hidden files are for the detailed list, and what this app has put aside is for nobody. */
         fun visible(name: String, hidden: Boolean) = !name.startsWith(".") || hidden && !name.startsWith(".larchik-")

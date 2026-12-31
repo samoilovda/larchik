@@ -82,8 +82,9 @@ class RustCore(private val program: Program, private val languages: () -> List<S
     }
 
     private fun error(result: Program.Exit, problems: List<String>, onlyLinks: Boolean): ArchiveError {
-        val text = problems.distinct().take(5).joinToString("\n").ifEmpty { result.errors.lines().firstOrNull { it.isNotBlank() } ?: "core: ${result.code}" }
-        return ArchiveError(text, onlyLinks)
+        val unique = problems.distinct()
+        val text = unique.take(5).joinToString("\n").ifEmpty { result.errors.lines().firstOrNull { it.isNotBlank() } ?: "core: ${result.code}" }
+        return ArchiveError(text, onlyLinks).also { it.more = (unique.size - 5).coerceAtLeast(0) }
     }
 
     /** The password goes with the input: the arguments of a program are easier to see. */

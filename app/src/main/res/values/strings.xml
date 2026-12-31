@@ -193,4 +193,14 @@
     <string name="count_sum">Count SHA-256</string>
     <string name="copy_sum">Copy the sum</string>
     <string name="not_archive">This is not an archive, or it is badly damaged.</string>
+    <string name="pick_photo">Select</string>
+    <string name="source_changed">File changed or unavailable — %1$s. Archive not created.</string>
+    <string name="no_output">No files were extracted.</string>
+    <string name="search_more">Continue search</string>
+    <string name="search_paused">Showing %1$d. Search paused.</string>
+    <string name="inside_archives">Search inside</string>
+    <string name="skipped_archives">Skipped archives</string>
+    <string name="stop_search">Stop</string>
+    <string name="search_stopped">Search stopped</string>
+    <string name="enter_password">Enter password</string>
 </resources>

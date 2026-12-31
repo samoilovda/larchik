@@ -103,7 +103,7 @@ class SevenZip(private val program: Program, private val cache: File, private va
             val lines = errors.lines() + output.lines().dropWhile { it.trim() != "ERRORS:" }.drop(1).takeWhile { it.isNotBlank() }
             val problems = lines.map { it.removePrefix("ERROR: ").trim() }.filter { it.isNotEmpty() && it != "ERRORS:" && " = " !in it }.distinct()
             throw ArchiveError(problems.take(most).joinToString("\n").ifEmpty { "7-Zip: $code" },
-                onlyLinks = problems.isNotEmpty() && problems.all { it.startsWith("Cannot create symbolic link") || it.startsWith("Cannot create hard link") })
+                onlyLinks = problems.isNotEmpty() && problems.all { it.startsWith("Cannot create symbolic link") || it.startsWith("Cannot create hard link") }).also { it.more = (problems.size - most).coerceAtLeast(0) }
         }
     }
 

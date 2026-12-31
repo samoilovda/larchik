@@ -22,6 +22,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         BackHandler { if (!model.back()) leave() }
 
         val host = @Composable { SnackbarHost(snackbar) }
+        val inside = model.inside
         val archive = model.archive
         val folder = model.folder
         val picker = model.picker
@@ -37,6 +38,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
             !model.hasAccess && result == null && archive == null && folder == null -> Access(askAccess, model::openUri)
             result != null -> ResultScreen(model, result, host)
             archive != null -> ArchiveScreen(model, archive, host)
+            inside != null -> InsideScreen(model, inside, host)
             folder != null && model.actions.trash != null -> TrashScreen(model, host)
             folder != null -> FilesScreen(model, folder, host)
             else -> HomeScreen(model, host)
