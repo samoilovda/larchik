@@ -131,6 +131,8 @@ object Compare {
                 x.folder -> Verdict.Same
                 x.size == null || y.size == null -> Verdict.Unsure
                 x.size != y.size -> Verdict.Different
+                // An archive keeps no sum of nothing, and there is nothing to differ.
+                x.size == 0L -> Verdict.Same
                 x.file == null && x.crc == null || y.file == null && y.crc == null -> Verdict.Unsure
                 else -> {
                     progress(x.path)

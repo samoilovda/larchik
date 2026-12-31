@@ -40,6 +40,12 @@ class CompareTest {
         assertEquals(6, Compare.compare(Folder(root), Folder(root)).counts[Same])
     }
 
+    @Test fun emptyFilesNeedNoSum() = runBlocking<Unit> {
+        val root = folder.newFolder("empty")
+        root.resolve("none").createNewFile()
+        assertEquals(mapOf(Same to 1), Compare.compare(Folder(root), Inside(listOf(entry("none", 0)), "top")).counts)
+    }
+
     @Test fun ambiguousAndUnreadable() = runBlocking<Unit> {
         val side = Inside(listOf(entry("a"), entry("A"), entry("b"), entry("a/b"), entry("c/one"), entry("C/two")), "top")
         assertEquals(4, Compare.compare(side, Inside(emptyList())).counts[Unsure])
