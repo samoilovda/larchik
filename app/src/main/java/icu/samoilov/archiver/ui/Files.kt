@@ -187,7 +187,7 @@ internal fun FileList(model: ArchiverModel, panel: Panel, crumbs: Boolean, drag:
         if (detailed && !grid && search == null && page.free != null) {
             val count = files.size - page.folders
             val here = pluralStringResource(R.plurals.files, count, count)
-            Summary(stringResource(R.string.folder_summary, here, size(context, page.bytes)))
+            Summary(stringResource(R.string.folder_summary, pluralStringResource(R.plurals.folders, page.folders, page.folders), here, size(context, page.bytes), size(context, page.free ?: 0)))
         }
         if (panel.choosing && panel.selected.isNotEmpty()) {
             val elsewhere = remember(panel.selected, info) { panel.selected.count { File(it) !in info } }

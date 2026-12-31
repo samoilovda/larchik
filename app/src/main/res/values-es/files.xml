@@ -91,6 +91,11 @@
     <string name="choose_another">Elige otra carpeta</string>
     <string name="recent_folders">Carpetas recientes</string>
     <string name="copy_path">Copiar la ruta completa</string>
-    <string name="folder_summary">%1$s sin contar subcarpetas · %2$s</string>
+    <string name="folder_summary">%1$s, %2$s · %3$s · %4$s libres</string>
     <string name="byte_size">%1$s\u00a0B</string>
+    <plurals name="folders">
+        <item quantity="one">%1$d carpeta</item>
+        <item quantity="many">%1$d carpetas</item>
+        <item quantity="other">%1$d carpetas</item>
+    </plurals>
 </resources>

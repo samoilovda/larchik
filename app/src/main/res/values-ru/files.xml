@@ -93,6 +93,12 @@
     <string name="choose_another">Выбери другую папку</string>
     <string name="recent_folders">Недавние папки</string>
     <string name="copy_path">Скопировать полный путь</string>
-    <string name="folder_summary">%1$s без подпапок · %2$s</string>
+    <string name="folder_summary">%1$s, %2$s · %3$s · свободно %4$s</string>
     <string name="byte_size">%1$s\u00a0Б</string>
+    <plurals name="folders">
+        <item quantity="one">%1$d папка</item>
+        <item quantity="few">%1$d папки</item>
+        <item quantity="many">%1$d папок</item>
+        <item quantity="other">%1$d папки</item>
+    </plurals>
 </resources>
