@@ -211,4 +211,5 @@
     <string name="two_panels">Dos paneles</string>
     <string name="active_panel">Panel activo</string>
     <string name="up_level">Subir un nivel</string>
+    <string name="turn_screen">Girar la pantalla</string>
 </resources>

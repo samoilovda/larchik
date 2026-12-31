@@ -214,4 +214,5 @@
     <string name="two_panels">Две панели</string>
     <string name="active_panel">Активная панель</string>
     <string name="up_level">На уровень выше</string>
+    <string name="turn_screen">Повернуть экран</string>
 </resources>

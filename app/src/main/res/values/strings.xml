@@ -208,4 +208,5 @@
     <string name="two_panels">Show two panes</string>
     <string name="active_panel">Active pane</string>
     <string name="up_level">Up one level</string>
+    <string name="turn_screen">Turn the screen</string>
 </resources>

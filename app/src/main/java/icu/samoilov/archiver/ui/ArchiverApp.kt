@@ -44,20 +44,23 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         // What was on screen stays there until the next folder is read: an empty screen in between would blink.
         var home by remember { mutableStateOf(folder == null) }
         if (folder == null || model.page.files != null) SideEffect { home = folder == null }
-        when {
-            model.about -> AboutScreen { model.about = false }
-            picker != null -> PickerScreen(model, picker, host)
-            viewing is ArchiverModel.Pictures -> PicturesScreen(model, viewing, host)
-            viewing is ArchiverModel.Document -> DocumentScreen(model, viewing, host)
-            viewing is ArchiverModel.Page -> PageScreen(model, viewing, host)
-            // One archive needs no access to all the files: it is read from a copy and goes to Downloads.
-            !model.hasAccess && result == null && archive == null && folder == null -> Access(askAccess, model::openUri) { model.receive(it, compress = true) }
-            result != null -> ResultScreen(model, result, host)
-            archive == null && inside != null -> InsideScreen(model, inside, host)
-            archive == null && folder != null && model.actions.trash != null -> TrashScreen(model, host)
-            archive == null && folder != null && home && model.page.files == null && !slow(folder, HOLD) -> HomeScreen(model, host)
-            folder != null || archive != null -> Browser(model, host, archive)
-            else -> HomeScreen(model, host)
+        Box(Modifier.fillMaxSize()) {
+            when {
+                model.about -> AboutScreen { model.about = false }
+                picker != null -> PickerScreen(model, picker, host)
+                viewing is ArchiverModel.Pictures -> PicturesScreen(model, viewing, host)
+                viewing is ArchiverModel.Document -> DocumentScreen(model, viewing, host)
+                viewing is ArchiverModel.Page -> PageScreen(model, viewing, host)
+                // One archive needs no access to all the files: it is read from a copy and goes to Downloads.
+                !model.hasAccess && result == null && archive == null && folder == null -> Access(askAccess, model::openUri) { model.receive(it, compress = true) }
+                result != null -> ResultScreen(model, result, host)
+                archive == null && inside != null -> InsideScreen(model, inside, host)
+                archive == null && folder != null && model.actions.trash != null -> TrashScreen(model, host)
+                archive == null && folder != null && home && model.page.files == null && !slow(folder, HOLD) -> HomeScreen(model, host)
+                folder != null || archive != null -> Browser(model, host, archive)
+                else -> HomeScreen(model, host)
+            }
+            TurnButton()
         }
         Dialogs(model)
         FileDialogs(model)

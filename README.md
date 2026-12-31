@@ -15,6 +15,7 @@ An archiver and file manager for Android that reads old file names. [По-рус
 - **Shows** pictures, PDF and texts itself, in old encodings too, and saves such texts in UTF-8.
 - **Files**: move, copy, rename, search, sorting folders by size, comparing checksums, a trash that keeps things for 30 days, extracted archives too. Merging folders never replaces a file. When files go to another storage, the original is deleted only after the copy has been checked.
 - **Two panes** appear in windows at least 700 dp wide. The toolbar remembers your choice of one or two panes. Each pane keeps its folder, search, selection and scroll position. A check mark shows the active pane, which stays visible in a narrow window.
+- **Turn the screen with the rotation locked**: turn the device, and a button offers to turn Larchik after it.
 - **Press, hold and drag** a file or a selection into the other pane or onto a folder row. Choose Move or Copy after dropping. Dragging from an archive extracts just those files and folders. The toolbar arrows send a selection straight to the other pane. Dropping onto a folder row also works in a single pane.
 - **Drag between apps** in split screen to copy files. Larchik grants read access only to the files you drag out. Folders, archive entries and large selections (over 100 files or too many bytes in their addresses) stay in Larchik.
 - **Select photos while viewing** to extract or compress them together. Phone searches show 500 more results at a time. Select all applies to the results on screen.
