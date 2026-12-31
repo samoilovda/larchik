@@ -10,3 +10,4 @@ if [ ! -x "$root/build/7zz-mac/7zz" ]; then
   make -C "$root/third_party/7zip/CPP/7zip/Bundles/Alone2" -j8 -f ../../cmpl_mac_arm64.mak O="$root/build/7zz-mac" > "$root/build/7zz-mac/build.log" 2>&1
 fi
 python3 "$root/tests/core/compare.py" "$CARGO_TARGET_DIR/release/archiver-core" "$root/build/7zz-mac/7zz" "$root/build/compare"
+python3 "$root/tests/core/revise.py" "$CARGO_TARGET_DIR/release/archiver-core" "$root/build/7zz-mac/7zz" "$root/build/compare"
