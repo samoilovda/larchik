@@ -53,12 +53,12 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
     val switch = @Composable {
         if (both && active.selected.isNotEmpty() && model.actions.carried == null) {
             val transfer = remember(active, active.selected, active.archive) { Transfer(active, active.selected) }
-            model.panels.other.destination(transfer)?.let { into ->
+            model.panels.other.destination(transfer)?.let {
                 val right = active === model.panels.both.first()
-                if (open != null) Across(R.string.extract_all, R.string.extract_other, right) { model.unpackInto(transfer, into) }
+                if (open != null) Across(R.string.extract_all, R.string.extract_other, right) { model.across(transfer, true) }
                 else {
-                    Across(R.string.copy, R.string.copy_other, right) { model.actions.put(transfer.files, into, true, active) }
-                    Across(R.string.move, R.string.move_other, right) { model.actions.put(transfer.files, into, false, active) }
+                    Across(R.string.copy, R.string.copy_other, right) { model.across(transfer, true) }
+                    Across(R.string.move, R.string.move_other, right) { model.across(transfer, false) }
                 }
             }
         }
@@ -158,12 +158,7 @@ private fun Path(model: ArchiverModel, panel: Panel, modifier: Modifier, tools: 
         val parent = folder?.let(model::up)
         if (parent != null || open != null) IconButton({
             model.activate(panel)
-            when {
-                open == null -> parent?.let { model.browse(it) }
-                open.path.isNotEmpty() -> model.goTo(open.path.substringBeforeLast('/', ""))
-                open.outer != null -> model.goOut(open.outer)
-                else -> { model.dropPicked(); model.find(null); model.back(split = true) }
-            }
+            model.upLevel(split = true)
         }) {
             Icon(Icons.Outlined.ArrowUpward, stringResource(R.string.up_level))
         } else if (folder != null) BackButton { model.activate(panel); model.back(split = true) }

@@ -62,13 +62,13 @@ private fun RoomScreen(model: ArchiverModel, tool: Tools.RoomView, snackbar: @Co
             LazyColumn(Modifier.fillMaxSize()) {
                 if (files) items(found?.biggest.orEmpty(), key = { it.file.path }) { item ->
                     Share(item.size, total) {
-                        FileRow(item.file.name, false, item.file.parentFile!!.toRelativeString(tool.folder), size(context, item.size)) { model.tools.show(item.file) }
+                        FileRow(item.file.name, false, item.file.parentFile!!.toRelativeString(tool.folder), size = size(context, item.size)) { model.tools.show(item.file) }
                     }
                 } else {
                     items(sizes.entries.sortedByDescending { it.value ?: -1 }, key = { it.key.path }) { (file, bytes) ->
                         val folder = bytes == null || file in found!!.folders
                         Share(bytes ?: 0, total) {
-                            FileRow(file.name, folder, if (bytes == null) stringResource(R.string.no_entry) else if (total > 0) "${bytes * 100 / total} %" else "", bytes?.let { size(context, it) }.orEmpty()) {
+                            FileRow(file.name, folder, if (bytes == null) stringResource(R.string.no_entry) else if (total > 0) "${bytes * 100 / total} %" else "", size = bytes?.let { size(context, it) }.orEmpty()) {
                                 if (folder && bytes != null) model.tools.room(file) else if (bytes != null) model.tools.show(file)
                             }
                         }
@@ -213,6 +213,7 @@ private fun Rule(rule: Renames.Rule, change: (Renames.Rule) -> Unit) = Column(Mo
     pair({ field(R.string.rule_find, rule.find, it) { text -> change(rule.copy(find = text)) } }, { field(R.string.rule_replace, rule.replace, it) { text -> change(rule.copy(replace = text)) } })
     pair({ field(R.string.rule_before, rule.prefix, it) { text -> change(rule.copy(prefix = text)) } }, { field(R.string.rule_after, rule.suffix, it) { text -> change(rule.copy(suffix = text)) } })
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(rule.fresh, { change(rule.copy(fresh = !rule.fresh)) }, { Text(stringResource(R.string.rule_fresh)) })
         val counter = rule.counter
         FilterChip(counter != null, { change(rule.copy(counter = if (counter == null) Renames.Counter(digits = 3) else null)) }, { Text(stringResource(R.string.rule_number)) })
         for ((case, label) in listOf(Renames.Case.Lower to R.string.rule_lower, Renames.Case.Upper to R.string.rule_upper, Renames.Case.First to R.string.rule_first))

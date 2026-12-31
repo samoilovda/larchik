@@ -51,26 +51,41 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         var home by remember(model.active) { mutableStateOf(model.active.start) }
         if (folder == null || model.page.files != null) SideEffect { home = model.active.start }
         val bottom = remember { mutableIntStateOf(0) }
-        CompositionLocalProvider(LocalBottomHeight provides bottom) { Box(Modifier.fillMaxSize()) {
-            when {
-                model.about -> AboutScreen { model.about = false }
-                picker != null -> PickerScreen(model, picker, host)
-                tool != null -> ToolScreen(model, tool, host)
-                viewing is ArchiverModel.Pictures -> PicturesScreen(model, viewing, host)
-                viewing is ArchiverModel.Document -> DocumentScreen(model, viewing, host)
-                viewing is ArchiverModel.Page -> PageScreen(model, viewing, host)
-                // One archive needs no access to all the files: it is read from a copy and goes to Downloads.
-                !model.hasAccess && result == null && archive == null && folder == null -> Access(askAccess, model::openUri) { model.receive(it, compress = true) }
-                result != null -> ResultScreen(model, result, host)
-                archive == null && inside != null -> InsideScreen(model, inside, host)
-                archive == null && folder != null && model.actions.trash != null -> TrashScreen(model, host)
-                !both && archive == null && (folder == null || home && model.selected.isEmpty() && model.page.files == null && !slow(folder, HOLD)) -> HomeScreen(model, host, wide)
-                else -> Browser(model, host, wide)
+        val keys = remember { Keys() }
+        val screen = when {
+            model.about || picker != null || tool != null || model.choosing -> Screen.Blocked
+            viewing is ArchiverModel.Pictures -> Screen.Pictures
+            viewing is ArchiverModel.Document -> Screen.Pdf
+            viewing is ArchiverModel.Page -> Screen.Text
+            result != null -> Screen.Blocked
+            archive != null -> Screen.Archive
+            inside != null -> Screen.Hits
+            model.actions.trash != null || !model.hasAccess -> Screen.Blocked
+            folder == null -> Screen.Recent
+            else -> Screen.Files
+        }
+        CompositionLocalProvider(LocalBottomHeight provides bottom, LocalKeys provides keys) {
+            Box(Modifier.fillMaxSize().keyboard(model, keys, model.panels.visible(both).size == 2, screen)) {
+                when {
+                    model.about -> AboutScreen { model.about = false }
+                    picker != null -> PickerScreen(model, picker, host)
+                    tool != null -> ToolScreen(model, tool, host)
+                    viewing is ArchiverModel.Pictures -> PicturesScreen(model, viewing, host)
+                    viewing is ArchiverModel.Document -> DocumentScreen(model, viewing, host)
+                    viewing is ArchiverModel.Page -> PageScreen(model, viewing, host)
+                    // One archive needs no access to all the files: it is read from a copy and goes to Downloads.
+                    !model.hasAccess && result == null && archive == null && folder == null -> Access(askAccess, model::openUri) { model.receive(it, compress = true) }
+                    result != null -> ResultScreen(model, result, host)
+                    archive == null && inside != null -> InsideScreen(model, inside, host)
+                    archive == null && folder != null && model.actions.trash != null -> TrashScreen(model, host)
+                    !both && archive == null && (folder == null || home && model.selected.isEmpty() && model.page.files == null && !slow(folder, HOLD)) -> HomeScreen(model, host, wide)
+                    else -> Browser(model, host, wide)
+                }
+                TurnButton()
             }
-            TurnButton()
-        } }
-        Dialogs(model)
-        FileDialogs(model)
+            Dialogs(model)
+            FileDialogs(model)
+        }
     }
 }
 

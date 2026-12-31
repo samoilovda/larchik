@@ -18,7 +18,7 @@
     <string name="rename_do">Переименовать: %1$d</string>
     <string name="renaming">Переименовываю…</string>
     <string name="renamed">Переименовано: %1$d</string>
-    <string name="names_undo">Вернуть прежние имена</string>
+    <string name="names_undo">Вернуть имена</string>
     <string name="names_wrong">Имён с ошибкой: %1$d</string>
     <string name="names_changed">Файлы за это время изменились. Проверь новые имена ещё раз.</string>
     <string name="names_back">Переименовать не получилось, у всех файлов прежние имена. %1$s</string>
@@ -33,6 +33,7 @@
     <string name="rule_replace">Заменить на</string>
     <string name="rule_before">Добавить в начало</string>
     <string name="rule_after">Добавить в конец</string>
+    <string name="rule_fresh">Без старого имени</string>
     <string name="rule_number">Номера</string>
     <string name="rule_from">Первый номер</string>
     <string name="rule_digits">Цифр в номере</string>

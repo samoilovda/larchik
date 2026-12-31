@@ -34,6 +34,8 @@ object Renames {
         val find: String = "", val replace: String = "", val ignoreCase: Boolean = false,
         val prefix: String = "", val suffix: String = "", val counter: Counter? = null,
         val case: Case? = null, val date: Date? = null, val extension: Boolean = false,
+        /** The old name goes: only what is added stays. */
+        val fresh: Boolean = false,
     ) {
         private val format = DateTimeFormatter.ofPattern(if (date == Date.Time) "yyyy-MM-dd_HH-mm" else "yyyy-MM-dd", Locale.ROOT)
 
@@ -50,7 +52,10 @@ object Renames {
             }
             val stamp = if (date == null) "" else format.format(Instant.ofEpochMilli(
                 Files.getLastModifiedTime(file.toPath(), NOFOLLOW_LINKS).toMillis()).atZone(ZoneId.systemDefault()))
-            return prefix + stem + suffix + counter?.at(index).orEmpty() + stamp + file.name.drop(end)
+            var name = prefix + (if (fresh) "" else stem) + suffix
+            for (part in listOf(counter?.at(index).orEmpty(), stamp)) if (part.isNotEmpty())
+                name += (if (name.isEmpty() || name.last() in " _-.()[]") "" else "_") + part
+            return name + file.name.drop(end)
         }
     }
 

@@ -421,7 +421,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     fun browse(at: File = root, choose: Boolean = false) {
         if (at != folder) { page = FolderPage(); weights = emptyMap(); counts = emptyMap(); actions.leave() }
-        revealed = null
+        revealed = folder?.takeIf { up(it) == at }
         // Back up, the list is where it was left. Down again, it starts from the top.
         if (folder?.startsWith(at) != true && !(at == root && folder != null)) lists.remove(at.path)
         folder = at
@@ -812,13 +812,35 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             // On the way through folders the choice is not to be lost.
             selected.isNotEmpty() && (!choosing || at == root) -> selected = emptySet()
             open?.finding != null -> find(null)
-            open != null && open.path.isNotEmpty() -> archive = open.copy(path = open.path.substringBeforeLast('/', ""))
+            open != null && open.path.isNotEmpty() -> goTo(open.path.substringBeforeLast('/', ""))
             open != null -> { active.leave(open); refresh(); tidy() }
             at == root -> { panels.backFromRoot(split); refresh() }
             at != null -> browse(up(at) ?: root, choosing)
             else -> return false
         }
         return true
+    }
+
+    internal fun upLevel(split: Boolean) {
+        val open = archive
+        val at = folder
+        when {
+            open != null && open.path.isNotEmpty() -> goTo(open.path.substringBeforeLast('/', ""))
+            open?.outer != null -> goOut(open.outer)
+            open != null -> { dropPicked(); find(null); back(split) }
+            at != null -> {
+                val parent = up(at)
+                if (parent != null) browse(parent, choosing)
+                else { dropPicked(); actions.endSearch(); back(split) }
+            }
+        }
+    }
+
+    internal fun across(transfer: Transfer, copy: Boolean) {
+        if (transfer.from !== active || actions.carried != null) return
+        val into = panels.other.destination(transfer) ?: return
+        if (transfer.archive == null) actions.put(transfer.files, into, copy, active)
+        else if (copy) unpackInto(transfer, into)
     }
 
     /** What to look for in the open archive, null to stop. */
@@ -833,6 +855,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     /** To a folder further up in the same archive. */
     fun goTo(path: String) {
         archive?.let { if (!it.path.startsWith("$path/") && path.isNotEmpty()) lists.remove("${it.source}/$path") }
+        revealed = archive?.path?.takeIf { it.isNotEmpty() && it.substringBeforeLast('/', "") == path }?.let(::File)
         archive = archive?.copy(path = path, finding = null)
         selected = emptySet()
     }

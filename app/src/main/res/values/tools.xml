@@ -18,7 +18,7 @@
     <string name="rename_do">Rename: %1$d</string>
     <string name="renaming">Renaming…</string>
     <string name="renamed">Renamed: %1$d</string>
-    <string name="names_undo">Old names back</string>
+    <string name="names_undo">Undo</string>
     <string name="names_wrong">Names that will not do: %1$d</string>
     <string name="names_changed">The files have changed meanwhile. Look at the new names again.</string>
     <string name="names_back">Renaming failed, all the files have their old names. %1$s</string>
@@ -33,6 +33,7 @@
     <string name="rule_replace">Replace with</string>
     <string name="rule_before">Put before</string>
     <string name="rule_after">Put after</string>
+    <string name="rule_fresh">Without the old name</string>
     <string name="rule_number">Numbers</string>
     <string name="rule_from">First number</string>
     <string name="rule_digits">Digits</string>

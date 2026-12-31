@@ -18,7 +18,7 @@
     <string name="rename_do">Renombrar: %1$d</string>
     <string name="renaming">Renombrando…</string>
     <string name="renamed">Renombrados: %1$d</string>
-    <string name="names_undo">Volver a los nombres anteriores</string>
+    <string name="names_undo">Deshacer</string>
     <string name="names_wrong">Nombres que no sirven: %1$d</string>
     <string name="names_changed">Los archivos han cambiado mientras tanto. Revisa los nombres otra vez.</string>
     <string name="names_back">No se pudo renombrar, todos los archivos conservan su nombre. %1$s</string>
@@ -33,6 +33,7 @@
     <string name="rule_replace">Cambiar por</string>
     <string name="rule_before">Añadir delante</string>
     <string name="rule_after">Añadir al final</string>
+    <string name="rule_fresh">Sin el nombre antiguo</string>
     <string name="rule_number">Números</string>
     <string name="rule_from">Primer número</string>
     <string name="rule_digits">Cifras</string>

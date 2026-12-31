@@ -25,6 +25,9 @@ import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -119,6 +122,7 @@ internal class Drag(private val model: ArchiverModel, private val panel: Panel, 
     fun Modifier.source(view: View) = pointerInput(this@Drag) {
         awaitEachGesture {
             val down = awaitFirstDown(false, PointerEventPass.Initial)
+            if (currentEvent.buttons.isSecondaryPressed || currentEvent.keyboardModifiers.isCtrlPressed || currentEvent.keyboardModifiers.isShiftPressed) return@awaitEachGesture
             val path = hit(down.position + bounds.topLeft) ?: return@awaitEachGesture
             if (panel.archive == null && File(path) !in (panel.search?.info ?: panel.page.info)) return@awaitEachGesture
             val archive = panel.archive

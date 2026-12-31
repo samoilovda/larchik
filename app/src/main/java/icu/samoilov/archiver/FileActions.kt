@@ -23,6 +23,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
 import java.security.MessageDigest
 
 /** What can be done to the files in "All files". The work itself is in [Disk] and [Trash]. */
@@ -177,19 +179,60 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     fun rename(file: File, name: String): String? = when {
         system(file) -> app.getString(R.string.system_folder)
         !Disk.allowed(name) -> app.getString(R.string.bad_name)
-        else -> try {
-            if (Disk.rename(file, name)) { model.media.changed(file, file.resolveSibling(name)); model.dropPicked(); model.changed(); null } else app.getString(R.string.exists)
-        } catch (_: IOException) { app.getString(R.string.not_renamed) }
+        else -> {
+            model.work(R.string.rename) {
+                val at = folder
+                val query = search
+                val renamed = try { withContext(Dispatchers.IO) { Disk.rename(file, name) } }
+                catch (_: IOException) { throw ArchiveError(app.getString(R.string.not_renamed)) }
+                if (!renamed) throw ArchiveError(app.getString(R.string.exists))
+                val target = file.resolveSibling(name)
+                model.media.changed(file, target)
+                if (folder == at && search === query && archive == null) {
+                    selected = emptySet()
+                    if (at != null) revealed = target
+                }
+            }
+            null
+        }
     }
 
     fun newFolder(name: String): String? {
-        val made = model.folder?.resolve(name) ?: return null
-        return when {
-            !Disk.allowed(name) -> app.getString(R.string.bad_name)
-            made.exists() -> app.getString(R.string.exists)
-            made.mkdir() -> { model.browse(made, model.choosing); model.changed(); null }
-            else -> app.getString(R.string.no_folder)
+        val at = model.folder ?: return null
+        if (!Disk.allowed(name)) return app.getString(R.string.bad_name)
+        val made = at.resolve(name)
+        model.work(R.string.new_folder) {
+            val query = search
+            withContext(Dispatchers.IO) {
+                val part = model.temporary(at)
+                if (!part.mkdir()) throw ArchiveError(app.getString(R.string.no_folder))
+                try {
+                    ensureActive()
+                    Files.move(part.toPath(), made.toPath())
+                } catch (_: FileAlreadyExistsException) { throw ArchiveError(app.getString(R.string.exists)) }
+                finally { model.discard(part, true) }
+            }
+            if (model.active === this && folder == at && search === query && archive == null) model.browse(made, choosing)
         }
+        return null
+    }
+
+    // One piece of an archive alone is of no use: they go together.
+    internal var confirmRecent by mutableStateOf<Pair<Boolean, List<File>>?>(null)
+
+    internal fun checkRecent(share: Boolean) {
+        val panel = model.active
+        val picked = panel.selected
+        model.viewModelScope.launch {
+            val files = withContext(Dispatchers.IO) { Storage.pieces(picked.map(::File)) }
+            if (model.active !== panel || !panel.start || panel.selected != picked || panel.inside != null || model.busy != null) return@launch
+            if (files.size > picked.size) confirmRecent = share to files else recent(share, files)
+        }
+    }
+
+    internal fun recent(share: Boolean, files: List<File>) {
+        confirmRecent = null
+        if (share) model.shareSelected(files) else throwAway(files)
     }
 
     // --- the trash

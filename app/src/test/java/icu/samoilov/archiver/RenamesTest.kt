@@ -20,12 +20,21 @@ class RenamesTest {
         val rule = Renames.Rule("a", "d", true, "[", "]", Renames.Counter(2, 3, 2), Renames.Case.Upper)
         assertEquals(listOf("[DB]002.X", "[OTHER]004"), Renames.plan(listOf(a, b), rule).map { it.name })
         a.setLastModified(LocalDateTime.of(2020, 1, 2, 3, 4).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
-        assertEquals("Ab2020-01-02_03-04.X", Renames.plan(listOf(a), Renames.Rule(date = Renames.Date.Time)).single().name)
+        assertEquals("Ab_2020-01-02_03-04.X", Renames.plan(listOf(a), Renames.Rule(date = Renames.Date.Time)).single().name)
         assertEquals("ab.x", Renames.plan(listOf(a), Renames.Rule(case = Renames.Case.Lower, extension = true)).single().name)
         for ((name, problem) in listOf("" to Empty, "x?" to Forbidden, "я".repeat(128) to LongName, "TAKEN" to Taken))
             assertEquals(problem, Renames.plan(mapOf(a to name)).single().problem)
         val rows = Renames.plan(mapOf(a to "Other", b to "other"))
         assertTrue(rows.last().unchanged && rows.all { it.problem == Group })
+    }
+
+    @Test fun newNameWithNumber() = runBlocking<Unit> {
+        val files = listOf("DSC1.jpg", "DSC2.jpg").map(folder::newFile)
+        fun names(rule: Renames.Rule) = runBlocking { Renames.plan(files, rule).map { it.name } }
+        val counter = Renames.Counter(digits = 3)
+        assertEquals(listOf("Trip 001.jpg", "Trip 002.jpg"), names(Renames.Rule(prefix = "Trip ", fresh = true, counter = counter)))
+        assertEquals(listOf("001.jpg", "002.jpg"), names(Renames.Rule(fresh = true, counter = counter)))
+        assertEquals(listOf("DSC1_001.jpg", "DSC2_002.jpg"), names(Renames.Rule(counter = counter)))
     }
 
     @Test fun failureAtEveryMove() = runBlocking<Unit> {
