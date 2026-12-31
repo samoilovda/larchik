@@ -4,6 +4,7 @@
 //! archiver-core list FILE              stdin: password
 //! archiver-core extract FILE DIR       stdin: password, then "index TAB path" for each entry
 //! archiver-core test FILE              the same, and nothing is written
+//! archiver-core revise SOURCE TARGET   stdin: empty password, then "keep TAB index" or "add TAB path TAB name"
 //! archiver-core create TARGET LEVEL SIZE   stdin: password, then a path on each line
 //!     Level 0 only stores. SIZE cuts the archive into TARGET.001, TARGET.002 and so on, 0 does not.
 //!
@@ -14,6 +15,7 @@
 mod create;
 mod out;
 mod proto;
+mod revise;
 mod sevenz;
 mod tarball;
 mod time;
@@ -49,7 +51,7 @@ fn format(file: &mut File) -> Result<Format, Fail> {
 fn run() -> Result<bool, Fail> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let input = Input::read()?;
+    let input = Input::read(args.first() == Some(&"revise"))?;
     match args[..] {
         ["list", path] => {
             let mut file = File::open(path)?;
@@ -75,13 +77,17 @@ fn run() -> Result<bool, Fail> {
             out.finish();
             Ok(out.whole)
         }
+        ["revise", source, target] => {
+            revise::run(Path::new(source), Path::new(target), input)?;
+            Ok(true)
+        }
         ["create", target, level, size] => {
             let level = level.parse().map_err(|_| Fail::Broken("bad level".into()))?;
             let size = size.parse().map_err(|_| Fail::Broken("bad size".into()))?;
             create::create(Path::new(target), level, size, &input.password, &input.lines)?;
             Ok(true)
         }
-        _ => Err(Fail::Broken("usage: archiver-core list|extract|test|create".into())),
+        _ => Err(Fail::Broken("usage: archiver-core list|extract|test|create|revise".into())),
     }
 }
 

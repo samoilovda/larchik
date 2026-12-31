@@ -1,6 +1,7 @@
 package icu.samoilov.archiver.engine
 
 import icu.samoilov.archiver.Disk.fill
+import icu.samoilov.archiver.Revision
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -125,6 +126,8 @@ class Archiver(programs: File, cache: File, languages: () -> List<String>) {
         fun starts(vararg mark: Int) = head.size >= mark.size && mark.indices.all { head[it].toInt() and 0xFF == mark[it] }
         return archive.core == Archive.Core.Rust && (starts(0x1F, 0x8B) || starts(0x42, 0x5A, 0x68) || starts(0xFD, 0x37, 0x7A, 0x58, 0x5A))
     }
+
+    suspend fun revise(revision: Revision, target: File, progress: (Step) -> Unit) = rust.revise(revision, target, progress)
 
     /**
      * @param level 0 only stores, 1 to 9 compress

@@ -3,6 +3,10 @@ package icu.samoilov.archiver.engine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import icu.samoilov.archiver.Storage
+import icu.samoilov.archiver.Revision
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.nio.file.Files
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -65,6 +69,32 @@ class RustCore(private val program: Program, private val languages: () -> List<S
             PASSWORD -> throw PasswordNeeded(archive.password != null)
             else -> problems.distinct().ifEmpty { listOf(error(result, problems, false).message!!) }
         }
+    }
+
+    suspend fun revise(revision: Revision, target: File, progress: (Step) -> Unit) = withContext(Dispatchers.IO) {
+        revision.reason?.let { throw Revision.Refused(it) }
+        val lines = revision.rows.mapNotNull { row ->
+            currentCoroutineContext().ensureActive()
+            when (row.state) {
+                Revision.State.Removed -> null
+                Revision.State.Same -> "keep\t${row.entry.index}"
+                else -> "add\t${escape(row.source!!.path)}\t${escape(row.entry.path)}"
+            }
+        }
+        val problems = mutableListOf<String>()
+        // A killed process cannot clean up its own work.
+        val part = Files.createTempDirectory(target.absoluteFile.parentFile!!.toPath(), ".larchik-").toFile()
+        val copy = part.resolve("copy.zip")
+        try {
+            val result = run(listOf("revise", revision.archive.file.absolutePath, copy.path), null, lines) { fields ->
+                if (fields[0] == "P") progress(step(fields)) else if (fields[0] == "X") problems += fields[1]
+            }
+            Revision.Reason.entries.find { it.code == result.code }?.let { throw Revision.Refused(it) }
+            if (result.code != DONE) throw error(result, problems, false)
+            currentCoroutineContext().ensureActive()
+            Files.move(copy.toPath(), target.toPath())
+            Unit
+        } finally { part.deleteRecursively() }
     }
 
     suspend fun create(target: File, sources: List<File>, level: Int, password: String?, piece: Long = 0, progress: (Step) -> Unit) {

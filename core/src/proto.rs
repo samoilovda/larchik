@@ -9,7 +9,7 @@
 //! `L name` - a link left out, `X text` - a problem.
 //!
 //! Exit codes: 0 done, 1 done but for the problems listed, 2 the password is missing or wrong,
-//! 3 not an archive this program reads, 4 failed.
+//! 3 not an archive this program reads, 4 failed, 5 to 12 see revise.rs.
 
 use std::io::{self, Read, Write};
 
@@ -18,6 +18,7 @@ pub enum Fail {
     /// Another program may read it.
     Foreign(String),
     Broken(String),
+    Revision(u8, &'static str),
 }
 
 impl Fail {
@@ -26,12 +27,14 @@ impl Fail {
             Fail::Password => 2,
             Fail::Foreign(_) => 3,
             Fail::Broken(_) => 4,
+            Fail::Revision(code, _) => *code,
         }
     }
 
     pub fn text(&self) -> Option<&str> {
         match self {
             Fail::Password => None,
+            Fail::Revision(_, text) => Some(text),
             Fail::Foreign(text) | Fail::Broken(text) => Some(text),
         }
     }
@@ -49,17 +52,18 @@ pub struct Input {
 }
 
 impl Input {
-    pub fn read() -> Result<Self, Fail> {
+    pub fn read(revise: bool) -> Result<Self, Fail> {
         let mut text = String::new();
         io::stdin().read_to_string(&mut text)?;
         let mut lines = text.lines();
         let password = unescape(lines.next().unwrap_or(""));
-        // Only the last field can hold anything special, so the tab before it stays a separator.
-        Ok(Self { password, lines: lines.map(unescape).collect() })
+        // In revise even the middle field can contain a tab. Split before unescaping it.
+        let lines = lines.map(|line| if revise { line.to_owned() } else { unescape(line) }).collect();
+        Ok(Self { password, lines })
     }
 }
 
-fn unescape(text: &str) -> String {
+pub fn unescape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
