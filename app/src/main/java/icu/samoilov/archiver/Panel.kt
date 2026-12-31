@@ -31,6 +31,7 @@ internal class Panel {
     fun list(of: String) = lists.getOrPut(of, ::LazyListState)
 
     var archive by mutableStateOf<ArchiverModel.OpenArchive?>(null)
+    val start get() = folder == null && archive == null
     val nested = NestedPasswords()
     val innerPaths = HashMap<File, String>()
     var flat by mutableStateOf(false)
@@ -38,6 +39,14 @@ internal class Panel {
 
     val copies = mutableSetOf<File>()
     fun forget() { nested.clear(); innerPaths.clear(); copies.clear() }
+
+    fun leave(open: ArchiverModel.OpenArchive) {
+        archive = open.outer
+        flat = false
+        if (open.outer == null) { forget(); return }
+        val key = innerPaths.remove(open.source) ?: return
+        open.content.password?.let { nested.save(open.outer.source, key, it) }
+    }
 
     fun question(wrong: Boolean, retry: (String) -> Unit): ArchiverModel.AskPassword {
         // Nobody has typed the one that did not fit.
@@ -58,4 +67,17 @@ internal class Panels {
     val both = listOf(Panel(), Panel())
     var active by mutableStateOf(both.first())
     val other get() = if (active === both.first()) both.last() else both.first()
+
+    private val needsFolder get() = active.start && other.start
+    fun visible(split: Boolean) = if (split && !needsFolder) both else listOf(active)
+
+    fun showOther(folder: File): Panel? {
+        if (!needsFolder) return null
+        return other.apply { selected = emptySet(); this.folder = folder }
+    }
+
+    fun backFromRoot(split: Boolean) {
+        if (split && other.start) active = other
+        else { active.folder = null; active.choosing = false }
+    }
 }

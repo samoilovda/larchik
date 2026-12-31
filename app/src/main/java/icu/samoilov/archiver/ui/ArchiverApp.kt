@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import icu.samoilov.archiver.ArchiverModel
@@ -25,10 +27,13 @@ internal const val HOLD = 150L
 fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) {
     LarchikTheme {
         val snackbar = remember { SnackbarHostState() }
+        val window = LocalWindowInfo.current.containerSize
+        val wide = with(LocalDensity.current) { window.width.toDp() >= 700.dp } && model.hasAccess && !model.choosing && model.inside == null
+        val both = wide && model.two
         LaunchedEffect(model.message) { model.message?.let { snackbar.showSnackbar(it); model.message = null } }
         BackHandler(enabled = handleBack(model.canGoBack, model.busy != null, Build.VERSION.SDK_INT)) {
             when {
-                model.busy == null -> model.back()
+                model.busy == null -> model.back(both)
                 !model.canGoBack -> leave()
                 model.busy == R.string.opening -> model.cancel()
             }
@@ -42,8 +47,8 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         val result = model.result
         val viewing = model.viewing
         // What was on screen stays there until the next folder is read: an empty screen in between would blink.
-        var home by remember { mutableStateOf(folder == null) }
-        if (folder == null || model.page.files != null) SideEffect { home = folder == null }
+        var home by remember(model.active) { mutableStateOf(model.active.start) }
+        if (folder == null || model.page.files != null) SideEffect { home = model.active.start }
         val bottom = remember { mutableIntStateOf(0) }
         CompositionLocalProvider(LocalBottomHeight provides bottom) { Box(Modifier.fillMaxSize()) {
             when {
@@ -57,9 +62,8 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
                 result != null -> ResultScreen(model, result, host)
                 archive == null && inside != null -> InsideScreen(model, inside, host)
                 archive == null && folder != null && model.actions.trash != null -> TrashScreen(model, host)
-                archive == null && folder != null && home && model.page.files == null && !slow(folder, HOLD) -> HomeScreen(model, host)
-                folder != null || archive != null -> Browser(model, host, archive)
-                else -> HomeScreen(model, host)
+                !both && archive == null && (folder == null || home && model.selected.isEmpty() && model.page.files == null && !slow(folder, HOLD)) -> HomeScreen(model, host, wide)
+                else -> Browser(model, host, wide)
             }
             TurnButton()
         } }

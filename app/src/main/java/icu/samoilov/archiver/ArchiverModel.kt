@@ -12,7 +12,6 @@ import android.os.LocaleList
 import android.os.SystemClock
 import android.text.format.Formatter
 import androidx.annotation.StringRes
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -249,7 +248,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     fun wrapLines(on: Boolean) { wrap = on; settings.edit().putBoolean("wrap", on).apply() }
 
-    fun sortBy(by: Order) { order = by; panels.both.forEach { it.lists.clear() }; settings.edit().putString("order", by.name).apply(); refresh() }
+    fun sortBy(by: Order) { order = by; panels.both.forEach { it.lists.keys.retainAll(setOf("")) }; settings.edit().putString("order", by.name).apply(); refresh() }
 
     internal var two by mutableStateOf(settings.getBoolean("two", true)); private set
     internal fun split(on: Boolean) { two = on; settings.edit().putBoolean("two", on).apply() }
@@ -257,11 +256,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     internal fun showOther() {
         if (restoring != null) return
-        val panel = panels.other
-        if (panel.folder != null || panel.archive != null) return
-        val last = settings.getString(panel.folderKey, null)?.let(::File)
-        panel.folder = last ?: root
-        panel.refreshPage(first = true)
+        val last = settings.getString(panels.other.folderKey, null)?.let(::File)
+        panels.showOther(last ?: root)?.refreshPage(first = true)
     }
 
     private val Panel.folderKey get() = "folder${panels.both.indexOf(this)}"
@@ -283,7 +279,13 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 quick = if (hasAccess) withContext(Dispatchers.IO) { Storage.quick(app) } else emptyList()
                 if (back && job?.isCompleted != false) sweep(unfinished)
                 if (hasAccess && (back || !cleaned)) { cleaned = true; storages().let { viewModelScope.launch { actions.cleanTrash(it) } } }
-                if (hasAccess && folder == null) recent = withContext(Dispatchers.IO) { Storage.recent(app) }
+                if (hasAccess && panels.both.any { it.start }) {
+                    val archives = withContext(Dispatchers.IO) { Storage.recent(app) }
+                    recent = archives
+                    // A file picked here may have been moved in the other pane.
+                    for (panel in panels.both) if (panel.start && panel.selected.isNotEmpty() && panel.inside == null)
+                        panel.selected = panel.selected.intersect(archives.map { it.file.path }.toSet())
+                }
             } catch (_: SecurityException) { ensureActive(); error = app.getString(R.string.no_place) }
         }
         panels.both.forEach { it.refreshPage() }
@@ -312,6 +314,12 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             } catch (_: SecurityException) { null }
             ensureActive()
             if (read == null) {
+                // Dropping the second pane back to Start would immediately try the same folder again.
+                if (first && shown == root && hasAccess) {
+                    page = FolderPage(emptyList())
+                    error = app.getString(R.string.no_place)
+                    return@launch
+                }
                 val parent = try {
                     withContext(Dispatchers.IO) {
                         if (first || !hasAccess) root else nearest(shown.parentFile ?: root, listOf(root) + Storage.cards(app).map { it.folder })
@@ -358,26 +366,13 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     private var restoring: Map<String, String>? = null
     internal fun location() = restoring ?: panels.location(app.cacheDir, picker?.folder)
 
-    private fun Panel.position(saved: Map<String, String>, key: String) {
-        val scroll = saved["scroll"] ?: return
-        val index = scroll.substringBefore(',').toIntOrNull() ?: return
-        val offset = scroll.substringAfter(',').toIntOrNull() ?: return
-        if (index >= 0 && offset >= 0) lists[key] = LazyListState(index, offset)
-    }
-
     /** A configuration change keeps this model, including any work already under way. */
     internal fun start(saved: Map<String, String>) {
         if (started) return
         started = true
         if (!hasAccess || saved.isEmpty()) return
         val locations = panels.locations(saved)
-        for ((panel, state) in locations) {
-            val path = state["folder"] ?: continue
-            panel.folder = File(path)
-            panel.choosing = state["choose"] == "1"
-            state["search"]?.let { actions.find(panel, it) }
-            if ("source" !in state) panel.position(state, if ("search" in state) "search" else path)
-        }
+        for (panel in panels.both) panel.search?.let { actions.find(panel, it.text) }
         if (locations.values.none { "source" in it }) return
         restoring = saved
         work(R.string.opening) {
@@ -440,7 +435,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** Goes to the folder the file lies in, and picks it there: so it is seen at once, and there is something to do with it. */
-    fun reveal(file: File) {
+    fun reveal(file: File, split: Boolean = false) {
+        if (split && active.start) { selected = emptySet(); activate(panels.both.last()) }
         actions.endSearch()
         browse(file.parentFile ?: root)
         selected = setOf(file.path)
@@ -797,14 +793,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     }
     fun dropPicked() { selected = emptySet() }
 
-    private fun leaving(open: OpenArchive) {
-        if (open.outer == null) { active.forget(); return }
-        val key = active.innerPaths.remove(open.source) ?: return
-        open.content.password?.let { active.nested.save(open.outer.source, key, it) }
-    }
-
     /** @return false when there is nothing left to go back from. */
-    fun back(): Boolean {
+    fun back(split: Boolean = false): Boolean {
         val open = archive
         val at = folder
         val picking = picker
@@ -816,13 +806,13 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             viewing != null -> stopViewing()
             result != null -> { result = null; refresh() }
             open != null && open.outer == null && inside?.hit != null && open.finding == null && open.path == inside?.hit?.substringBeforeLast('/', "") &&
-                (selected.isEmpty() || selected.singleOrNull() == inside?.hit) -> { selected = emptySet(); revealed = null; leaving(open); archive = null; flat = false; tidy() }
+                (selected.isEmpty() || selected.singleOrNull() == inside?.hit) -> { selected = emptySet(); revealed = null; active.leave(open); tidy() }
             // On the way through folders the choice is not to be lost.
             selected.isNotEmpty() && (!choosing || at == root) -> selected = emptySet()
             open?.finding != null -> find(null)
             open != null && open.path.isNotEmpty() -> archive = open.copy(path = open.path.substringBeforeLast('/', ""))
-            open != null -> { leaving(open); flat = false; archive = open.outer; refresh(); tidy() }
-            at == root -> { folder = null; choosing = false; refresh() }
+            open != null -> { active.leave(open); refresh(); tidy() }
+            at == root -> { panels.backFromRoot(split); refresh() }
             at != null -> browse(up(at) ?: root, choosing)
             else -> return false
         }
@@ -834,8 +824,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Back to an archive this one was found in. */
     fun goOut(to: OpenArchive) {
-        generateSequence(archive) { it.outer }.takeWhile { it !== to }.forEach(::leaving)
-        selected = emptySet(); flat = false; archive = to; refresh(); tidy()
+        generateSequence(archive) { it.outer }.takeWhile { it !== to }.forEach(active::leave)
+        selected = emptySet(); refresh(); tidy()
     }
 
     /** To a folder further up in the same archive. */

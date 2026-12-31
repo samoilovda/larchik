@@ -150,6 +150,7 @@
     <string name="save">Сохранить</string>
     <string name="page">Страница %1$d</string>
     <string name="no_page">Эта страница не открывается.</string>
+    <string name="recent">Недавние</string>
     <string name="today">Сегодня</string>
     <string name="this_week">За неделю</string>
     <string name="earlier">Раньше</string>
