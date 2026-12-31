@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.Disk
 import icu.samoilov.archiver.FileActions
@@ -535,7 +537,9 @@ internal fun RowScope.Act(action: RowAction) = Column(
     Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = action.act).heightIn(min = 48.dp).padding(4.dp), Arrangement.Center, Alignment.CenterHorizontally,
 ) {
     Icon(action.icon, null)
-    Text(stringResource(action.label), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+    // A word is not to be broken in two when the text is large.
+    Text(stringResource(action.label), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1,
+        autoSize = TextAutoSize.StepBased(7.sp, MaterialTheme.typography.labelMedium.fontSize, .5.sp))
 }
 
 @Composable
