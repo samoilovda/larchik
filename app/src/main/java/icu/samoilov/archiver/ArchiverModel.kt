@@ -31,6 +31,8 @@ import icu.samoilov.archiver.engine.SourceChanged
 import icu.samoilov.archiver.engine.Step
 import icu.samoilov.archiver.engine.TooManyFiles
 import icu.samoilov.archiver.engine.within
+import icu.samoilov.archiver.install.Installations
+import icu.samoilov.archiver.install.appFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +76,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     private val received = app.cacheDir.resolve("shared")
     val root: File = Environment.getExternalStorageDirectory()
     internal val media = Media(app)
+    internal val installs = Installations(app, this, ::tidy)
     val actions by lazy { FileActions(app, this) }
 
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -233,7 +236,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     init {
         WorkService.onCancel = ::cancel
         // Copies are of no use to a new start. What is there now goes, what comes meanwhile stays.
-        val old = listOf(opened, received, app.cacheDir.resolve("tar")).flatMap { it.listFiles().orEmpty().toList() }
+        val old = listOf(opened, received, app.cacheDir.resolve("tar")).flatMap { it.listFiles().orEmpty().toList() }.filterNot(installs::holds)
         val left = unfinished
         viewModelScope.launch {
             withContext(Dispatchers.IO) { old.forEach { it.deleteRecursively() } }
@@ -453,8 +456,10 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         choosing -> toggle(file.path)
         Storage.isArchive(file.name) -> openArchive(file)
         Preview.shows(file.name) -> look(file, actions.search?.found ?: files)
-        !show(file) -> openArchive(file)
-        else -> {}
+        else -> work(R.string.opening) {
+            val home = file.parentFile ?: root
+            if (!installs.review(file) { open(file, home, null, null) } && !show(file)) load(file, home, null, null)
+        }
     }
 
     fun openArchive(file: File) = active.openArchiveHere(file)
@@ -465,14 +470,20 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val missing = withContext(Dispatchers.IO) { Storage.gaps(file) }
             if (folder != at || archive !== previous) return@launch
-            val go = { open(file, file.parentFile ?: root, null, null) }
+            val go = { work(R.string.opening, panel = this@openArchiveHere) { inspectFile(file, file.parentFile ?: root) } }
             if (missing.isEmpty()) go() else gaps = Gaps(missing, { openArchiveHere(file) }, go)
         }
     }
 
+    private suspend fun Panel.inspectFile(file: File, home: File) {
+        if (!installs.review(file) { open(file, home, null, null) }) load(file, home, null, null)
+    }
+
+    internal fun openRestored(file: File) = active.open(file, if (file.startsWith(app.cacheDir)) Storage.downloads else file.parentFile ?: root, null, null)
+
     /** An archive another app handed over. The cores need a real file, so it is copied first. */
     fun openUri(uri: Uri) = work(R.string.opening) {
-        load(copyIn(listOf(uri)).second.single(), Storage.downloads, null, null)
+        inspectFile(copyIn(listOf(uri)).second.single(), Storage.downloads)
     }
 
     /** Files another app shared: an archive opens, the rest is to be compressed. */
@@ -482,6 +493,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val (plan, sources) = copyIn(uris, compress)
         creating = null
         cancelPicking()
+        if (!compress && sources.size == 1 && installs.review(sources.single()) { open(sources.single(), Storage.downloads, null, null) }) return@work
         if (plan.first != null) load(sources[plan.first], Storage.downloads, null, null)
         else {
             if (plan.missing.isNotEmpty()) error = app.getString(R.string.no_pieces, listed(plan.missing))
@@ -516,12 +528,16 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val tars = archives.map { it.content.file.parentFile }.toSet()
         // Files taken out to be looked at, maybe from under a password, go with the archive they came from.
         val left = received.listFiles().orEmpty().toList() + opened.listFiles().orEmpty().toList()
+        val unneeded = left.filterNot(installs::holds)
         val unused = app.cacheDir.resolve("tar").listFiles().orEmpty().filter { it.name != "search" && it !in tars }
-        viewModelScope.launch(Dispatchers.IO) { (left + unused).forEach { if (it !in needed) it.deleteRecursively() } }
+        viewModelScope.launch(Dispatchers.IO) { (unneeded + unused).forEach { if (it !in needed) it.deleteRecursively() } }
     }
 
     private fun Panel.open(source: File, home: File, password: String?, encoding: NameEncoding?, outer: OpenArchive? = null): Unit =
-        work(R.string.opening, panel = this) { load(source, home, password, encoding, outer) }
+        work(R.string.opening, panel = this) {
+            if (source.parentFile?.parentFile == received) incoming = source.parentFile
+            load(source, home, password, encoding, outer)
+        }
 
     private suspend fun Panel.load(source: File, home: File, password: String?, encoding: NameEncoding?, outer: OpenArchive? = null, saved: Map<String, String>? = null) {
         try {
@@ -737,6 +753,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             archive = open.copy(content = content)
             when {
                 file == null -> error = app.getString(R.string.no_file)
+                installs.review(file) { innerPaths[file] = entry.path; open(file, open.home, null, null, archive) } -> {}
                 Storage.isArchive(file.name) -> { innerPaths[file] = entry.path; load(file, open.home, null, null, archive) }
                 !show(file) -> message = app.getString(R.string.no_app)
             }
@@ -744,8 +761,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** @return false when no app on the phone knows such files. */
-    private fun show(file: File): Boolean = if (file.extension.equals("apk", ignoreCase = true)) false else try {
-        // Android installs apps only for those with a permission to, and this app does not want it.
+    private fun show(file: File): Boolean = if (file.appFile()) false else try {
         app.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Storage.shareable(app, file), Storage.mime(file.name))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
         true

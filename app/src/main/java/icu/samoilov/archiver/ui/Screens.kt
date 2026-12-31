@@ -40,6 +40,7 @@ import icu.samoilov.archiver.Trash
 import icu.samoilov.archiver.engine.Entry
 import icu.samoilov.archiver.engine.Listing
 import icu.samoilov.archiver.engine.NameEncoding
+import icu.samoilov.archiver.install.appFile
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -53,6 +54,9 @@ private const val FIRST = 5
 fun HomeScreen(model: ArchiverModel, snackbar: @Composable () -> Unit) = Scaffold(
     topBar = {
         if (model.selected.isNotEmpty()) PickedBar(model, model.recent.orEmpty().map { it.file.path }) {
+            model.selected.singleOrNull()?.let(::File)?.takeIf { it.appFile() }?.let { file ->
+                More { item(R.string.install, Icons.Outlined.InstallMobile) { model.openArchive(file) } }
+            }
             IconButton(model::searchInside) { Icon(Icons.Outlined.Search, stringResource(R.string.inside_archives)) }
         }
         else Bar(stringResource(R.string.app_name), null) {
@@ -211,6 +215,9 @@ internal fun ArchiveTop(model: ArchiverModel, open: ArchiverModel.OpenArchive, r
         OrderButton(model.order, model::sortBy)
         DetailsButton(detailed, model::showDetails)
         More {
+            if (open.source.appFile()) item(R.string.install, Icons.Outlined.InstallMobile) {
+                model.work(R.string.opening) { model.installs.review(open.source) {} }
+            }
             item(R.string.test, Icons.Outlined.Verified) { model.test() }
             val shared = remember(open.source) { model.shared(open.source) }
             if (shared.size > 1) item(R.string.compress_now, Icons.Outlined.FolderZip) { model.compressShared(shared) }

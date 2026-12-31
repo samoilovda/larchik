@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             // Long work shows its progress in a notification, so that is the moment to ask. After two refusals Android stays silent.
             LaunchedEffect(model.busy) {
-                val long = model.busy == R.string.extracting || model.busy == R.string.compressing
+                val long = model.busy == R.string.extracting || model.busy == R.string.compressing || model.busy == R.string.installing
                 if (long && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                     askNotifications.launch(POST_NOTIFICATIONS)
             }

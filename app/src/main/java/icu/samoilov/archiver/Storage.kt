@@ -9,6 +9,7 @@ import android.provider.OpenableColumns
 import android.text.format.Formatter
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import icu.samoilov.archiver.install.appExtensions
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -34,7 +35,7 @@ object Storage {
     }
     private val archives = setOf(
         "zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz", "tbz2", "xz", "txz", "zst", "tzst", "lzma", "z", "lzh", "lha", "arj", "cab", "iso", "001",
-    )
+    ) + appExtensions
     /** The second and later pieces of a split archive: only the first one opens. */
     private val laterPart = Regex("""\.(part0*([2-9]|1\d|[2-9]\d+|1\d\d+)\.rar|part0*[2-9]\d*\.rar|[rz]\d\d)$""", RegexOption.IGNORE_CASE)
     private val split = Regex("""\.(part\d+\.rar|001)$""", RegexOption.IGNORE_CASE)

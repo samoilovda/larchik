@@ -57,6 +57,7 @@ import icu.samoilov.archiver.Preview
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Storage
 import icu.samoilov.archiver.Trash
+import icu.samoilov.archiver.install.appFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -289,6 +290,7 @@ private fun PickedActions(model: ArchiverModel) = Bottom {
         }
         More {
             val files by produceState(false, picked) { value = withContext(Dispatchers.IO) { picked.all { File(it).isFile } } }
+            if (files && single != null && single.appFile()) item(R.string.install, Icons.Outlined.InstallMobile) { model.openArchive(single) }
             if (files && picked.all(Storage::isArchive)) item(R.string.inside_archives, Icons.Outlined.Search, model::searchInside)
             if (files) item(R.string.share, Icons.Outlined.Share) { model.shareSelected() }
             if (!files || picked.size > ArchiverModel.SHARED) item(R.string.compress_share, Icons.Outlined.Share) { model.compressSelected(share = true) }

@@ -46,6 +46,7 @@ fun goodName(name: String) = name.isNotBlank() && '/' !in name && name.trim() !=
 
 @Composable
 fun Dialogs(model: ArchiverModel) {
+    InstallDialogs(model)
     // Out of the way while a folder is being chosen for the archive.
     if (model.picker == null) model.creating?.let { CreateDialog(model, it) }
     // The work waits for the password, and its late window would cover the question.

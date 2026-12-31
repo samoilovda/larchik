@@ -7,6 +7,7 @@ An archiver and file manager for Android that reads old file names. [По-рус
 - **Names in old encodings read right.** Russian, Chinese, Japanese, Korean and some fifteen other languages are recognised from the names themselves; you can also choose by a live example.
 - **Saves such an archive with readable names**: a new ZIP beside the old one that any phone or computer reads.
 - **Opens** 7z, ZIP, tar (gz, bz2, xz, zst, lzma), RAR, ISO, CAB, ARJ, LZH and more, also in pieces and with passwords. **Creates** 7z and ZIP, also in pieces and encrypted.
+- **Installs apps** from APK, APKS (bundletool and SAI), XAPK and unencrypted APKM. Tap a file to check the package, version and size, or open it as an archive. Larchik picks the base APK, features and matching processor, screen and language files. Ambiguous sets and encrypted APKM files cannot be installed.
 - **Finds files and folders** by part of a name or a pattern like `*.pdf`. Extract the matches directly, including the contents of matching folders, or pick just a few. The app shows how much space they need. When extracting without subfolders, it uses folder names to tell files apart, such as `January — bill.pdf` and `February — bill.pdf`.
 - **Opens a set of pieces shared together** in any order (`.001`, `.part1.rar`, `.rar` with `.r00`, or `.zip` with `.z01`). It names missing pieces when a later one is present. Use **Compress** in the archive menu to pack the pieces instead. Mixed files open the creation dialog.
 - **Sharing and deleting recent archives** includes their matching pieces. If that adds files, you see both counts before you confirm. Sharing more than 100 files at once sends nothing.
@@ -24,6 +25,8 @@ An archiver and file manager for Android that reads old file names. [По-рус
 - **No internet permission.**
 
 **[Download the APK](https://github.com/samoilovda/larchik/releases)**, about 5 MB. Android 11 or newer, arm64. The interface is available in English, Russian and Spanish. On Android 13 or later you can choose the app language in Settings.
+
+Installation uses `REQUEST_INSTALL_PACKAGES` so Larchik can ask Android to install files you choose. The first time, allow this source in Android settings. Android asks you to confirm each installation. Larchik keeps the original file. `QUERY_ALL_PACKAGES` tells which version is installed already, also for apps without an icon. With XAPK, the extra OBB files of a game go to its folder; where the device does not allow it, Larchik says where they are in the archive.
 
 The certificate it is signed with has the SHA-256 `4849fee2fdf6621160eda7f5f9545454c741aca310f370d5d597dfe2c714d4a3`.
 
