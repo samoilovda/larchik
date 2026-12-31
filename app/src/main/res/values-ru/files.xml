@@ -89,7 +89,7 @@
     <string name="no_new_file">Не удалось создать файл</string>
     <string name="select_files">Выбрать файлы</string>
     <string name="restore_selected">Восстановить (%1$d)</string>
-    <string name="duplicate_here">Создать копию здесь</string>
+    <string name="duplicate_here">Сделать копию</string>
     <string name="choose_another">Выбери другую папку</string>
     <string name="recent_folders">Недавние папки</string>
     <string name="copy_path">Скопировать полный путь</string>
