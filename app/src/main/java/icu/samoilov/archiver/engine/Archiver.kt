@@ -2,12 +2,23 @@ package icu.samoilov.archiver.engine
 
 import icu.samoilov.archiver.Disk.fill
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.BasicFileAttributes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 class PasswordNeeded(val wrong: Boolean) : Exception()
 /** @property onlyLinks nothing is wrong but the links: phone storage cannot hold them. */
-class ArchiveError(message: String, val onlyLinks: Boolean = false) : Exception(message)
+class ArchiveError(message: String, val onlyLinks: Boolean = false) : Exception(message) { internal var more = 0 }
 /** The list alone would take more memory than Android gives an app. */
 class TooManyFiles : Exception()
+internal class SourceChanged(val file: File) : Exception(file.name)
 
 /** How far the work is. @property files bytes of files behind, of [total]. Null when the core does not say. */
 data class Step(val percent: Int, val files: Long? = null, val total: Long? = null)
@@ -45,6 +56,11 @@ data class Archive(
         return entries.filter { !it.isFolder && (picked.isEmpty() || it.path.within(picked)) }
     }
 
+    internal fun covers(paths: List<String>): Boolean {
+        if (paths.isEmpty()) return true
+        val selected = paths.toHashSet()
+        return entries.all { it.path.within(selected) }
+    }
     enum class Core { Rust, SevenZip }
 }
 
@@ -67,25 +83,38 @@ class Archiver(programs: File, cache: File, languages: () -> List<String>) {
     private val rust = RustCore(Program(File(programs, "libcore.so"), cache), languages)
     private val sevenZip = SevenZip(Program(File(programs, "lib7zz.so"), cache), cache, languages)
 
+    private val inspecting = Mutex()
+    private val tar = cache.resolve("tar")
+
+    /** A compressed tar read by 7zz needs a copy. Never carry it into the next search. */
+    internal suspend fun <T> inspect(file: File, password: String?, read: suspend (Archive) -> T): T = inspecting.withLock {
+        try { read(open(file, password)) }
+        finally { withContext(NonCancellable + Dispatchers.IO) { tar.deleteRecursively() } }
+    }
+
     /** @param encoding what the user picked, or null to detect it. */
     suspend fun open(source: File, password: String?, encoding: NameEncoding? = null): Archive =
-        rust.open(source, password, encoding) ?: sevenZip.open(source, password, encoding)
+        withContext(Dispatchers.IO) { rust.open(source, password, encoding) ?: sevenZip.open(source, password, encoding) }
 
     /**
      * Extracts [paths] with all that is inside them, or everything when it is empty, into [target].
      * @param flat without folders where the core can do so. 7-Zip leaves them, and the files are to be moved.
      */
     suspend fun extract(archive: Archive, target: File, paths: List<String> = emptyList(), flat: Boolean = false, progress: (Step) -> Unit) =
-        when (archive.core) {
-            Archive.Core.Rust -> rust.extract(archive, target, paths, flat, progress)
-            Archive.Core.SevenZip -> sevenZip.extract(archive, target, paths, progress)
+        withContext(Dispatchers.Default) {
+            when (archive.core) {
+                Archive.Core.Rust -> rust.extract(archive, target, paths, flat, progress)
+                Archive.Core.SevenZip -> sevenZip.extract(archive, target, paths, progress)
+            }
         }
 
     /** Reads everything and writes nothing. @return what is wrong, a line for each file */
     suspend fun test(archive: Archive, progress: (Step) -> Unit): List<String> =
-        when (archive.core) {
-            Archive.Core.Rust -> rust.test(archive, progress)
-            Archive.Core.SevenZip -> sevenZip.test(archive, progress)
+        withContext(Dispatchers.Default) {
+            when (archive.core) {
+                Archive.Core.Rust -> rust.test(archive, progress)
+                Archive.Core.SevenZip -> sevenZip.test(archive, progress)
+            }
         }
 
     /** Is there something to tell a spoilt file by? A tar has nothing, unless what it is packed with does. */
@@ -101,5 +130,36 @@ class Archiver(programs: File, cache: File, languages: () -> List<String>) {
      * @param piece size of the files to cut the archive into, name.001 and so on, or 0 for one file
      */
     suspend fun create(target: File, sources: List<File>, level: Int, password: String?, piece: Long = 0, progress: (Step) -> Unit) =
-        rust.create(target, sources, level, password, piece, progress)
+        withContext(Dispatchers.IO) {
+            // A writer may read only the original length even when the source grew.
+            val sizes = HashMap<File, Long>()
+            for (source in sources) {
+                val files = source.walkTopDown().onEnter { !Files.isSymbolicLink(it.toPath()) }.onFail { file, e -> throw ArchiveError("${file.name}: ${e.message}") }
+                for (file in files) {
+                    currentCoroutineContext().ensureActive()
+                    val info = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+                    if (info.isRegularFile) {
+                        if (!file.canRead()) throw SourceChanged(file)
+                        sizes[file] = info.size()
+                    }
+                }
+                if (!source.exists()) throw SourceChanged(source)
+            }
+            val before = target.parentFile?.list().orEmpty().toSet()
+            if (target.name in before) throw java.nio.file.FileAlreadyExistsException(target.path)
+            var done = false
+            try {
+                rust.create(target, sources, level, password, piece, progress)
+                for ((file, size) in sizes) {
+                    currentCoroutineContext().ensureActive()
+                    if (!file.isFile || !file.canRead() || file.length() != size) throw SourceChanged(file)
+                }
+                done = true
+            } catch (e: ArchiveError) {
+                throw ArchiveError("${target.name}: ${e.message}")
+            } finally {
+                if (!done) target.parentFile?.listFiles()?.filter { it.name !in before && (it == target ||
+                    piece > 0 && it.name.startsWith("${target.name}.") && it.extension.all(Char::isDigit)) }?.forEach { it.delete() }
+            }
+        }
 }

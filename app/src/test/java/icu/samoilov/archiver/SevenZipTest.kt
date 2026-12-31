@@ -5,7 +5,12 @@ import icu.samoilov.archiver.engine.ArchiveError
 import icu.samoilov.archiver.engine.Archiver
 import icu.samoilov.archiver.engine.PasswordNeeded
 import icu.samoilov.archiver.engine.TooManyFiles
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -50,6 +55,123 @@ class SevenZipTest {
         return Got(target.walk().filter { it.isFile }.map { it.readBytes() }.toList(), trouble)
     }
 
+    @Test fun searchLeavesNoTar() = runBlocking<Unit> {
+        val tar = pack("bundle.tar")
+        val source = folder.root.resolve("bundle.tar.Z")
+        assertEquals(0, ProcessBuilder("compress", "-c", tar.path).redirectOutput(source).start().waitFor())
+        val cache = folder.root.resolve("cache/tar")
+        val ready = CompletableDeferred<Unit>()
+        val job = launch {
+            archiver.inspect(source, null) {
+                assertTrue(it.file.startsWith(cache))
+                assertEquals(1, cache.walk().count { f -> f.isFile })
+                ready.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        withTimeout(5000) { ready.await() }
+        job.cancelAndJoin()
+        assertTrue(!cache.exists())
+        assertEquals(10, archiver.inspect(source, null) { matches(it, "*.bin").size })
+        assertTrue(!cache.exists())
+    }
+
+    @Test fun missingInputAndWriteFailure() = runBlocking<Unit> {
+        val gone = folder.root.resolve("gone.jpg")
+        val output = folder.root.resolve("out.zip")
+        val failure = assertThrows(Exception::class.java) { runBlocking { archiver.create(output, listOf(gone), 0, null) {} } }
+        assertTrue(failure.message.orEmpty().contains(gone.name))
+        assertTrue(!output.exists())
+        val file = folder.newFile("photo.jpg")
+        val target = file.resolve("bad.7z")
+        val error = assertThrows(Exception::class.java) { runBlocking { archiver.create(target, listOf(file), 0, null) {} } }
+        assertTrue(error.message.orEmpty().contains(target.name))
+        assertTrue(!target.exists())
+    }
+
+    @Test fun checkNewSplitArchive() = runBlocking<Unit> {
+        val file = folder.newFile("photo.jpg").apply { writeBytes(Random(5).nextBytes(200000)) }
+        val target = folder.root.resolve("new.7z")
+        archiver.create(target, listOf(file), 0, "Пароль 1", 50000) {}
+        val first = folder.root.resolve("new.7z.001")
+        val open = archiver.open(first, "Пароль 1")
+        assertEquals(emptyList<String>(), archiver.test(open) {})
+        assertEquals(listOf("photo.jpg"), matches(open, "PHOTO"))
+    }
+
+    @Test fun unreadableAndInterruptedWrite() = runBlocking<Unit> {
+        val file = folder.newFile("unreadable.jpg").apply { writeBytes(Random(1).nextBytes(200000)) }
+        val target = folder.root.resolve("limited.zip")
+        file.setReadable(false, false)
+        try {
+            val error = assertThrows(Exception::class.java) { runBlocking { archiver.create(target, listOf(file), 0, null) {} } }
+            assertTrue(error.message.orEmpty().contains(file.name))
+        } finally { file.setReadable(true) }
+        // Limit just the test writer. No need to fill the disk to make a write fail.
+        val programs = folder.newFolder("limited")
+        programs.resolve("libcore.so").apply {
+            writeText("#!/bin/sh\nulimit -f 32 || exit 1\nexec \"${rust.path}\" \"$@\"\n")
+            setExecutable(true)
+        }
+        val limited = Archiver(programs, folder.newFolder("limited-cache")) { listOf("en") }
+        val error = assertThrows(ArchiveError::class.java) { runBlocking { limited.create(target, listOf(file), 0, null) {} } }
+        assertTrue(error.message.orEmpty().contains(target.name))
+        assertTrue(!target.exists())
+    }
+
+    @Test fun changedWhilePacking() = runBlocking<Unit> {
+        val file = folder.newFile("photo.jpg").apply { writeBytes(ByteArray(200000)) }
+        val target = folder.root.resolve("new.zip")
+        val error = assertThrows(Exception::class.java) {
+            runBlocking { archiver.create(target, listOf(file), 0, null, 50000) { file.appendText("changed") } }
+        }
+        assertTrue(error.message.orEmpty().contains(file.name))
+        assertTrue(folder.root.list()!!.none { it.startsWith(target.name) })
+    }
+
+    @Test fun sevenBadFiles() = runBlocking<Unit> {
+        val file = pack("bad.zip", "-mx0")
+        val open = archiver.open(file, null)
+        val bytes = file.readBytes()
+        for (i in 0..6) {
+            val data = folder.root.resolve("ten/$i.bin").readBytes()
+            val at = (0..bytes.size - 10).first { bytes[it] == data[0] && bytes.copyOfRange(it, it + 10).contentEquals(data.copyOf(10)) }
+            bytes[at] = bytes[at].inc()
+        }
+        file.writeBytes(bytes)
+        for (core in Archive.Core.entries) {
+            val out = folder.newFolder()
+            val error = assertThrows(ArchiveError::class.java) { runBlocking { archiver.extract(open.copy(core = core), out) {} } }
+            assertEquals(2, error.more)
+            assertTrue(error.message!!.contains(".bin"))
+            assertTrue(out.resolve("ten/9.bin").readBytes().contentEquals(folder.root.resolve("ten/9.bin").readBytes()))
+        }
+    }
+
+    @Test fun russianPassword() = runBlocking<Unit> {
+        val text = folder.newFile("test.txt").apply { writeText("Текст") }
+        val password = "Пароль 1"
+        for (type in listOf("7z", "zip")) {
+            val made = folder.root.resolve("phone.$type")
+            archiver.create(made, listOf(text), 5, password) {}
+            val read = ProcessBuilder(seven.path, "x", "-so", "-p$password", made.path).start()
+            assertEquals(text.readText(), read.inputStream.bufferedReader().readText())
+            assertEquals(0, read.waitFor())
+            val other = folder.root.resolve("desktop.$type")
+            // This 7zz can read such a ZIP, but rejects non-ASCII passwords when writing one.
+            val writer = ProcessBuilder(seven.path, "a", "-p$password", other.name, text.name).directory(folder.root).start()
+            if (writer.waitFor() != 0) {
+                assertEquals("zip", type)
+                assertTrue(writer.errorStream.bufferedReader().readText().contains("E_INVALIDARG"))
+                assertEquals(0, ProcessBuilder("zip", "-P", password, other.name, text.name).directory(folder.root).start().waitFor())
+                assertEquals(0, ProcessBuilder(seven.path, "t", "-p$password", other.path).start().waitFor())
+            }
+            val got = extract(archiver.open(other, password))
+            assertEquals(null, got.trouble)
+            assertEquals(text.readText(), got.files.single().decodeToString())
+        }
+    }
+
     @Test fun splitWithHiddenNames() = runBlocking<Unit> {
         pack("vol.7z", "-pтайна", "-mhe=on", "-v100k")
         val first = folder.root.resolve("vol.7z.001")
@@ -58,6 +180,16 @@ class SevenZipTest {
         val got = extract(archiver.open(first, "тайна"))
         assertEquals(10, got.files.size)
         assertEquals(null, got.trouble)
+    }
+
+    @Test fun sharedRarWithCopyNumbers() = runBlocking<Unit> {
+        val parts = samples.listFiles().orEmpty().filter { it.name.startsWith("test_read_format_rar5_multiarchive.part") }.sortedDescending()
+        assumeTrue("run tests/make/fixtures.py first", parts.isNotEmpty())
+        val plan = Storage.delivery(parts.map { it.nameWithoutExtension + " (1).RAR" })
+        val copies = parts.mapIndexed { i, part -> part.copyTo(plan.target(folder.root, i)) }
+        val got = extract(archiver.open(copies[plan.first!!], null))
+        assertEquals(null, got.trouble)
+        assertEquals(2, got.files.size)
     }
 
     @Test fun testsWithoutWriting() = runBlocking<Unit> {

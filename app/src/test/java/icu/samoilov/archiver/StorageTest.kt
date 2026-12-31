@@ -49,12 +49,97 @@ class StorageTest {
         for (name in listOf("b.rar", "d.zip")) assertEquals(emptyList<String>(), Storage.gaps(old.resolve(name)))
     }
 
+    @Test fun onlyOwnPieces() {
+        val home = folder.newFolder()
+        val names = listOf("work.zip", "work.RAR", "work.7z", "work.r00", "work.R01", "work.s00", "work.z01", "work.Z02")
+        val files = names.map { home.resolve(it).apply { writeText("1") } }
+        assertEquals(listOf("work.zip", "work.z01", "work.Z02"), Storage.pieces(files[0]).map { it.name })
+        assertEquals(listOf("work.RAR", "work.r00", "work.R01", "work.s00"), Storage.pieces(files[1]).map { it.name })
+        assertFalse(Storage.isSplit(files[2]))
+        assertEquals(listOf(files[2]), Storage.pieces(files[2]))
+        for ((first, next) in listOf("a.ZIP" to "a.Z01", "b.rar" to "b.R00")) {
+            home.resolve(next).writeText("1")
+            assertTrue(Storage.isSplit(home.resolve(first)))
+        }
+    }
+
+    @Test fun piecesOnce() {
+        val first = folder.newFile("a.part1.rar")
+        val next = folder.newFile("a.part2.rar")
+        assertEquals(listOf(first, next), Storage.pieces(listOf(first, next)))
+    }
+
+    @Test fun sharedTogetherOrNotAtAll() {
+        val files = (1..101).map { folder.root.resolve("$it") }
+        assertEquals(files.take(100), ArchiverModel.toShare(files.take(100)))
+        assertTrue(ArchiverModel.toShare(files).isEmpty())
+    }
+
+    @Test fun sharedPiecesInAnyOrder() {
+        for ((first, next) in listOf("a.7z.001" to "a.7z.002", "a.part01.rar" to "a.part02.rar", "a.rar" to "a.r00", "a.zip" to "a.z01")) {
+            val set = Storage.delivery(listOf(next, first))
+            assertEquals(first, 1, set.first)
+            assertTrue(set.missing.isEmpty())
+        }
+        val renamed = Storage.delivery(listOf("a.part02 (1).RAR", "a.part01.rar (2)"))
+        assertEquals(listOf("a.part02.rar", "a.part01.rar"), renamed.names)
+        assertEquals(1, renamed.first)
+        assertEquals(listOf("a.7z.002", "a.7z.001"), Storage.delivery(listOf("a.7z (1).002", "a.7z.001")).names)
+        assertEquals(listOf("a (1).001", "a (1).002"), Storage.delivery(listOf("a (1).001", "a (1).002")).names)
+        for (names in listOf(
+            listOf("a.001", "b.002"), listOf("a.zip", "a.r00"), listOf("a.001", "a.001", "a.002"), listOf("a.001", "a (1).001"),
+            listOf("a.zip", "a.z01", "b"), listOf("a (1).001", "a (2).002"), listOf("a.part1.rar", "a.part02.rar"),
+        )) {
+            val other = Storage.delivery(names)
+            assertEquals(null, other.first)
+            assertEquals(names, other.names)
+            assertTrue(other.missing.isEmpty())
+        }
+    }
+
+    @Test fun copiesKeepBothFiles() {
+        val home = folder.newFolder()
+        val same = Storage.delivery(listOf("a.001", "a.001"))
+        for (i in same.names.indices) same.target(home, i).writeText("$i")
+        assertEquals(listOf("0", "1"), home.listFiles()!!.map { it.readText() }.sorted())
+        val base = "я".repeat(125)
+        val parts = Storage.delivery(listOf("$base.part1.rar", "$base.part2.rar"))
+        assertEquals(0, parts.first)
+        for (i in parts.names.indices) {
+            val file = parts.target(home, i)
+            assertTrue(file.name.toByteArray().size <= 255)
+            assertTrue(file.name.endsWith(".part${i + 1}.rar"))
+        }
+    }
+
+    @Test fun missingSharedPieces() {
+        fun missing(vararg names: String) = Storage.delivery(names.toList()).missing
+        assertEquals(listOf("a.001", "a.003"), missing("a.004", "a.002"))
+        assertEquals(listOf("a.part01.rar"), missing("a.part02.rar", "a.part03.rar"))
+        assertEquals(listOf("a.rar"), missing("a.r01", "a.r00"))
+        assertEquals(listOf("a.zip"), missing("a.Z01", "a.z02"))
+        assertEquals(listOf("a.r00"), missing("a.rar", "a.r01"))
+        assertEquals(listOf("a.z02"), missing("a.z03", "a.zip", "a.z01"))
+    }
+
+    @Test fun namesWithoutFolders() {
+        assertEquals(listOf("Январь — счёт.pdf", "Февраль — СЧЁТ.pdf", "x"), Storage.apart(listOf("Январь/счёт.pdf", "Февраль/СЧЁТ.pdf", "Февраль/x")))
+        assertEquals(listOf("a — x", "b — X", "c — x"), Storage.apart(listOf("a/s/x", "b/S/X", "c/x")))
+        assertEquals(listOf("x", "X (2)"), Storage.apart(listOf("s/x", "S/X")))
+        assertEquals(listOf("s — x (2)", "t — x", "S — x"), Storage.apart(listOf("s/x", "t/x", "S — x")))
+        val long = "😀".repeat(62)
+        val names = Storage.apart(listOf("$long-a/счёт.pdf", "$long-b/счёт.pdf"))
+        assertEquals(2, names.toSet().size)
+        assertTrue(names.all { it.toByteArray().size <= 255 && it.endsWith(".pdf") && it.toByteArray().decodeToString() == it })
+    }
+
     @Test fun oneFolderForAll() {
         val from = folder.newFolder()
         for ((path, text) in listOf("a/отчёт.pdf" to "1", "b/отчёт.pdf" to "2", "b/c/ОТЧЁТ.pdf" to "3", "b/отчёт (2).pdf" to "4", "d/x" to "5")) from.resolve(path).apply { parentFile!!.mkdirs(); writeText(text) }
         val into = from.resolve("files").apply { mkdir() }
         Storage.flatten(from, into)
         assertEquals(listOf("1", "2", "3", "4", "5"), into.listFiles()!!.map { it.readText() }.sorted())
+        assertEquals(setOf("a — отчёт.pdf", "b — отчёт.pdf", "c — ОТЧЁТ.pdf", "отчёт (2).pdf", "x"), into.list()!!.toSet())
         assertEquals(5, into.listFiles()!!.map { it.name.lowercase() }.distinct().size)
         assertTrue(from.walk().filter { it.isFile }.all { it.parentFile == into })
     }

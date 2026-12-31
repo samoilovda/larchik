@@ -69,7 +69,7 @@ fun BackButton(back: () -> Unit) = IconButton(back) { Icon(Icons.AutoMirrored.Ou
 fun PickedBar(model: ArchiverModel, all: List<String>, actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
     title = { Text(stringResource(R.string.picked, model.selected.size), maxLines = 1) },
     navigationIcon = { IconButton(model::dropPicked) { Icon(Icons.Outlined.Close, stringResource(R.string.drop_picked)) } },
-    actions = { actions(); IconButton({ model.invert(all) }) { Icon(Icons.Outlined.FlipToBack, stringResource(R.string.invert)) }; IconButton({ model.pick(all) }) { Icon(Icons.Outlined.SelectAll, stringResource(R.string.pick_all)) } },
+    actions = { actions(); IconButton({ model.invert(all) }) { Icon(Icons.Outlined.FlipToBack, stringResource(R.string.invert)) }; IconButton({ model.pick(all) }) { Icon(Icons.Outlined.SelectAll, if (model.archive == null && model.actions.search != null) stringResource(R.string.pick_found, all.size) else stringResource(R.string.pick_all)) } },
 )
 
 /** Shortcuts at the top of the storage, one line for all of them. */

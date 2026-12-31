@@ -7,6 +7,13 @@
     <string name="empty">Empty</string>
     <string name="back">Back</string>
     <string name="extract_all">Extract</string>
+    <string name="extract_found">Extract matches (%1$d)</string>
+    <string name="share_limit">%1$s selected. You can share up to %2$d at once.</string>
+    <string name="share_missing">Some files are unavailable. Nothing was sent.</string>
+    <plurals name="archives">
+        <item quantity="one">%1$d archive</item>
+        <item quantity="other">%1$d archives</item>
+    </plurals>
     <string name="extract_selected">Extract %1$d</string>
     <string name="compress">Compress %1$d</string>
     <string name="names">Names: %1$s</string>
@@ -186,4 +193,14 @@
     <string name="count_sum">Count SHA-256</string>
     <string name="copy_sum">Copy the sum</string>
     <string name="not_archive">This is not an archive, or it is badly damaged.</string>
+    <string name="pick_photo">Select</string>
+    <string name="source_changed">File changed or unavailable — %1$s. Archive not created.</string>
+    <string name="no_output">No files were extracted.</string>
+    <string name="search_more">Continue search</string>
+    <string name="search_paused">Showing %1$d. Search paused.</string>
+    <string name="inside_archives">Search inside</string>
+    <string name="skipped_archives">Skipped archives</string>
+    <string name="stop_search">Stop</string>
+    <string name="search_stopped">Search stopped</string>
+    <string name="enter_password">Enter password</string>
 </resources>

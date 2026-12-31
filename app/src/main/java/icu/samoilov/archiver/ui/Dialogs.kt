@@ -148,7 +148,7 @@ private fun CreateDialog(model: ArchiverModel, new: ArchiverModel.NewArchive) {
                 PasswordField(new.password, stringResource(R.string.password_optional)) { model.change(new.copy(password = it)) }
                 Pieces(new.piece) { model.change(new.copy(piece = it)) }
                 if (new.sameNames) Text(stringResource(R.string.same_names), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Where(new.home, Modifier.fillMaxWidth(), model.hasAccess, model::pickFolder)
+                Where(new.home, Modifier.fillMaxWidth(), model.hasAccess) { model.pickFolder(null) }
             }
         },
         confirmButton = {

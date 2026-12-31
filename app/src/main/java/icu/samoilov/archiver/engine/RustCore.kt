@@ -36,7 +36,7 @@ class RustCore(private val program: Program, private val languages: () -> List<S
     suspend fun extract(archive: Archive, target: File, paths: List<String>, flat: Boolean = false, progress: (Step) -> Unit) {
         val picked = paths.toSet()
         val wanted = archive.entries.filter { (picked.isEmpty() || it.path.within(picked)) && !(flat && it.isFolder) }
-        val names = wanted.map { it.path }.let { all -> if (flat) Storage.apart(all.map { Storage.safe(it.substringAfterLast('/')) }) else all }
+        val names = wanted.map { it.path }.let { all -> if (flat) Storage.apart(all.map(Storage::safe)) else all }
         val size = wanted.sumOf { it.size ?: 0 }
         val problems = mutableListOf<String>()
         var links = false
@@ -82,8 +82,9 @@ class RustCore(private val program: Program, private val languages: () -> List<S
     }
 
     private fun error(result: Program.Exit, problems: List<String>, onlyLinks: Boolean): ArchiveError {
-        val text = problems.distinct().take(5).joinToString("\n").ifEmpty { result.errors.lines().firstOrNull { it.isNotBlank() } ?: "core: ${result.code}" }
-        return ArchiveError(text, onlyLinks)
+        val unique = problems.distinct()
+        val text = unique.take(5).joinToString("\n").ifEmpty { result.errors.lines().firstOrNull { it.isNotBlank() } ?: "core: ${result.code}" }
+        return ArchiveError(text, onlyLinks).also { it.more = (unique.size - 5).coerceAtLeast(0) }
     }
 
     /** The password goes with the input: the arguments of a program are easier to see. */

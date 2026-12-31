@@ -46,7 +46,9 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 val uris = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                     ?: listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
-                if (uris.isEmpty()) model.message = getString(R.string.nothing_shared) else model.receive(uris)
+                // ClipData often repeats EXTRA_STREAM. Some messengers send only ClipData.
+                val shared = uris.ifEmpty { intent.clipData?.let { clip -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } }.orEmpty() }
+                if (shared.isEmpty()) model.message = getString(R.string.nothing_shared) else model.receive(shared)
             }
         }
     }
