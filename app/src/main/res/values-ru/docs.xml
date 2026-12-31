@@ -15,7 +15,6 @@
     <string name="doc_scan_name">Скан %1$s.pdf</string>
     <string name="doc_loss">В новом файле могут пропасть %1$s.</string>
     <string name="doc_forms">формы</string>
-    <string name="doc_signatures">электронные подписи</string>
     <string name="doc_outline">закладки</string>
     <string name="doc_attachments">вложения</string>
     <string name="doc_small">Меньше размер</string>

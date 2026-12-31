@@ -2,7 +2,6 @@ package icu.samoilov.archiver.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -57,24 +56,21 @@ internal fun ColumnScope.Signing(model: ArchiverModel, b: Book) {
         saved = withContext(Dispatchers.IO) { if (file.exists()) BitmapFactory.decodeFile(file.path) else null }
     }
     val picture = ink
-    if (picture != null) {
-        Placement(model, b, view, picture) { ink = null }
+    if (b.placing && picture != null) {
+        Placement(model, b, view, picture)
         return
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        BackButton { model.documents.drop() }
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            Tool(Icons.Outlined.Draw, stringResource(R.string.doc_draw), checked = mode == R.string.doc_draw) { mode = R.string.doc_draw }
-            Tool(Icons.Outlined.Image, stringResource(R.string.doc_import), checked = mode == R.string.doc_import) { picker.launch(arrayOf("image/*")) }
-            Tool(Icons.Outlined.TextFields, stringResource(R.string.doc_type), checked = mode == R.string.doc_type) { typing = true }
-            if (saved != null) {
-                Tool(Icons.Outlined.History, stringResource(R.string.doc_saved), checked = mode == R.string.doc_saved) { source = saved; mode = R.string.doc_saved }
-                Tool(Icons.Outlined.DeleteOutline, stringResource(R.string.doc_forget)) {
-                    model.keepInk(b, file, null) {
-                        if (source === saved) { source = null; mode = R.string.doc_draw }
-                        saved = null
-                        keep = false
-                    }
+    Bar(stringResource(R.string.doc_sign), model.documents::back) {
+        Tool(Icons.Outlined.Draw, stringResource(R.string.doc_draw), checked = mode == R.string.doc_draw) { mode = R.string.doc_draw }
+        Tool(Icons.Outlined.Image, stringResource(R.string.doc_import), checked = mode == R.string.doc_import) { picker.launch(arrayOf("image/*")) }
+        Tool(Icons.Outlined.TextFields, stringResource(R.string.doc_type), checked = mode == R.string.doc_type) { typing = true }
+        if (saved != null) More {
+            item(R.string.doc_saved, Icons.Outlined.History) { source = saved; mode = R.string.doc_saved }
+            item(R.string.doc_forget, Icons.Outlined.DeleteOutline) {
+                model.keepInk(b, file, null) {
+                    if (source === saved) { source = null; mode = R.string.doc_draw }
+                    saved = null
+                    keep = false
                 }
             }
         }
@@ -83,44 +79,49 @@ internal fun ColumnScope.Signing(model: ArchiverModel, b: Book) {
         when (mode) {
             R.string.doc_draw -> DrawInk(lines, color)
             R.string.doc_type -> Text(text, Modifier.background(Color.White).padding(12.dp), color, maxLines = 1,
-                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased())
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(10.sp, 48.sp))
             else -> source?.let { Image(it.asImageBitmap(), stringResource(mode), Modifier.fillMaxSize().background(Color.White)) }
         }
     }
-    Strip {
-        if (mode == R.string.doc_draw) {
-            Tool(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.doc_undo)) { if (lines.isNotEmpty()) lines.removeAt(lines.lastIndex) }
-            Action(R.string.doc_clear) { lines.clear() }
+    Bottom {
+        Strip {
+            if (mode == R.string.doc_draw) {
+                Tool(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.doc_undo)) { if (lines.isNotEmpty()) lines.removeAt(lines.lastIndex) }
+                Action(R.string.doc_clear) { lines.clear() }
+            }
+            FilterChip(!blue, { blue = false }, { Text(stringResource(R.string.doc_black)) })
+            Spacer(Modifier.width(6.dp))
+            FilterChip(blue, { blue = true }, { Text(stringResource(R.string.doc_blue)) })
+            if (saved == null) Row(Modifier.heightIn(min = 48.dp).clickable { keep = !keep }.semantics { selected = keep }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(keep, null, Modifier.padding(8.dp))
+                Text(stringResource(R.string.doc_remember))
+            }
         }
-        FilterChip(!blue, { blue = false }, { Text(stringResource(R.string.doc_black)) })
-        Spacer(Modifier.width(6.dp))
-        FilterChip(blue, { blue = true }, { Text(stringResource(R.string.doc_blue)) })
-        if (saved == null) Row(Modifier.heightIn(min = 48.dp).clickable { keep = !keep }.semantics { selected = keep }, verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(keep, null, Modifier.padding(8.dp))
-            Text(stringResource(R.string.doc_remember))
+        Text(stringResource(R.string.doc_ink), style = MaterialTheme.typography.bodySmall)
+        if (typing) SheetDialog({ typing = false }) {
+            var name by remember { mutableStateOf(text) }
+            OutlinedTextField(name, { name = it.take(60) }, singleLine = true, label = { Text(stringResource(R.string.doc_type)) })
+            Action(R.string.ok, name.isNotBlank()) { text = name; mode = R.string.doc_type; typing = false }
+            Action(R.string.cancel) { typing = false }
         }
+        val draw = mode == R.string.doc_draw
+        val type = mode == R.string.doc_type
+        val enabled = if (draw) lines.isNotEmpty() else if (type) text.isNotBlank() else source != null
+        SideEffect { b.hasInk = lines.isNotEmpty() || text.isNotBlank() || source != null && source !== saved }
+        Button({
+            val strokes = if (draw) lines.toList() else emptyList()
+            val input = if (type || draw) null else source
+            val name = if (type) text.trim() else ""
+            val still = model.documents.current()
+            scope.launch {
+                val image = withContext(Dispatchers.Default) { signature(input, name, strokes, color.toArgb()) { ensureActive() } }
+                if (!still()) return@launch
+                if (image == null) model.error = model.words(R.string.doc_no_ink)
+                else if (keep && saved == null) model.keepInk(b, file, image) { saved = image; ink = image; b.placing = true }
+                else { ink = image; b.placing = true }
+            }
+        }, Modifier.fillMaxWidth(), enabled = enabled) { Text(stringResource(R.string.doc_place)) }
     }
-    Text(stringResource(R.string.doc_ink), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
-    if (typing) SheetDialog({ typing = false }) {
-        var name by remember { mutableStateOf(text) }
-        OutlinedTextField(name, { name = it.take(60) }, singleLine = true, label = { Text(stringResource(R.string.doc_type)) })
-        Action(R.string.ok, name.isNotBlank()) { text = name; mode = R.string.doc_type; typing = false }
-        Action(R.string.cancel) { typing = false }
-    }
-    val draw = mode == R.string.doc_draw
-    val type = mode == R.string.doc_type
-    val enabled = if (draw) lines.isNotEmpty() else if (type) text.isNotBlank() else source != null
-    Button({
-        val strokes = if (draw) lines.toList() else emptyList()
-        val input = if (type || draw) null else source
-        val name = if (type) text.trim() else ""
-        scope.launch {
-            val image = withContext(Dispatchers.Default) { signature(input, name, strokes, color.toArgb()) { ensureActive() } }
-            if (image == null) model.error = model.words(R.string.doc_no_ink)
-            else if (keep && saved == null) model.keepInk(b, file, image) { saved = image; ink = image }
-            else ink = image
-        }
-    }, Modifier.fillMaxWidth(), enabled = enabled) { Text(stringResource(R.string.doc_place)) }
 }
 
 @Composable
@@ -153,7 +154,7 @@ private fun DrawInk(lines: MutableList<List<Dot>>, color: Color) {
 }
 
 @Composable
-private fun ColumnScope.Placement(model: ArchiverModel, b: Book, view: ArchiverModel.Document, ink: Bitmap, back: () -> Unit) {
+private fun ColumnScope.Placement(model: ArchiverModel, b: Book, view: ArchiverModel.Document, ink: Bitmap) {
     var index by remember { mutableIntStateOf(view.page) }
     val marks = remember { mutableStateMapOf<Int, Mark>() }
     var saving by remember { mutableStateOf(false) }
@@ -161,14 +162,15 @@ private fun ColumnScope.Placement(model: ArchiverModel, b: Book, view: ArchiverM
     val count = b.list.pages.size
     val mark = marks[n]
     fun add() {
-        val page = b.info.getValue(view.file).pages[index]
+        val page = b.page(index) ?: run {
+            model.error = model.words(R.string.doc_changed)
+            b.placing = false
+            return
+        }
         marks[n] = Mark.place(page.width / page.height, ink.width.toDouble() / ink.height)
     }
     LaunchedEffect(Unit) { add() }
-    BackHandler(model.busy == null, back)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        BackButton(back)
-        Text(stringResource(R.string.one_of, n, count), Modifier.weight(1f))
+    Bar(stringResource(R.string.one_of, n, count), model.documents::back) {
         if (index > 0) Tool(Icons.Outlined.ChevronLeft, stringResource(R.string.doc_previous_page)) { index-- }
         if (n < count) Tool(Icons.Outlined.ChevronRight, stringResource(R.string.doc_next_page)) { index++ }
         if (mark == null) Tool(Icons.Outlined.Add, stringResource(R.string.doc_place)) { add() }
@@ -188,8 +190,10 @@ private fun ColumnScope.Placement(model: ArchiverModel, b: Book, view: ArchiverM
             }
         }
     }
-    if (mark != null) Text(stringResource(R.string.doc_resize), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
-    Button({ saving = true }, Modifier.fillMaxWidth(), enabled = marks.isNotEmpty()) { Text(stringResource(R.string.doc_save)) }
+    Bottom {
+        if (mark != null) Text(stringResource(R.string.doc_resize), style = MaterialTheme.typography.bodySmall)
+        Button({ saving = true }, Modifier.fillMaxWidth(), enabled = marks.isNotEmpty()) { Text(stringResource(R.string.doc_save)) }
+    }
     if (saving) SaveBook(b, b.list.pages, { saving = false }) { model.documents.write(it, b.list.pages, marks.toMap(), ink) }
 }
 

@@ -156,4 +156,13 @@
     <string name="no_differences">Здесь различий нет.</string>
     <string name="no_changes">Изменений пока нет</string>
     <string name="choose_add">Выбери, что добавить</string>
+    <plurals name="doc_draft">
+        <item quantity="one">Есть несохранённый скан: %1$d страница</item>
+        <item quantity="few">Есть несохранённый скан: %1$d страницы</item>
+        <item quantity="many">Есть несохранённый скан: %1$d страниц</item>
+        <item quantity="other">Есть несохранённый скан: %1$d страницы</item>
+    </plurals>
+    <string name="doc_continue">Продолжить</string>
+    <string name="doc_delete">Удалить</string>
+    <string name="doc_signatures">Электронная подпись этого документа станет недействительной. На странице останется только её изображение.</string>
 </resources>

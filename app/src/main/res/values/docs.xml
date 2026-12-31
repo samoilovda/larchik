@@ -15,7 +15,6 @@
     <string name="doc_scan_name">Scan %1$s.pdf</string>
     <string name="doc_loss">The new file may lose %1$s.</string>
     <string name="doc_forms">forms</string>
-    <string name="doc_signatures">electronic signatures</string>
     <string name="doc_outline">bookmarks</string>
     <string name="doc_attachments">attachments</string>
     <string name="doc_small">Smaller file</string>

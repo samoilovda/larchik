@@ -56,7 +56,8 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         val bottom = remember { mutableIntStateOf(0) }
         val keys = remember { Keys() }
         val screen = when {
-            book != null || model.about || picker != null || model.choosing -> Screen.Blocked
+            book != null -> Screen.Editor
+            model.about || picker != null || model.choosing -> Screen.Blocked
             viewing is ArchiverModel.Pictures -> Screen.Pictures
             viewing is ArchiverModel.Document -> if (viewing.searching) Screen.Blocked else Screen.Pdf
             viewing is ArchiverModel.Page -> Screen.Text
@@ -88,6 +89,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
                 }
                 TurnButton()
             }
+            Draft(model)
             Dialogs(model)
             FileDialogs(model)
         }

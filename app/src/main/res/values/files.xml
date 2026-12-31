@@ -154,4 +154,11 @@
     <string name="no_differences">No differences here.</string>
     <string name="no_changes">No changes yet</string>
     <string name="choose_add">Choose what to add</string>
+    <plurals name="doc_draft">
+        <item quantity="one">There is an unsaved scan: %1$d page</item>
+        <item quantity="other">There is an unsaved scan: %1$d pages</item>
+    </plurals>
+    <string name="doc_continue">Continue</string>
+    <string name="doc_delete">Delete</string>
+    <string name="doc_signatures">The electronic signature of this document will stop being valid. Its mark on the page stays only as a picture.</string>
 </resources>

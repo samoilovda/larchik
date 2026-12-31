@@ -66,3 +66,88 @@ fn object_and_xref_streams() {
     assert!(result.status.success());
     assert!(result.stdout.ends_with(b"E\t100\t200\t0\n"));
 }
+
+fn edit(args: &[&str], input: &str, name: &str) -> Document {
+    use std::io::Write;
+    use std::process::Stdio;
+    let target = path(&format!("{}-{name}", std::process::id()));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_larchik-docs")).args(args).arg(&target)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success(), "{:?}", String::from_utf8_lossy(&result.stdout));
+    Document::load(target).unwrap()
+}
+
+#[test]
+fn signature_appearance_survives_but_value_does_not() {
+    let mut doc = sample();
+    let page = doc.get_pages()[&1];
+    let value = doc.add_object(dictionary! { "Type" => "Sig", "Contents" => Object::string_literal("old") });
+    let field = doc.new_object_id();
+    let widget = doc.add_object(dictionary! {
+        "Subtype" => "Widget", "Parent" => field, "AP" => dictionary! { "N" => Object::string_literal("picture") }
+    });
+    doc.set_object(field, dictionary! { "FT" => "Sig", "V" => value, "Kids" => vec![widget.into()] });
+    let other = doc.add_object(dictionary! { "Subtype" => "Widget", "FT" => "Tx", "V" => Object::string_literal("name") });
+    doc.get_dictionary_mut(page).unwrap().set("Annots", vec![widget.into(), other.into()]);
+    doc.catalog_mut().unwrap().set("AcroForm", dictionary! { "Fields" => vec![field.into(), other.into()] });
+    doc.catalog_mut().unwrap().set("Perms", dictionary! { "DocMDP" => value });
+    let file = path("signed.pdf");
+    doc.save(&file).unwrap();
+    let info = Command::new(env!("CARGO_BIN_EXE_larchik-docs")).arg("info").arg(&file).output().unwrap();
+    assert!(info.stdout.starts_with(b"I\t1\t1\t1\t"));
+    let ink = path("mark.rgba");
+    std::fs::write(&ink, b"RGBA 1 1\n\xff\0\0\xff").unwrap();
+    for out in [
+        edit(&["build"], &format!("{}\t1\t90\n", file.display()), "rebuilt.pdf"),
+        edit(&["stamp", file.to_str().unwrap()], &format!("1\t0\t0\t0.2\t0.1\t{}\n", ink.display()), "marked.pdf"),
+    ] {
+        let fields: Vec<_> = out.objects.values().filter_map(|o| o.as_dict().ok()).collect();
+        assert!(fields.iter().any(|d| d.has(b"AP")));
+        assert!(fields.iter().any(|d| d.get(b"V").and_then(Object::as_str).is_ok_and(|v| v == b"name")));
+        assert!(!fields.iter().any(|d| d.get(b"FT").and_then(Object::as_name).is_ok_and(|v| v == b"Sig") && d.has(b"V")));
+        assert!(!fields.iter().any(|d| d.has_type(b"Sig")));
+    }
+}
+
+#[test]
+fn links_use_each_sources_base() {
+    let mut input = String::new();
+    let mut expected = Vec::new();
+    for host in ["first", "second"] {
+        let mut doc = sample();
+        let base = doc.add_object(dictionary! { "Base" => Object::string_literal(format!("https://{host}/dir/a.pdf?old")) });
+        doc.catalog_mut().unwrap().set("URI", base);
+        let mut list = Vec::new();
+        for (relative, absolute) in [
+            ("bill.pdf", format!("https://{host}/dir/bill.pdf")),
+            ("/root/./a/../b?q=../#p", format!("https://{host}/root/b?q=../#p")),
+            ("../b?q#p", format!("https://{host}/b?q#p")),
+            ("?new", format!("https://{host}/dir/a.pdf?new")),
+            ("#here", format!("https://{host}/dir/a.pdf?old#here")),
+            ("//other/x", "https://other/x".into()),
+            ("mailto:a@b", "mailto:a@b".into()),
+        ] {
+            let action = dictionary! { "S" => "URI", "URI" => Object::string_literal(relative), "IsMap" => true };
+            let action: Object = if list.is_empty() { doc.add_object(action).into() } else { action.into() };
+            list.push(doc.add_object(dictionary! { "Subtype" => "Link", "A" => action }).into());
+            expected.push(absolute);
+        }
+        let page = doc.get_pages()[&1];
+        doc.get_dictionary_mut(page).unwrap().set("Annots", list);
+        let file = path(&format!("{host}.pdf"));
+        doc.save(&file).unwrap();
+        input.push_str(&format!("{}\t1\t0\n", file.display()));
+    }
+    let out = edit(&["build"], &input, "links.pdf");
+    let mut links = Vec::new();
+    for id in out.get_pages().into_values() {
+        for item in out.get_dictionary(id).unwrap().get(b"Annots").unwrap().as_array().unwrap() {
+            let action = out.dereference(item).unwrap().1.as_dict().unwrap().get_deref(b"A", &out).unwrap().as_dict().unwrap();
+            assert!(action.has(b"IsMap"));
+            links.push(String::from_utf8(action.get(b"URI").unwrap().as_str().unwrap().to_vec()).unwrap());
+        }
+    }
+    assert_eq!(links, expected);
+}

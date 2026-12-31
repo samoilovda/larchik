@@ -90,6 +90,103 @@ class DocumentPagesTest {
         assertEquals(Looks.White, restored.list.look)
     }
 
+    @Test fun onlyAcceptedScanChangesSurviveRestart() {
+        val dir = temp.newFolder()
+        val b = Book(dir, File("home"), "", emptyList(), true)
+        val first = DocPage(dir.resolve("first.jpg"), look = Looks.White)
+        val second = DocPage(dir.resolve("second.jpg"))
+        fun accept(next: PageList) {
+            b.commit(dir.resolve("part"), next) {}
+            b.list = next
+            val saved = Book.draft(temp.root) {}!!
+            assertEquals(next.pages, saved.list.pages)
+            assertEquals(next.look, saved.list.look)
+            assertEquals(dir, saved.dir)
+        }
+        accept(b.list.edit(0, first, false))
+        accept(b.list.edit(1, second, false))
+        accept(b.list.move(setOf(1), 0))
+        accept(b.list.edit(0, second.rotate(90).copy(look = Looks.Bright), true))
+        accept(b.list.remove(setOf(1)))
+        accept(b.list.undo())
+        b.checkpoint(dir.resolve("camera"), 1) {}
+        assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            b.commit(dir.resolve("part"), b.list.undo()) { throw kotlinx.coroutines.CancellationException() }
+        }
+        assertEquals(b.list.pages, Book.draft(temp.root) {}!!.list.pages)
+        assertTrue(dir.renameTo(temp.root.resolve("discarded.part")))
+        assertNull(Book.draft(temp.root) {})
+    }
+
+    @Test fun cancellingARetakeKeepsTheAcceptedPageAndUndoHistory() {
+        val b = Book(temp.root, temp.root, "", emptyList(), true)
+        val first = DocPage(File("first"))
+        b.list = b.list.edit(0, first, false)
+        b.editing = 0
+        b.shot = DocPage(File("second"))
+        assertFalse(b.back())
+        assertNull(b.shot)
+        assertEquals(listOf(first), b.list.pages)
+        assertTrue(b.list.undo().pages.isEmpty())
+    }
+
+    @Test fun backStepsThroughEditorAndGrid() {
+        val b = Book(temp.root, temp.root, "", listOf(DocPage(File("a")), DocPage(File("b"))), true)
+        b.editing = 0
+        assertFalse(b.back())
+        assertNull(b.editing)
+        assertFalse(b.dropping)
+        assertFalse(b.back())
+        assertTrue(b.dropping)
+        assertEquals(2, b.list.pages.size)
+        val pdf = Book(temp.root, temp.root, "", listOf(DocPage(File("pdf"), 1)), false)
+        assertTrue(pdf.back())
+        pdf.list = pdf.list.rotate(setOf(0), 90)
+        assertFalse(pdf.back())
+        assertTrue(pdf.dropping)
+    }
+
+    @Test fun replacingAPdfDoesNotChangeThePagesBeingSigned() = runBlocking<Unit> {
+        val source = temp.newFile()
+        fun write(count: Int, pixel: Byte) {
+            source.outputStream().use {
+                val pdf = PdfWriter(it)
+                repeat(count) { pdf.mono(byteArrayOf(pixel), 8, 1, 200.0, 300.0) }
+                pdf.finish()
+            }
+        }
+        write(5, 1)
+        val copy = Storage.copyFiles(temp.root.resolve("private"), Storage.Delivery(listOf("0.pdf"), null, emptyList())) {
+            source.inputStream()
+        }.single()
+        val docs = Docs(Program(File("../build/rust-docs/release/larchik-docs").absoluteFile, temp.root))
+        val b = Book(temp.root, temp.root, "", List(5) { DocPage(copy, it + 1) }, false, true)
+        b.info[copy] = docs.info(copy)
+        assertTrue(Disk.same(source, copy))
+        write(5, 2)
+        assertEquals(source.length(), copy.length())
+        assertEquals(docs.info(source), b.info[copy])
+        assertFalse(Disk.same(source, copy))
+        write(1, 1)
+        assertFalse(Disk.same(source, copy))
+        assertNotNull(b.page(4))
+        assertNull(b.page(5))
+        assertNull(b.page(-1))
+        b.list = PageList(listOf(DocPage(source, 1)))
+        b.info[source] = docs.info(source)
+        assertNull(b.page(4))
+    }
+
+    @Test fun stampMustChangeOnlyItsOwnRectangle() {
+        val page = IntArray(800) { -1 }
+        val stamp = Mark(.25, .25, .5, .5)
+        val signed = page.clone().apply { this[5 * 40 + 10] = 0; this[14 * 40 + 29] = 0 }
+        assertTrue(sameStamp(page, signed, 40, stamp) {})
+        assertFalse(sameStamp(page, page, 40, stamp) {})
+        for (i in listOf(9, 5 * 40 + 9, 14 * 40 + 30, 15 * 40 + 10))
+            assertFalse(sameStamp(page, signed.clone().apply { this[i]-- }, 40, stamp) {})
+    }
+
     @Test fun stampsKeepTheirShapeInsideThePage() {
         val initial = Mark.place(.75, 4.0)
         val bigger = initial.resize(2.0)

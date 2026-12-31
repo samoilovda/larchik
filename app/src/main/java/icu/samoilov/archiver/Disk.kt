@@ -108,7 +108,7 @@ object Disk {
         return at
     }
 
-    private suspend fun same(a: File, b: File): Boolean {
+    internal suspend fun same(a: File, b: File): Boolean {
         val (one, two) = attributes(a) to attributes(b)
         if (!one.isRegularFile || !two.isRegularFile || one.size() != two.size() || Files.isSameFile(a.toPath(), b.toPath())) return false
         a.inputStream().use { first -> b.inputStream().use { second ->

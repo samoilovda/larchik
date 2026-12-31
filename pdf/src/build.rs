@@ -190,7 +190,7 @@ pub fn build(input: &str) -> Result<Document> {
     let mut left = pages::TOTAL;
     let mut done = 0;
     for (path, requests) in groups {
-        let (mut doc, pages) = pages::load(&path, &mut left)?;
+        let (mut doc, pages, _) = pages::load(&path, &mut left)?;
         let mut ids = HashMap::new();
         for &(page, _, id) in &requests {
             let old = pages.get(page.wrapping_sub(1)).ok_or(REQUEST)?.id;
