@@ -1,9 +1,11 @@
 package icu.samoilov.archiver.install
 
+import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -41,7 +43,7 @@ internal class Installations(private val app: Application, private val model: Ar
     var error by mutableStateOf<Error?>(null)
     var explain by mutableStateOf(false)
 
-    private val allowedFromStart = allowed()
+    private val extrasFromStart = allowed() && writes()
     init {
         Sessions.start(app)
         app.cacheDir.listFiles { file -> file.name.startsWith("base-") }?.forEach(File::delete)
@@ -99,10 +101,32 @@ internal class Installations(private val app: Application, private val model: Ar
         item.archive()
     }
 
-    fun request() {
+    /** Up to Android 12 the OBB folder needs the old storage permission too. */
+    val asksToWrite get() = review?.data?.obb?.isNotEmpty() == true && !writes()
+
+    fun request(activity: Activity) {
         val file = review?.data ?: return
-        if (allowed()) install(file) else explain = true
+        if (!allowed()) explain = true
+        else {
+            if (needsRestart(file)) { remember(file); restart(activity) }
+            install(file)
+        }
     }
+
+    private fun writes() = Build.VERSION.SDK_INT > 32 ||
+        app.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    /** The OBB folder opens only to a process started with the permissions. */
+    private fun needsRestart(file: PackageFile) = file.obb.isNotEmpty() && !extrasFromStart && allowed() && writes()
+
+    /** The new process finds the file in the settings and goes on. */
+    private fun restart(activity: Activity) {
+        activity.startActivity(Intent.makeRestartActivityTask(activity.componentName))
+        Runtime.getRuntime().exit(0)
+    }
+
+    private fun remember(file: PackageFile) = check(permission.edit().putString("file", file.source.path).putLong("size", file.length)
+        .putLong("modified", file.modified).putString("package", file.app.packageName).putLong("code", file.app.code).commit())
 
     private fun allowed() = try { app.packageManager.canRequestPackageInstalls() } catch (_: SecurityException) { false }
 
@@ -110,8 +134,7 @@ internal class Installations(private val app: Application, private val model: Ar
         val file = review?.data ?: return
         explain = false
         try {
-            check(permission.edit().putString("file", file.source.path).putLong("size", file.length)
-                .putLong("modified", file.modified).putString("package", file.app.packageName).putLong("code", file.app.code).commit())
+            remember(file)
             activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}")))
         } catch (e: Exception) {
             permission.edit().clear().apply()
@@ -136,11 +159,7 @@ internal class Installations(private val app: Application, private val model: Ar
         val unchanged = data != null && data.source == file && data.length == permission.getLong("size", -1) &&
             data.modified == permission.getLong("modified", -1) && data.app.packageName == permission.getString("package", "") &&
             data.app.code == permission.getLong("code", -1)
-        // The OBB folder opens only to a process started with the permission. The new one finds the file in the settings and goes on.
-        if (unchanged && allowed() && !allowedFromStart && data.obb.isNotEmpty() && Build.VERSION.SDK_INT >= 31) {
-            activity.startActivity(Intent.makeRestartActivityTask(activity.componentName))
-            Runtime.getRuntime().exit(0)
-        }
+        if (unchanged && needsRestart(data)) restart(activity)
         permission.edit().clear().apply()
         if (unchanged && allowed()) install(data)
     }

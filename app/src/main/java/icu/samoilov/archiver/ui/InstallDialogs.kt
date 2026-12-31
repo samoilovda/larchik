@@ -1,6 +1,9 @@
 package icu.samoilov.archiver.ui
 
+import android.Manifest
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -135,6 +138,9 @@ private fun String.display() = filterNot { it.isISOControl() || it.category == C
 private fun Review(installs: Installations, item: Installations.Review) {
     val context = LocalActivity.current ?: return
     val data = item.data
+    // A refusal does not stop the installation: the person then hears where the extra files are.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { installs.request(context) }
+    val install = { if (installs.asksToWrite) ask.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else installs.request(context) }
     val name = data?.label?.display()?.takeIf { it.isNotBlank() } ?: data?.app?.packageName ?: item.source.name
     AlertDialog(
         onDismissRequest = installs::close,
@@ -158,7 +164,7 @@ private fun Review(installs: Installations, item: Installations.Review) {
                 TextButton(installs::archive) { Text(stringResource(R.string.open_as_archive)) }
             }
         },
-        confirmButton = { if (data != null) TextButton(installs::request) { Text(stringResource(R.string.install)) } },
+        confirmButton = { if (data != null) TextButton(install) { Text(stringResource(R.string.install)) } },
         dismissButton = { TextButton(installs::close) { Text(stringResource(R.string.cancel)) } },
     )
 }
