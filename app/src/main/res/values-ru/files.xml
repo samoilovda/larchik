@@ -132,7 +132,7 @@
     <string name="filter_count">%1$s: %2$d</string>
     <string name="take_changes">Взять новые и изменённые (%1$d)</string>
     <string name="take_note">Прежние версии попадут в корзину.</string>
-    <string name="archive_target">Для копирования выберите папку. Здесь нельзя копировать в архив.</string>
+    <string name="archive_target">Для копирования выбери папку. Здесь нельзя копировать в архив.</string>
     <string name="compare_partial">Остановлено. Проверена только часть списка.</string>
     <string name="compare_progress">Сравниваем файлы и проверяем CRC…</string>
     <string name="directory">Папка</string>
