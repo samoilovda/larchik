@@ -88,6 +88,11 @@ object Preview {
         else -> text.toByteArray()
     }
 
+    private val frames = Regex("""([\u2880-\u28FF]{1,4}?)\1{2,}""")
+    private val alone = Regex("""(?<![\u2880-\u28FF])[\u2880-\u28FF](?![\u2880-\u28FF])""")
+    /** Frames of old tables say nothing of the language, and in another encoding they are letters. No word has the same letters three times over, so that is how they are known. */
+    private fun unframed(raw: String): String = frames.replace(raw, " ").let { if (it.length == raw.length) raw else alone.replace(it, " ") }
+
     /** @param chosen what the user picked, or null to detect it */
     fun text(bytes: ByteArray, languages: List<String>, chosen: NameEncoding? = null): Text {
         fun starts(vararg mark: Int) = bytes.size >= mark.size && mark.indices.all { bytes[it].toInt() and 0xFF == mark[it] }
@@ -99,7 +104,7 @@ object Preview {
         }
         if (declared != null) return Text(declared, null, emptyList(), starts(0xFF, 0xFE) || starts(0xFE, 0xFF))
         // To the detector a line is a name like any other.
-        val raw = NameDetector.raw(bytes).lines().map { it.trim() }.filter(NameDetector::isRaw)
+        val raw = unframed(NameDetector.raw(bytes)).lines().map { it.trim() }.filter(NameDetector::isRaw)
         val encoding = chosen ?: NameDetector.detect(raw.take(400), languages) ?: NameEncoding.Utf8
         return Text(encoding.decode(bytes).orEmpty().ifEmpty { String(bytes) }, encoding, NameDetector.samples(raw.take(400).map { it.replace('/', ' ').take(80) }), encoding != NameEncoding.Utf8)
     }

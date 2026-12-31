@@ -151,7 +151,7 @@
     <string name="pick_found">Select all %1$d</string>
     <string name="at_least">at least %1$s</string>
     <string name="lacks">Not enough space, %1$s more is needed</string>
-    <string name="extract_folder">This folder</string>
+    <string name="extract_folder">Extract this folder</string>
     <string name="extract_whole">Whole archive</string>
     <string name="flat">Without subfolders</string>
     <string name="more_samples">More examples</string>
@@ -185,4 +185,5 @@
     <string name="no_sum">No checksum in the clipboard. Copy one from the site first.</string>
     <string name="count_sum">Count SHA-256</string>
     <string name="copy_sum">Copy the sum</string>
+    <string name="not_archive">This is not an archive, or it is badly damaged.</string>
 </resources>

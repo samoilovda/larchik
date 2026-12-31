@@ -65,10 +65,19 @@ class RustCoreTest {
         ProcessBuilder("tar", "-czf", tar.path, "-C", folder.root.path, "a.bin").apply { environment()["COPYFILE_DISABLE"] = "1" }.start().waitFor()
         for (file in listOf(archive, tar)) {
             steps.clear()
-            core.extract(core.open(file, null, null)!!, folder.root.resolve("out-${file.name}"), emptyList(), steps::add)
+            core.extract(core.open(file, null, null)!!, folder.root.resolve("out-${file.name}"), emptyList(), progress = steps::add)
             // What a tar.gz holds is told by the sizes in its list.
             assertEquals(Step(100, 3_000_000, 3_000_000), steps.last())
         }
+    }
+
+    @Test fun withoutFolders() = runBlocking<Unit> {
+        val source = folder.newFolder("s")
+        for ((path, text) in listOf("a/x.txt" to "1", "b/X.txt" to "2", "b/c/x.txt" to "3", "b/x (2).txt" to "4", "d/y" to "5")) source.resolve(path).apply { parentFile!!.mkdirs(); writeText(text) }
+        val archive = folder.root.resolve("s.zip").also { core.create(it, listOf(source), 5, null) {} }
+        val target = folder.root.resolve("flat")
+        core.extract(core.open(archive, null, null)!!, target, emptyList(), flat = true) {}
+        assertEquals(listOf("1", "2", "3", "4", "5"), target.listFiles()!!.map { it.readText() }.sorted())
     }
 
     @Test fun leavesOthersTo7Zip() = runBlocking<Unit> {

@@ -347,7 +347,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             } catch (e: PasswordNeeded) {
                 try { archiver.open(source, spare ?: throw e, encoding) to false } catch (_: PasswordNeeded) { throw e }
             } catch (e: ArchiveError) {
-                if (source.extension == "001") throw ArchiveError(app.getString(R.string.pieces_together, e.message)) else throw e
+                if (source.extension == "001") throw ArchiveError(app.getString(R.string.pieces_together, describe(e))) else throw e
             }
             val content = if (read.samples.isEmpty() && read.encoding != null) read.copy(samples = known) else read
             stopViewing()
@@ -462,7 +462,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     private suspend fun take(content: Archive, entry: Entry, folder: File): File? {
         val target = folder.resolve(System.nanoTime().toString())
         try {
-            archiver.extract(content, target, listOf(entry.path), ::advance)
+            archiver.extract(content, target, listOf(entry.path), progress = ::advance)
         } catch (e: ArchiveError) {
             if (withContext(Dispatchers.IO) { target.walk().none { it.isFile } }) throw e
             message = app.getString(R.string.extracted_partly, e.message)
@@ -832,7 +832,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) { parts.mkdirs() }
             // One bad file is no reason to throw away the good ones.
             val problem = try {
-                archiver.extract(content, parts, picked, progress)
+                archiver.extract(content, parts, picked, flat, progress)
                 null
             } catch (e: ArchiveError) {
                 checkPlace(open.home)
@@ -851,7 +851,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                     return@withContext open.home to listOf(to)
                 }
                 val inner = when {
-                    flat -> Storage.free(parts, "files", folder = true).also { check(it.mkdir()) { app.getString(R.string.no_place) }; Storage.flatten(parts, it) }
+                    flat -> if (parts.listFiles().orEmpty().none { it.isDirectory }) null else Storage.free(parts, "files", folder = true).also { check(it.mkdir()) { app.getString(R.string.no_place) }; Storage.flatten(parts, it) }
                     // Down to the folder itself.
                     loneFolder(content, picked) != null -> picked.single().split('/').fold(parts as File?) { at, _ -> at?.listFiles()?.singleOrNull()?.takeIf { it.isDirectory } }
                     single -> parts.listFiles()?.singleOrNull()?.takeIf { it.isDirectory }
@@ -1069,6 +1069,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     private fun describe(e: Throwable): String = when {
         e is TooManyFiles || e is OutOfMemoryError -> app.getString(R.string.too_many)
         e is ArchiveError && e.onlyLinks -> app.getString(R.string.no_links)
+        // 7-Zip names the file twice in four lines to say this.
+        e is ArchiveError && ("Is not archive" in e.message.orEmpty() || "Cannot open the file as" in e.message.orEmpty()) -> app.getString(R.string.not_archive)
         // FAT32, as most memory cards come.
         "File too large" in e.message.orEmpty() -> app.getString(R.string.card_limit)
         else -> e.message ?: e.toString()

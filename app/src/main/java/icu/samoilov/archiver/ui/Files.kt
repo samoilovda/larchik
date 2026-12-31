@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -107,7 +108,7 @@ fun FilesScreen(model: ArchiverModel, folder: File, snackbar: @Composable () -> 
         snackbarHost = snackbar,
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            if (search != null) SearchField(search.text, actions::find)
+            if (search != null) SearchField(search.text, model.selected.isNotEmpty(), actions::find)
             else if (folder != model.root) Crumbs(generateSequence(model.up(folder), model::up).toList().asReversed().map { up -> model.title(up) to { model.browse(up, model.choosing) } })
             if (carried != null) Places(actions.places.filter { it != folder && it.isDirectory }, model)
             if (top && model.quick.isNotEmpty()) QuickFolders(model.quick) { model.browse(it, model.choosing) }
@@ -202,11 +203,15 @@ fun More(items: @Composable MoreScope.() -> Unit) {
 }
 
 @Composable
-fun SearchField(text: String, change: (String) -> Unit) {
+fun SearchField(text: String, picking: Boolean, change: (String) -> Unit) {
     val focus = remember { FocusRequester() }
     // Not when coming back to what has been found.
     LaunchedEffect(Unit) { if (text.isEmpty()) focus.requestFocus() }
-    OutlinedTextField(text, change, Modifier.fillMaxWidth().padding(16.dp, 4.dp).focusRequester(focus), placeholder = { Text(stringResource(R.string.find_hint)) }, singleLine = true)
+    // The buttons for what is picked are behind the keyboard.
+    val focused = LocalFocusManager.current
+    LaunchedEffect(picking) { if (picking) focused.clearFocus() }
+    OutlinedTextField(text, change, Modifier.fillMaxWidth().padding(16.dp, 4.dp).focusRequester(focus), placeholder = { Text(stringResource(R.string.find_hint)) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focused.clearFocus() }))
 }
 
 /** Where files went before, one tap away. */

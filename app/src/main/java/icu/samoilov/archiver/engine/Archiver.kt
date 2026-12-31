@@ -71,10 +71,13 @@ class Archiver(programs: File, cache: File, languages: () -> List<String>) {
     suspend fun open(source: File, password: String?, encoding: NameEncoding? = null): Archive =
         rust.open(source, password, encoding) ?: sevenZip.open(source, password, encoding)
 
-    /** Extracts [paths] with all that is inside them, or everything when it is empty, into [target]. */
-    suspend fun extract(archive: Archive, target: File, paths: List<String> = emptyList(), progress: (Step) -> Unit) =
+    /**
+     * Extracts [paths] with all that is inside them, or everything when it is empty, into [target].
+     * @param flat without folders where the core can do so. 7-Zip leaves them, and the files are to be moved.
+     */
+    suspend fun extract(archive: Archive, target: File, paths: List<String> = emptyList(), flat: Boolean = false, progress: (Step) -> Unit) =
         when (archive.core) {
-            Archive.Core.Rust -> rust.extract(archive, target, paths, progress)
+            Archive.Core.Rust -> rust.extract(archive, target, paths, flat, progress)
             Archive.Core.SevenZip -> sevenZip.extract(archive, target, paths, progress)
         }
 

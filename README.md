@@ -7,16 +7,17 @@ An archiver and file manager for Android that reads old file names. [По-рус
 - **Names in old encodings read right.** Russian, Chinese, Japanese, Korean and some fifteen other languages are recognised from the names themselves; you can also choose by a live example.
 - **Saves such an archive with readable names**: a new ZIP beside the old one that any phone or computer reads.
 - **Opens** 7z, ZIP, tar (gz, bz2, xz, zst, lzma), RAR, ISO, CAB, ARJ, LZH and more, also in pieces and with passwords. **Creates** 7z and ZIP, also in pieces and encrypted.
+- **Finds files inside an archive** by a part of a name or by `*.pdf`, and takes them all out, into one folder if you like. Says beforehand how much room they need.
 - **Tests an archive** without writing anything, and says so when a format has no checksums to go by.
-- **Shows** pictures, PDF and texts itself, in old encodings too.
-- **Files**: move, copy, rename, search, a trash that keeps things for 30 days. Merging folders never replaces a file. When files go to another storage, the original is deleted only after the copy has been checked.
+- **Shows** pictures, PDF and texts itself, in old encodings too, and saves such texts in UTF-8.
+- **Files**: move, copy, rename, search, sorting folders by size, comparing checksums, a trash that keeps things for 30 days, extracted archives too. Merging folders never replaces a file. When files go to another storage, the original is deleted only after the copy has been checked.
 - **No internet permission.** Under 5 MB.
 
 **[Download the APK](https://github.com/samoilovda/larchik/releases)**, about 5 MB. Android 11 or newer, arm64. English and Russian.
 
 The certificate it is signed with has the SHA-256 `4849fee2fdf6621160eda7f5f9545454c741aca310f370d5d597dfe2c714d4a3`.
 
-> Version 0.1.0 is the first public one, tested on one phone (Poco F5) and an emulator. Keep copies of what matters.
+> Version 0.1.1 is an early one, tested on one phone (Poco F5) and an emulator. Keep copies of what matters.
 
 ## How it is made
 

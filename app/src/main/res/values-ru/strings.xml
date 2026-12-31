@@ -155,7 +155,7 @@
     <string name="pick_found">Выбрать все: %1$d</string>
     <string name="at_least">не меньше %1$s</string>
     <string name="lacks">Не хватает %1$s</string>
-    <string name="extract_folder">Эту папку</string>
+    <string name="extract_folder">Распаковать папку</string>
     <string name="extract_whole">Весь архив</string>
     <string name="flat">Без подпапок</string>
     <string name="more_samples">Ещё примеры</string>
@@ -189,4 +189,5 @@
     <string name="no_sum">В буфере обмена нет контрольной суммы. Сначала скопируй её с сайта.</string>
     <string name="count_sum">Посчитать SHA-256</string>
     <string name="copy_sum">Скопировать сумму</string>
+    <string name="not_archive">Это не архив, или он сильно повреждён.</string>
 </resources>

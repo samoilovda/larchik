@@ -73,17 +73,22 @@ object Storage {
         return listOf(first) + first.parentFile?.listFiles().orEmpty().filter { it != first && it.isFile && own.matches(it.name) }.sortedWith(compareBy(natural) { it.name })
     }
 
+    /** Names of files from different folders for one folder: report.pdf, report (2).pdf. The phone takes Report.pdf for the same name. */
+    fun apart(names: List<String>): List<String> {
+        val taken = HashSet<String>()
+        val next = HashMap<String, Int>()
+        return names.map { name ->
+            val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+            val key = name.lowercase()
+            // Counting on from the last number: a thousand files of one name would try them all over again.
+            generateSequence(next[key] ?: 1) { it + 1 }.map { next[key] = it + 1; if (it == 1) name else "${name.take(dot)} ($it)${name.drop(dot)}" }.first { taken.add(it.lowercase()) }
+        }
+    }
+
     /** Moves all the files below [from] into [into], which has no folders. Files of one name all stay. */
     fun flatten(from: File, into: File) {
-        val next = HashMap<String, Int>()
-        for (file in from.walk().onEnter { it != into }.filter { it.isFile }.sortedWith(compareBy(natural) { it.path }).toList()) {
-            val dot = file.name.lastIndexOf('.').takeIf { it > 0 } ?: file.name.length
-            val key = file.name.lowercase()
-            // Counting on from the last number: a thousand files of one name would try them all over again.
-            val target = generateSequence(next[key] ?: 1) { it + 1 }.map { it to if (it == 1) into.resolve(file.name) else free(into, "${file.name.take(dot)} ($it)${file.name.drop(dot)}") }.first { !it.second.exists() }
-            next[key] = target.first + 1
-            if (!file.renameTo(target.second)) throw java.io.IOException("${file.name}: cannot be moved")
-        }
+        val files = from.walk().onEnter { it != into }.filter { it.isFile }.sortedWith(compareBy(natural) { it.path }).toList()
+        files.zip(apart(files.map { it.name })).forEach { (file, name) -> if (!file.renameTo(free(into, name))) throw java.io.IOException("${file.name}: cannot be moved") }
     }
 
     /** Archives anywhere on the phone, the newest first. */

@@ -18,6 +18,12 @@ class PreviewTest {
         }
     }
 
+    @Test fun tablesInFrames() {
+        val table = "╔" + "═".repeat(60) + "╗\r\n║ Привет из прошлого века" + " ".repeat(20) + "║\r\n" + "░▒▓█".repeat(9) + "\r\n╠" + "═".repeat(20) + "╬" + "═".repeat(39) + "╣\r\n║ Цена │ Имя ║\r\n╚" + "═".repeat(60) + "╝"
+        val text = Preview.text(table.toByteArray(NameEncoding.CyrillicDos.charset!!), listOf("ru"))
+        assertEquals(NameEncoding.CyrillicDos, text.encoding); assertEquals(table, text.whole)
+    }
+
     @Test fun textsThatSayWhatTheyAreIn() {
         val marked = listOf(
             letter.toByteArray(), byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + letter.toByteArray(),

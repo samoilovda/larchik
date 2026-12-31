@@ -161,10 +161,10 @@ fun ArchiveScreen(model: ArchiverModel, open: ArchiverModel.OpenArchive, snackba
                 // Inside a folder people mostly want that folder.
                 if (!picking && scope.isNotEmpty()) {
                     where(Modifier.fillMaxWidth())
-                    Buttons(
-                        { OutlinedButton({ model.extract(paths = emptyList()) }, it) { Text(stringResource(R.string.extract_whole)) } },
-                        { Button({ model.extract() }, it) { Text(stringResource(R.string.extract_folder)) } },
-                    )
+                    val whole = @Composable { modifier: Modifier -> OutlinedButton({ model.extract(paths = emptyList()) }, modifier) { Text(stringResource(R.string.extract_whole)) } }
+                    val folder = @Composable { modifier: Modifier -> Button({ model.extract() }, modifier) { Text(stringResource(R.string.extract_folder)) } }
+                    if (largeText()) { folder(Modifier.fillMaxWidth()); whole(Modifier.fillMaxWidth()) }
+                    else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) { whole(Modifier); folder(Modifier.weight(1f)) }
                 }
                 else if (largeText()) { where(Modifier.fillMaxWidth()); extract(Modifier.fillMaxWidth()) }
                 else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { where(Modifier.weight(1f)); extract(Modifier) }
@@ -173,7 +173,7 @@ fun ArchiveScreen(model: ArchiverModel, open: ArchiverModel.OpenArchive, snackba
         snackbarHost = snackbar,
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            if (finding != null) SearchField(finding, model::find)
+            if (finding != null) SearchField(finding, picking, model::find)
             // The archives this one was found in come first.
             val outer = generateSequence(open.outer) { it.outer }.toList().asReversed().map { it.source.name to { model.goOut(it) } }
             if (finding == null && (open.path.isNotEmpty() || outer.isNotEmpty())) {
