@@ -59,13 +59,13 @@ private fun RoomScreen(model: ArchiverModel, tool: Tools.RoomView, snackbar: @Co
                 Tab(files, { files = true }, text = { Text(stringResource(R.string.room_files)) })
             }
             val denied = found?.unreadable.orEmpty()
-            LazyColumn(Modifier.fillMaxSize()) {
-                if (files) items(found?.biggest.orEmpty(), key = { it.file.path }) { item ->
+            LazyColumn(Modifier.fillMaxSize()) { // No keys: while it counts, the largest are to stay in sight.
+                if (files) items(found?.biggest.orEmpty()) { item ->
                     Share(item.size, total) {
                         FileRow(item.file.name, false, item.file.parentFile!!.toRelativeString(tool.folder), size = size(context, item.size)) { model.tools.show(item.file) }
                     }
                 } else {
-                    items(sizes.entries.sortedByDescending { it.value ?: -1 }, key = { it.key.path }) { (file, bytes) ->
+                    items(sizes.entries.sortedByDescending { it.value ?: -1 }) { (file, bytes) ->
                         val folder = bytes == null || file in found!!.folders
                         Share(bytes ?: 0, total) {
                             FileRow(file.name, folder, if (bytes == null) stringResource(R.string.no_entry) else if (total > 0) "${bytes * 100 / total} %" else "", size = bytes?.let { size(context, it) }.orEmpty()) {
