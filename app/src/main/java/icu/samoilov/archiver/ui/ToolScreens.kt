@@ -48,6 +48,7 @@ internal fun ToolScreen(model: ArchiverModel, tool: Tools.Tool, snackbar: @Compo
     is CarveView -> CarveScreen(model, tool, snackbar)
     is SeekView -> SeekScreen(model, tool, snackbar)
     is Tools.LogView -> LogScreen(model, tool, snackbar)
+    is Tools.DiffView -> DiffScreen(model, tool, snackbar)
     is Tools.LookView -> LookScreen(model, tool, snackbar)
     is Tools.TidyView -> TidyScreen(model, tool, snackbar)
 }

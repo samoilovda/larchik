@@ -75,6 +75,7 @@ import icu.samoilov.archiver.Panel
 import icu.samoilov.archiver.Preview
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Storage
+import icu.samoilov.archiver.Texts
 import icu.samoilov.archiver.Tools
 import icu.samoilov.archiver.Trash
 import icu.samoilov.archiver.install.appFile
@@ -525,6 +526,7 @@ internal fun ToolboxScreen(model: ArchiverModel, tool: Tools.Toolbox, snackbar: 
                     if (single != null) item(R.string.carve, Icons.Outlined.Construction, R.string.carve_tool) { model.rescue.carve(single) }
                     item(R.string.make_sums, Icons.Outlined.Tag, R.string.sums_tool, model.checking::makeSums)
                     if (single != null && (!Storage.isArchive(single.name) || reads(single.name))) item(R.string.open_as_archive, Icons.Outlined.FolderZip, R.string.as_archive_tool) { model.openArchive(single) }
+                    if (picked.size == 2 && picked.all(Texts::has)) item(R.string.diff, Icons.Outlined.Difference, R.string.diff_tool) { model.tools.diff(files) }
                     if (picked.size <= 2 && picked.all { it.substringAfterLast('.').lowercase() in logs }) item(if (single != null) R.string.log else R.string.log_compare, Icons.Outlined.Description, R.string.log_tool) { model.tools.log(files) }
                     if (safe) item(R.string.safe_add, Icons.Outlined.Lock, R.string.safe_tool) { model.safes.ask(files, snapshot = false) }
                 }

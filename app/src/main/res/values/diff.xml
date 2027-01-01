@@ -1,0 +1,17 @@
+<resources>
+    <string name="diff">What changed</string>
+    <string name="diff_tool">The words that differ in two documents, tables or texts</string>
+    <string name="diff_none">The text is the same in both</string>
+    <string name="diff_old">Before: %1$s</string>
+    <string name="diff_new">Now: %1$s</string>
+    <string name="diff_next">Next change</string>
+    <string name="diff_previous">Previous change</string>
+    <string name="diff_at">Change %1$d of %2$d</string>
+    <plurals name="diff_same">
+        <item quantity="one">%1$d line the same</item>
+        <item quantity="other">%1$d lines the same</item>
+    </plurals>
+    <string name="diff_gone">Removed</string>
+    <string name="diff_added">Added</string>
+    <string name="diff_changed">Changed</string>
+</resources>

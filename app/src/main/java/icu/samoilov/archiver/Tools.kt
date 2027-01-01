@@ -95,6 +95,12 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         var found by mutableStateOf<LogSummary?>(null)
     }
 
+    /** Two texts beside each other. */
+    internal class DiffView(val old: File, val new: File) : Tool() {
+        override val under get() = true
+        var rows by mutableStateOf<List<Diff.Row>?>(null)
+    }
+
     var open by mutableStateOf<Tool?>(null); private set
     /** A file opened out of a tool lies over it. */
     val front get() = open?.takeIf { model.viewing == null || !it.under }
@@ -258,6 +264,32 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
                 catch (e: Exception) { model.error = model.describe(e); if (open === tool) close() }
             }
         }
+    }
+
+    // --- two documents
+
+    /** @param files two of them, the one changed last is the new one */
+    internal fun diff(files: List<File>) {
+        model.viewModelScope.launch {
+            val order = withContext(Dispatchers.IO) { files.sortedBy { it.lastModified() } }
+            val tool = DiffView(order.first(), order.last())
+            open = tool
+            tool.job = launch {
+                try {
+                    val languages = model.phoneLanguages()
+                    val old = Texts.lines(tool.old, languages)
+                    val new = Texts.lines(tool.new, languages)
+                    tool.rows = withContext(Dispatchers.Default) { Diff.lines(old, new) { ensureActive() } }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { model.error = model.describe(e); if (open === tool) close() }
+                catch (e: OutOfMemoryError) { model.error = model.describe(e); if (open === tool) close() }
+            }
+        }
+    }
+
+    internal fun turn(tool: DiffView) {
+        val rows = tool.rows ?: return
+        if (open === tool) open = DiffView(tool.new, tool.old).also { it.rows = rows.map(Diff.Row::turned) }
     }
 
     // --- a parcel
