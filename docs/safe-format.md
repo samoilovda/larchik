@@ -18,7 +18,8 @@ different days, and counters would then repeat.
 
 The file only grows, apart from the two header slots. Every change, called a commit, does this:
 
-1. cuts off what an unfinished change left after the committed end;
+1. cuts off what an unfinished change left after the committed end (if one header slot is broken, it is not known whose bytes those are:
+   they stay, and the change goes after them);
 2. appends new chunks and folder nodes, then index A, a second copy of the new nodes, index B;
 3. syncs the file;
 4. writes the header slot that is **not** the current one, with the next sequence number;
@@ -83,7 +84,7 @@ A node is one folder: count (4), then entries sorted by the bytes of their names
 kind (1: 1 file, 2 folder), flags (1), name length (2), name, modified (8 seconds, 4 nanoseconds), changed (the same), then
 for a file its size (8), the count of chunks (4) and their names (32 each), and for a folder its node (32).
 "Changed" is the inode time and flag 1 says that both times were at least three seconds old when the file was read. Only
-snapshots fill them in: they decide if a file may be skipped next time.
+snapshots use them: they decide if a file may be skipped next time.
 
 ### Limits
 
