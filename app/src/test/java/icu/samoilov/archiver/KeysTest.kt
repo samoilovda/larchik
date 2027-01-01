@@ -11,6 +11,13 @@ import java.io.File
 class KeysTest {
     private val files = Screen.Files
 
+    @Test fun letterOnTheEscapeKeyStaysALetterInAField() {
+        assertEquals(KEYCODE_ESCAPE, meant(KEYCODE_GRAVE, 1, false))
+        assertEquals(KEYCODE_GRAVE, meant(KEYCODE_GRAVE, 1, true))
+        assertEquals(KEYCODE_GRAVE, meant(KEYCODE_GRAVE, 41, false))
+        assertEquals(KEYCODE_F2, meant(KEYCODE_F2, 1, false))
+    }
+
     @Test fun editorOnlyTakesEscape() {
         assertEquals(Escape, command(KEYCODE_ESCAPE, Screen.Editor))
         assertEquals(Ignore, command(KEYCODE_ESCAPE, Screen.Editor, repeat = true))

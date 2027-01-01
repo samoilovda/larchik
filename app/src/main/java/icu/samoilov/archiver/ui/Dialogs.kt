@@ -167,7 +167,7 @@ private fun CreateDialog(model: ArchiverModel, new: ArchiverModel.NewArchive) {
             title = { Text(stringResource(R.string.save_copy)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(new.stem, { model.change(new.copy(name = it)) }, label = { Text(stringResource(R.string.name)) },
+                    OutlinedTextField(new.stem, { model.change(new.copy(name = it)) }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.name)) },
                         suffix = { Text(new.suffix) }, singleLine = true)
                     Where(new.home, Modifier.fillMaxWidth(), model.hasAccess) { model.pickFolder(null) }
                     Text(stringResource(R.string.keep_old))
@@ -196,7 +196,7 @@ private fun CreateDialog(model: ArchiverModel, new: ArchiverModel.NewArchive) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
                 Text(inside?.let { (files, bytes) -> pluralStringResource(R.plurals.files, files, files) + " · " + size(context, bytes) } ?: "…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(new.stem, { model.change(new.copy(name = it)) }, label = { Text(stringResource(R.string.name)) },
+                OutlinedTextField(new.stem, { model.change(new.copy(name = it)) }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.name)) },
                     suffix = { Text(new.suffix) }, singleLine = true)
                 Choice(listOf("ZIP", "7z"), if (new.sevenZ) 1 else 0) { model.change(new.copy(sevenZ = it == 1)) }
                 Text(stringResource(if (new.sevenZ) R.string.about_7z else R.string.about_zip), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -257,7 +257,7 @@ private fun PasswordField(value: String, label: String, shown: Boolean = false, 
     // Asked for a password, people type it at once.
     if (done != null) LaunchedEffect(Unit) { focus.requestFocus() }
     OutlinedTextField(
-        value, change, Modifier.focusRequester(focus), label = { Text(label) }, singleLine = true,
+        value, change, Modifier.fillMaxWidth().focusRequester(focus), label = { Text(label) }, singleLine = true,
         visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = done?.let { { it() } }),

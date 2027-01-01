@@ -44,10 +44,11 @@ internal fun Appearance.style(): String {
         2 -> "font-family:sans-serif!important;"
         else -> ""
     }
+    // A line longer than about 80 letters is hard to follow, and a tablet on its side has room for 200.
     val align = if (justify) "justify" else "start"
     return """
         html,body{background-color:$paper!important;color:$ink!important;margin:0!important}
-        body{padding:12px ${margin}px 72px!important;overflow-wrap:anywhere}
+        body{padding:12px max(${margin}px,calc(50% - ${size * 34 / 10}px)) 72px!important;overflow-wrap:anywhere}
         body,body *{line-height:${spacing / 10.0}!important;$family}
         body *{color:inherit!important;background-color:transparent!important}
         body a,body a *{color:$link!important}

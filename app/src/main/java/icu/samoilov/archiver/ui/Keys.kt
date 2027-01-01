@@ -36,6 +36,9 @@ internal enum class Command {
     val movement get() = this <= PageDown
 }
 
+/** Some layouts put a letter on the Esc key (the Russian "yo" stands there), which means nothing outside a text field. */
+internal fun meant(code: Int, scan: Int, field: Boolean) = if (code == KEYCODE_GRAVE && scan == 1 && !field) KEYCODE_ESCAPE else code
+
 internal fun command(
     code: Int, screen: Screen, ctrl: Boolean = false, shift: Boolean = false, alt: Boolean = false,
     both: Boolean = false, field: Boolean = false, button: Boolean = false, busy: Boolean = false, repeat: Boolean = false, grid: Boolean = false, revising: Boolean = false,
@@ -350,10 +353,11 @@ internal fun Modifier.keyboard(model: ArchiverModel, keys: Keys, both: Boolean, 
     val window = LocalActivity.current?.window ?: return this
     val still = remember { FocusRequester() }
     val handler by rememberUpdatedState<(KeyEvent) -> Boolean> { event ->
-        val code = event.keyCode
+        val field = keys.field != null || keys.findingText
+        val code = meant(event.keyCode, event.scanCode, field)
         val busy = model.busy != null
         val action = if (event.action != ACTION_DOWN || event.isMetaPressed || keys.menu != null) null else command(
-            code, screen, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed, both, keys.field != null || keys.findingText,
+            code, screen, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed, both, field,
             keys.tabbed && keys.row == null, busy, event.repeatCount != 0, keys.list?.state is LazyGridState, model.active.revision != null,
         )
         if (action == null && event.action == ACTION_DOWN && code == KEYCODE_TAB) keys.tabbed = true
