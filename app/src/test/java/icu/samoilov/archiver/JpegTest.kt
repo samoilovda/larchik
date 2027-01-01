@@ -168,12 +168,26 @@ class JpegTest {
             val src = jpeg(progressive)
             assertArrayEquals(src, clean(src))
             val at = src.marker(0xdb)
-            val original = src.insert(at, profile)
+            val original = clean(src.insert(at, profile))
+            assertArrayEquals(original, clean(original))
             val tagged = src.insert(src.size - 2, private).insert(at, profile + private)
             assertArrayEquals(original, clean(tagged + "trailing".toByteArray()))
             assertArrayEquals(src, clean(src.insert(at, private)))
             assertNotNull(ImageIO.read(clean(src.insert(at, private)).inputStream()))
         }
+    }
+
+    @Test fun wordsOfAProfileGoAndItsColoursStay() {
+        val src = jpeg()
+        val before = ICC_Profile.getInstance(profile())
+        fun words(data: ByteArray) = data.count { it in 97..122 }
+        assertTrue(words(before.getData(ICC_Profile.icSigProfileDescriptionTag).drop(12).toByteArray()) > 2)
+        val result = clean(src.insert(src.marker(0xdb), part(profile())))
+        val at = result.marker(0xe2)
+        val size = (result[at + 2].toInt() and 255 shl 8) + (result[at + 3].toInt() and 255)
+        val after = ICC_Profile.getInstance(result.copyOfRange(at + 18, at + 2 + size))
+        assertEquals(0, words(after.getData(ICC_Profile.icSigProfileDescriptionTag).drop(28).toByteArray()))
+        for (tag in listOf(ICC_Profile.icSigRedColorantTag, ICC_Profile.icSigGreenTRCTag)) assertArrayEquals(before.getData(tag), after.getData(tag))
     }
 
     @Test fun stuffedBytesRestartAndCommentsBetweenScans() {
