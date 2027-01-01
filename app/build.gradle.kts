@@ -10,8 +10,8 @@ android {
         applicationId = "icu.samoilov.archiver"
         minSdk = 30
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.1.8"
+        versionCode = 16
+        versionName = "0.1.9"
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { compose = true }

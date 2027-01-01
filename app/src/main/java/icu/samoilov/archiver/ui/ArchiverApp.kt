@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Reading
+import icu.samoilov.archiver.Playback
 import icu.samoilov.archiver.handleBack
 
 /** Longer than a folder usually takes to read, and too short for the finger to feel. */
@@ -62,6 +63,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
             tool != null || model.about || picker != null || model.choosing -> Screen.Blocked
             viewing is ArchiverModel.Pictures -> Screen.Pictures
             viewing is ArchiverModel.Document -> if (viewing.searching) Screen.Blocked else Screen.Pdf
+            viewing is Playback -> Screen.Player
             viewing is Reading -> Screen.Reading
             viewing is ArchiverModel.Page -> Screen.Text
             result != null || compare != null || sums != null -> Screen.Blocked
@@ -80,6 +82,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
                     tool != null -> ToolScreen(model, tool, host)
                     viewing is ArchiverModel.Pictures -> PicturesScreen(model, viewing, host)
                     viewing is ArchiverModel.Document -> DocumentScreen(model, viewing, host)
+                    viewing is Playback -> key(viewing) { PlayerScreen(model, viewing, host) }
                     viewing is Reading -> key(viewing) { ReadingScreen(model, viewing, host) }
                     viewing is ArchiverModel.Page -> PageScreen(model, viewing, host)
                     sums != null -> SumsScreen(model, sums, host)
@@ -94,6 +97,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
                 }
                 TurnButton()
             }
+            model.lighter?.let { LighterDialog(model, it) }
             Draft(model)
             Dialogs(model)
             FileDialogs(model)

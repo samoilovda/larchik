@@ -1,0 +1,30 @@
+<resources>
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="playing_now">Playing</string>
+    <string name="player_paused">Paused</string>
+    <string name="player_previous">Previous file</string>
+    <string name="player_next">Next file</string>
+    <string name="player_seek">Playback position</string>
+    <string name="player_speed">Playback speed</string>
+    <string name="speed_value">%1$s×</string>
+    <string name="back_ten">Back 10 seconds</string>
+    <string name="forward_thirty">Forward 30 seconds</string>
+    <string name="cannot_play">The phone cannot play this file</string>
+    <string name="lighter">Lighter copies</string>
+    <string name="lighter_folder">Lighter</string>
+    <string name="lighter_side">Long side</string>
+    <string name="lighter_pixels">%1$d pixels</string>
+    <string name="lighter_same">As it is</string>
+    <string name="lighter_quality">Quality</string>
+    <string name="lighter_small">Small (70)</string>
+    <string name="lighter_normal">Normal (85)</string>
+    <string name="lighter_remove">Remove place and data about the shot</string>
+    <string name="lighter_save">Save next to them</string>
+    <string name="lighter_estimate">%1$s, %2$s → about %3$s</string>
+    <string name="lighter_failed">Could not make a copy of %1$s</string>
+    <plurals name="lighter_count">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
+</resources>

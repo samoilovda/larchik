@@ -34,7 +34,7 @@ object Preview {
 
     fun isPdf(name: String) = kind(name) == "pdf"
     /** Whether it is worth trying: what is inside may still turn out to be something else. */
-    fun shows(name: String) = readable(name) || isPicture(name) || isPdf(name) || isText(name)
+    fun shows(name: String) = playable(name) || readable(name) || isPicture(name) || isPdf(name) || isText(name)
 
     /** @return null for a file that only looks like a picture. */
     fun picture(file: File): ImageBitmap? = picture(ImageDecoder.createSource(file))

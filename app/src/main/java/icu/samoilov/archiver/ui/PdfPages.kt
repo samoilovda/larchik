@@ -64,8 +64,13 @@ internal fun MoreScope.DocumentActions(model: ArchiverModel) {
         }
     } }
     val sources = files ?: return
-    if (photos) item(R.string.doc_make, Icons.Outlined.PictureAsPdf) { model.documents.scan(sources) }
-    else item(R.string.doc_join, Icons.Outlined.LibraryBooks) { model.documents.open(sources) }
+    if (photos) {
+        val allowed by key(sources) { produceState(false) {
+            value = withContext(Dispatchers.Default) { sources.all { ensureActive(); canLighten(it) } }
+        } }
+        if (allowed) item(R.string.lighter, Icons.Outlined.PhotoSizeSelectSmall) { model.lighter = sources }
+        item(R.string.doc_make, Icons.Outlined.PictureAsPdf) { model.documents.scan(sources) }
+    } else item(R.string.doc_join, Icons.Outlined.LibraryBooks) { model.documents.open(sources) }
 }
 
 @Composable

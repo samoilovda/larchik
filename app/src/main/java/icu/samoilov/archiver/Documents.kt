@@ -402,6 +402,18 @@ internal class Documents(private val app: Application, private val model: Archiv
         if (key != null) savePosition(books, key) { putLong(key, value) }
     }
 
+    private val playback by lazy { app.getSharedPreferences("playback", 0) }
+
+    fun track(item: ArchiverModel.Shown, file: File, open: ArchiverModel.OpenArchive?): Pair<String?, Int> {
+        val key = positionKey(item, file, open)
+        return key to (key?.let { playback.getInt(it, 0) } ?: 0)
+    }
+
+    fun rememberTrack(key: String?, duration: Int, position: Int) {
+        val value = playbackPlace(duration, position) ?: return
+        if (key != null) savePosition(playback, key) { putInt(key, value) }
+    }
+
     fun rememberPage(view: ArchiverModel.Document, page: Int) {
         view.page = page
         val key = view.key ?: return

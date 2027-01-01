@@ -1,0 +1,31 @@
+<resources>
+    <string name="player_play">Reproducir</string>
+    <string name="player_pause">Pausar</string>
+    <string name="playing_now">En reproducción</string>
+    <string name="player_paused">En pausa</string>
+    <string name="player_previous">Archivo anterior</string>
+    <string name="player_next">Archivo siguiente</string>
+    <string name="player_seek">Posición de reproducción</string>
+    <string name="player_speed">Velocidad de reproducción</string>
+    <string name="speed_value">%1$s×</string>
+    <string name="back_ten">Retroceder 10 segundos</string>
+    <string name="forward_thirty">Avanzar 30 segundos</string>
+    <string name="cannot_play">El teléfono no puede reproducir este archivo</string>
+    <string name="lighter">Copias más ligeras</string>
+    <string name="lighter_folder">Más ligeras</string>
+    <string name="lighter_side">Lado largo</string>
+    <string name="lighter_pixels">%1$d píxeles</string>
+    <string name="lighter_same">Tamaño original</string>
+    <string name="lighter_quality">Calidad</string>
+    <string name="lighter_small">Tamaño pequeño (70)</string>
+    <string name="lighter_normal">Normal (85)</string>
+    <string name="lighter_remove">Quitar la ubicación y los datos de la toma</string>
+    <string name="lighter_save">Guardar junto a las fotos</string>
+    <string name="lighter_estimate">%1$s, %2$s → unos %3$s</string>
+    <string name="lighter_failed">No se pudo crear una copia de %1$s</string>
+    <plurals name="lighter_count">
+        <item quantity="one">%1$d foto</item>
+        <item quantity="many">%1$d fotos</item>
+        <item quantity="other">%1$d fotos</item>
+    </plurals>
+</resources>

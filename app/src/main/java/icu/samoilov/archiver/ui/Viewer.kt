@@ -67,7 +67,7 @@ internal fun Actions(model: ArchiverModel, item: ArchiverModel.Shown, more: @Com
 
 /** Light icons in the bars of the phone: what is behind them is dark in either theme. */
 @Composable
-private fun LightIcons() {
+internal fun LightIcons() {
     val window = LocalActivity.current?.window ?: return
     val usual = !isSystemInDarkTheme()
     DisposableEffect(window, usual) {

@@ -60,6 +60,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal var sums by mutableStateOf<Shown?>(null)
     internal var checked by mutableStateOf<List<Sums.Line>?>(null)
     internal val documents = Documents(app, this)
+    internal var lighter by mutableStateOf<List<File>?>(null)
     internal var inside get() = active.inside
         private set(value) { active.inside = value }
 
@@ -754,6 +755,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             val pictures = around.filter { !it.isFolder && Preview.isPicture(it.path) }.ifEmpty { listOf(entry) }
             Pictures(pictures.map(::Shown), pictures.indexOfFirst { it.path == entry.path }.coerceAtLeast(0), folder)
         }
+        playable(entry.path) -> look(entry) { folder -> playback(Shown(entry), taken.getValue(entry.path), folder, entries = around) }
         readable(entry.path) -> look(entry) { folder -> Reading(Shown(entry), taken.getValue(entry.path), folder, archive) }
         Preview.isPdf(entry.path) -> look(entry) { folder -> document(Shown(entry), taken.getValue(entry.path), folder) }
         Preview.isText(entry.path) -> textEntry(entry)
@@ -832,7 +834,12 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val done = result
         val compare = comparison
         fun current() = active === panel && same() && result === done && comparison === compare
-        if (Preview.isPicture(file.name)) {
+        if (playable(file.name)) {
+            viewModelScope.launch {
+                val next = playback(Shown(file), file, null, files = around)
+                if (current() && viewing == null) viewing = next
+            }
+        } else if (Preview.isPicture(file.name)) {
             viewModelScope.launch {
                 val pictures = withContext(Dispatchers.IO) {
                     around.filter { ensureActive(); Preview.isPicture(it.name) && !it.isDirectory }.ifEmpty { listOf(file) }
@@ -867,7 +874,10 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 if (!still()) throw CancellationException()
                 taken = linkedMapOf(entry.path to file)
                 archive = open.copy(content = content)
-                viewing = show(folder)
+                val current = documents.current()
+                val next = show(folder)
+                if (!current()) { if (next is Document) next.pages.close(); throw CancellationException() }
+                viewing = next
             } catch (e: Throwable) {
                 withContext(NonCancellable + Dispatchers.IO) { folder.deleteRecursively() }
                 throw e
@@ -875,8 +885,12 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun take(content: Archive, entry: Entry, folder: File): File? {
+    internal suspend fun take(content: Archive, entry: Entry, folder: File): File? {
         val target = folder.resolve(System.nanoTime().toString())
+        if (entry.size != null && playable(entry.path)) {
+            val free = withContext(Dispatchers.IO) { app.cacheDir.usableSpace }
+            if (entry.size > free) throw ArchiveError(words(R.string.no_space, Storage.size(app, entry.size), Storage.size(app, free)))
+        }
         try {
             archiver.extract(content, target, listOf(entry.path), progress = ::advance)
         } catch (e: ArchiveError) {
@@ -1695,19 +1709,32 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     /** Folders do not travel between apps, so the button is there for files only. */
     fun shareSelected(files: List<File> = selected.map(::File)) { send(files) }
 
+    internal fun shareLimit(count: Int) {
+        error = words(R.string.share_limit, app.resources.getQuantityString(R.plurals.files, count, count), SHARED)
+    }
+
     private fun send(files: List<File>) {
         val all = toShare(files)
         if (all.isEmpty()) {
-            if (files.isNotEmpty()) error = app.getString(R.string.share_limit, app.resources.getQuantityString(R.plurals.files, files.size, files.size), SHARED)
+            if (files.isNotEmpty()) shareLimit(files.size)
             return
         }
-        if (all.any { !it.isFile }) { error = app.getString(R.string.share_missing); return }
-        val uris = ArrayList(all.map { Storage.shareable(app, it) })
-        val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0]).setType(Storage.mime(files[0].name))
-        else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).setType("*/*")
-        send.clipData = ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
-        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        app.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        val current = documents.current()
+        viewModelScope.launch {
+            val uris = try {
+                withContext(Dispatchers.IO) {
+                    if (all.any { !it.isFile }) null else ArrayList(all.map { Storage.shareable(app, it) })
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null }
+            if (!current()) return@launch
+            if (uris == null) { error = app.getString(R.string.share_missing); return@launch }
+            val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0]).setType(Storage.mime(files[0].name))
+            else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).setType("*/*")
+            send.clipData = ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            app.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }
     }
 
     internal fun trash(file: File): Trash.Thrown {

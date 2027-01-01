@@ -1,0 +1,32 @@
+<resources>
+    <string name="player_play">Воспроизвести</string>
+    <string name="player_pause">Пауза</string>
+    <string name="playing_now">Воспроизводится</string>
+    <string name="player_paused">На паузе</string>
+    <string name="player_previous">Предыдущий файл</string>
+    <string name="player_next">Следующий файл</string>
+    <string name="player_seek">Место воспроизведения</string>
+    <string name="player_speed">Скорость воспроизведения</string>
+    <string name="speed_value">%1$s×</string>
+    <string name="back_ten">На 10 секунд назад</string>
+    <string name="forward_thirty">На 30 секунд вперёд</string>
+    <string name="cannot_play">Телефон не может воспроизвести этот файл</string>
+    <string name="lighter">Облегчённые копии</string>
+    <string name="lighter_folder">Облегчённые</string>
+    <string name="lighter_side">Длинная сторона</string>
+    <string name="lighter_pixels">%1$d пикселей</string>
+    <string name="lighter_same">Как есть</string>
+    <string name="lighter_quality">Качество</string>
+    <string name="lighter_small">Меньше места (70)</string>
+    <string name="lighter_normal">Обычное (85)</string>
+    <string name="lighter_remove">Убрать место и данные о съёмке</string>
+    <string name="lighter_save">Сохранить рядом</string>
+    <string name="lighter_estimate">%1$s, %2$s → около %3$s</string>
+    <string name="lighter_failed">Не удалось сделать копию %1$s</string>
+    <plurals name="lighter_count">
+        <item quantity="one">%1$d фото</item>
+        <item quantity="few">%1$d фото</item>
+        <item quantity="many">%1$d фото</item>
+        <item quantity="other">%1$d фото</item>
+    </plurals>
+</resources>

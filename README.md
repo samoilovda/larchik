@@ -59,6 +59,12 @@ Open a PDF and choose **Pages** to reorder, turn, remove or extract pages and ad
 
 The viewer remembers your page, exports it as a PNG and can search text on Android 15 and later.
 
+## Sound, video and smaller photos
+
+Open a recording or video in a folder, search results or an archive. Sound continues with the next track in the same folder, in list order. Press **Space** to pause or play, **← / →** to jump 10 seconds, **Ctrl+← / →** to change files and **Esc** to go back. Tap a video to show or hide the controls. Double-tap either side to jump 10 seconds. Larchik remembers your place in files longer than ten minutes, except in protected archives.
+
+Select photos and choose **Lighter copies**. Pick a size and quality, then share the copies or save them in **Lighter** in the current folder. The originals stay untouched. Location and camera details are removed by default. Choose **As it is** to remove data from upright JPEGs without recompressing them.
+
 ## Keyboard and mouse
 
 | Keys | Action |

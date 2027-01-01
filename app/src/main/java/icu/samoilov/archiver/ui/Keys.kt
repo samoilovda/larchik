@@ -29,7 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-internal enum class Screen { Files, Recent, Archive, Hits, Pictures, Pdf, Text, Reading, Editor, Blocked }
+internal enum class Screen { Files, Recent, Archive, Hits, Pictures, Pdf, Text, Reading, Player, Editor, Blocked }
 internal enum class Command {
     Left, Right, Up, Down, Home, End, PageUp, PageDown, Open, Toggle, All, Switch, Parent, CopyAcross, MoveAcross,
     Copy, Cut, Paste, Rename, Delete, Find, ComparePanels, NextMatch, PreviousMatch, NewFolder, Escape, List, Ignore;
@@ -49,6 +49,12 @@ internal fun command(
     val action = when {
         plain && code == KEYCODE_ESCAPE -> Command.Escape
         screen == Screen.Editor -> null
+        screen == Screen.Player -> if (alt || shift) null else when (code) {
+            KEYCODE_SPACE -> Command.Toggle.takeUnless { ctrl }
+            KEYCODE_DPAD_LEFT -> if (ctrl) Command.Up else Command.Left
+            KEYCODE_DPAD_RIGHT -> if (ctrl) Command.Down else Command.Right
+            else -> null
+        }
         text && ctrl && !shift && !alt && code == KEYCODE_F -> Command.Find
         text && field && enter && !ctrl && !alt -> if (shift) Command.PreviousMatch else Command.NextMatch
         ctrl && !shift && !alt && both && !revising && (files || archive) && code == KEYCODE_D -> Command.ComparePanels
@@ -171,6 +177,7 @@ internal class Keys {
     var list: KeyList? = null
     var pager: PagerState? = null
     var text: ((Command) -> Unit)? = null
+    var player: ((Command) -> Unit)? = null
     var findingText = false
     var mouse = false
 }
@@ -395,6 +402,7 @@ private fun Keys.execute(model: ArchiverModel, action: Command, shift: Boolean, 
     if (viewing != null) {
         if (screen == Screen.Text || screen == Screen.Reading && text != null) text?.invoke(action)
         else if (action == Command.Escape) back()
+        else if (screen == Screen.Player) player?.invoke(action)
         else pager?.let { it.requestScrollToPage(action.move(it.currentPage, it.pageCount - 1, 1)) }
         return
     }
