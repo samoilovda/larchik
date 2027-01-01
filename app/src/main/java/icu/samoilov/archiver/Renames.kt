@@ -283,7 +283,10 @@ object Renames {
                     val actual = try {
                         before(step)
                         ensureActive()
-                        if (Files.notExists(step.to.toPath(), NOFOLLOW_LINKS) && mounted(step.to)) step.key
+                        // After an interruption files may be under hidden names. If their folder is away too, it may have been moved: the only record stays.
+                        val gone = Files.notExists(step.to.toPath(), NOFOLLOW_LINKS) && mounted(step.to) &&
+                            (done.complete || step.to.parentFile!!.isDirectory)
+                        if (gone) step.key
                         else move(step.to, step.from, step.key)
                     } catch (e: IOException) {
                         if (error == null) error = e

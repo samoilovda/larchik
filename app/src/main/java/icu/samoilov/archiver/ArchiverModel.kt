@@ -396,16 +396,17 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                     val roots = storages()
                     viewModelScope.launch { actions.cleanTrash(roots) }
                 }
-                if (hasAccess && !recovered) {
-                    tools.recover { job }
-                    recovered = true
-                }
                 if (hasAccess && panels.both.any { it.start }) {
                     val archives = withContext(Dispatchers.IO) { Storage.recent(app) }
                     recent = archives
                     // A file picked here may have been moved in the other pane.
                     for (panel in panels.both) if (panel.start && panel.selected.isNotEmpty() && panel.inside == null)
                         panel.selected = panel.selected.intersect(archives.map { it.file.path }.toSet())
+                }
+                // The last: it may wait for work and for an answer.
+                if (hasAccess && !recovered) {
+                    tools.recover { job }
+                    recovered = true
                 }
             } catch (_: SecurityException) { ensureActive(); error = app.getString(R.string.no_place) }
         }
