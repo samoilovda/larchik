@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -60,10 +61,15 @@ internal object Wave {
                 val at = decoder.dequeueOutputBuffer(info, 10_000)
                 if (at < 0) continue
                 if (info.size > 0) {
-                    val sound = decoder.getOutputBuffer(at)!!.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer()
+                    val sound = decoder.getOutputBuffer(at)!!.order(java.nio.ByteOrder.nativeOrder())
                     val bar = (info.presentationTimeUs * BARS / length).toInt().coerceIn(0, BARS - 1)
                     // One sample of eight tells as much.
-                    for (i in 0 until info.size / 2 step 8) { val v = sound[i].toDouble(); sum[bar] += v * v; count[bar]++ }
+                    val shape = decoder.outputFormat
+                    when (if (shape.containsKey(MediaFormat.KEY_PCM_ENCODING)) shape.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT) {
+                        AudioFormat.ENCODING_PCM_16BIT -> for (i in 0 until info.size - 1 step 16) { val v = sound.getShort(i).toDouble(); sum[bar] += v * v; count[bar]++ }
+                        AudioFormat.ENCODING_PCM_FLOAT -> for (i in 0 until info.size - 3 step 32) { val v = sound.getFloat(i).toDouble(); sum[bar] += v * v; count[bar]++ }
+                        else -> return null
+                    }
                 }
                 decoder.releaseOutputBuffer(at, false)
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break

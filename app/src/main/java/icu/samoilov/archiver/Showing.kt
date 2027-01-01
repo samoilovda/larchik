@@ -84,12 +84,15 @@ internal class Showing(private val app: Application, private val model: Archiver
     internal fun playMusic() {
         val music = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
         if (Sound.view?.let { it.top == music && it.deep } == true) { openPlayer(); return }
-        val last = Sound.last?.takeIf { it.top == music && it.deep }
+        val left = Sound.last?.takeIf { it.top == music && it.deep }
         model.viewModelScope.launch {
+            val last = left?.takeIf { withContext(Dispatchers.IO) { it.file.isFile } }
             val view = if (last != null) playback(music, true, last.file, last.position) else playback(music, true)
             if (model.viewing != null) return@launch
             if (view == null) { model.message = app.getString(R.string.no_music); return@launch }
             if (last == null) { val at = view.items.indices.random(); view.items[at].file?.let { view.move(at, it) } }
+            // Nobody has chosen this very file: a broken one is passed over.
+            view.auto = true
             Sound.endless()
             model.viewing = view
         }

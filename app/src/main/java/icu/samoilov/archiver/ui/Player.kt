@@ -70,7 +70,9 @@ internal fun PlayerScreen(model: ArchiverModel, view: Playback, snackbar: @Compo
             }
         }
     }
-    else key(p) { PlayerScreen(model, view, p, list, snackbar) }
+    else if (view.video) key(p) { PlayerScreen(model, view, p, list, snackbar) }
+    // The queue, the search in it and the equalizer stay as they are from track to track.
+    else PlayerScreen(model, view, p, list, snackbar)
 }
 
 @Composable
@@ -115,7 +117,7 @@ private fun PlayerScreen(model: ArchiverModel, view: Playback, p: Player, list: 
                         Text(stringResource(R.string.cannot_play))
                         Button({ model.showing.openOutside(p.item) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.open_outside)) }
                     }
-                    !p.ready -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                    video && !p.ready -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                     low -> Row(Modifier.fillMaxSize().navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { if (listing) Queue(view, Modifier) { listing = false } else if (!video) Album(p) }
                         if (video) Controls(p, Modifier.width(panel)) else Buttons(p, listing, Modifier.width(panel)) { listing = !listing }
@@ -227,7 +229,7 @@ private fun Controls(p: Player, modifier: Modifier) {
 private fun Buttons(p: Player, listing: Boolean, modifier: Modifier, list: () -> Unit) {
     val view = p.view
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        WaveSlider(p)
+        key(p) { WaveSlider(p) }
         if (!listing) FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
             Tool(Icons.Outlined.Replay10, stringResource(R.string.back_ten)) { p.jump(-10) }
             Speed(p)

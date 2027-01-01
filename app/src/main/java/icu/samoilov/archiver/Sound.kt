@@ -118,6 +118,8 @@ internal object Sound {
         blend = process.launch {
             try {
                 while (player === next && !next.playing && !next.failed && old.left() != null) delay(20)
+                // Nothing to give way to: it may sound to its end.
+                while (player === next && next.failed && old.left() != null) delay(50)
                 val length = minOf(fade * 1000L, old.left() ?: 0)
                 val start = SystemClock.elapsedRealtime()
                 while (player === next && old.left() != null) {
@@ -142,6 +144,9 @@ internal object Sound {
         blend?.cancel()
         blend = null
     }
+
+    /** Something else took the sound while the next track was not ready to take it over. */
+    fun lost() { if (!playing) player?.pause() }
 
     fun guess() = tone.guess(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
 
@@ -255,7 +260,7 @@ internal object Sound {
         if (view.changing) return
         val leave = player
         val index = view.next(view.at, step) ?: return
-        if (!ended) failures = 0
+        if (!ended || cross) failures = 0
         if (!cross) leave?.pause()
         view.play = true
         view.auto = ended
@@ -287,6 +292,8 @@ internal object Sound {
                     at = view.next(at, step)
                 }
             } finally { view.changing = false }
+            // There was nothing to meet with.
+            if (Sound.view === view && crossing && player?.item === view.item) { crossing = false; view.play = playing }
             moved(view)
         }
     }
@@ -302,7 +309,7 @@ internal object Sound {
         failures = 0
         val view = p.view
         // The next one is on its way already, only not in time.
-        if (crossing) { view.play = true; return }
+        if (crossing && !sleepAfter) { view.play = true; return }
         if (sleepAfter) { sleepAfter = false; rest(); return }
         if (view.video) { rest(); return }
         if (view.repeat == Repeat.One || view.repeat == Repeat.All && view.items.size == 1) { p.again(); return }
@@ -313,7 +320,10 @@ internal object Sound {
     fun failed(p: Player) {
         if (player !== p) return
         val view = p.view
-        if (view.auto && !view.video && ++failures < minOf(20, view.items.size) && view.next(view.at, 1) != null) process.launch { if (player === p) skip(1, ended = true) }
+        if (view.auto && !view.video && ++failures < minOf(20, view.items.size) && view.next(view.at, 1) != null) process.launch {
+            while (tail != null && player === p) delay(50)
+            if (player === p && view.play) skip(1, ended = true)
+        }
         else rest()
     }
 
@@ -329,7 +339,7 @@ internal object Sound {
     /** Near its end the track meets the next one. */
     private fun cross(p: Player) {
         val view = p.view
-        if (fade == 0 || crossed === p || tail != null || view.changing || sleepAfter || view.video || view.top == null || view.repeat == Repeat.One) return
+        if (fade == 0 || p.duration == 0 || crossed === p || tail != null || view.changing || sleepAfter || view.video || view.top == null || view.repeat == Repeat.One) return
         val left = p.left() ?: return
         // Opening the next one takes a moment too.
         if (left > overlap(fade, p.duration) / view.speed + 400) return
@@ -358,7 +368,7 @@ internal object Sound {
         val p = player ?: return
         val view = p.view
         // Between two tracks the phone must not fall asleep.
-        val busy = p.playing || view.changing && view.play || !p.ready && !p.failed && view.play
+        val busy = p.playing || tail != null && view.play || view.changing && view.play || !p.ready && !p.failed && view.play
         hold(busy)
         idle?.cancel()
         if (!busy) {

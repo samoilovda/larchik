@@ -27,7 +27,8 @@ internal class Player(private val context: Context, val view: Playback) {
         .setContentType(if (view.video) AudioAttributes.CONTENT_TYPE_MOVIE else AudioAttributes.CONTENT_TYPE_MUSIC).build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes)
         .setOnAudioFocusChangeListener {
-            if (!leaving) when (it) {
+            if (leaving) { if (it < 0) Sound.lost() }
+            else when (it) {
                 AudioManager.AUDIOFOCUS_LOSS -> { interrupted = false; pause() }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (playing) { halt(); interrupted = true }
                 AudioManager.AUDIOFOCUS_GAIN -> if (interrupted) { interrupted = false; play() }
@@ -142,7 +143,8 @@ internal class Player(private val context: Context, val view: Playback) {
                 val p = MediaPlayer()
                 pending = p
                 p.setAudioAttributes(attributes)
-                p.audioSessionId = Sound.tone.session
+                // A film has no equalizer on its screen, so none works there.
+                if (!view.video) p.audioSessionId = Sound.tone.session
                 file.inputStream().use { p.setDataSource(it.fd) }
                 mark
             }
@@ -160,7 +162,7 @@ internal class Player(private val context: Context, val view: Playback) {
                     if (missing && player === source && current) fail()
                     missing
                 }
-                p.addOnRoutingChangedListener({ if (player === p && current) Sound.tone.route(p.routedDevice) }, Handler(Looper.getMainLooper()))
+                p.addOnRoutingChangedListener({ if (player === p && current && !view.video) Sound.tone.route(p.routedDevice) }, Handler(Looper.getMainLooper()))
                 p.setVolume(level, level)
                 p.setOnVideoSizeChangedListener { source, w, h ->
                     if (player === source && current && w > 0 && h > 0) ratio = w.toFloat() / h
@@ -213,10 +215,10 @@ internal class Player(private val context: Context, val view: Playback) {
         view.play = true
         usePlayer {
             if (!ready || playing) return
-            if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { view.play = false; Sound.changed(); return }
+            if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { view.play = false; Sound.drop(this); Sound.changed(); return }
             it.start()
             playing = true
-            Sound.tone.route(it.routedDevice)
+            if (!view.video) Sound.tone.route(it.routedDevice)
             speed(view.speed)
         }
         Sound.changed()

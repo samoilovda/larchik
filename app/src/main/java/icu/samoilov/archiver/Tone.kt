@@ -78,7 +78,7 @@ internal class Tone(private val audio: AudioManager, private val settings: Share
 
     fun route(device: AudioDeviceInfo?) {
         val now = device?.let(Output::of) ?: return
-        if (now == output) return
+        if (now == output) { if (effect == null && curve.on && !missing) apply(); return }
         output = now
         curve = Curve.of(settings.getString(now.key, null))
         apply()

@@ -36,12 +36,16 @@ internal fun Queue(view: Playback, modifier: Modifier, close: () -> Unit) {
         else view.items.indices.filter { val item = view.items[it]; matches(words, item.name, tags[item.file?.path]) }
     }
     val state = rememberLazyListState((view.at - 2).coerceAtLeast(0))
+    var before by remember { mutableIntStateOf(view.at) }
     LaunchedEffect(view.at, words.isEmpty(), view.items) {
-        if (words.isNotEmpty()) { state.scrollToItem(0); return@LaunchedEffect }
-        val seen = state.layoutInfo.visibleItemsInfo
-        // Whoever looks for something in the list is not to be carried away from it.
-        if (!state.isScrollInProgress && seen.none { it.index == view.at }) state.scrollToItem((view.at - 2).coerceAtLeast(0))
+        if (words.isNotEmpty()) { before = -1; return@LaunchedEffect }
+        val seen = state.layoutInfo.visibleItemsInfo.map { it.index }
+        // Whoever has scrolled away to look for something is not to be carried back.
+        val follow = before < 0 || before in seen
+        before = view.at
+        if (follow && !state.isScrollInProgress && view.at !in seen) state.scrollToItem((view.at - 2).coerceAtLeast(0))
     }
+    LaunchedEffect(words) { if (words.isNotEmpty()) state.scrollToItem(0) }
     Column(modifier) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(16.dp, 4.dp), singleLine = true,
             placeholder = { Text(stringResource(R.string.queue_search)) },
