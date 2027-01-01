@@ -58,4 +58,15 @@ class NearTest {
         val near = after("peer\t1\tMac\tdesktop\t\t10.0.0.3\tBB\tnew\tlarchik").first
         for (line in listOf("", "peer", "peer\t1", "at\t9\tx\t1", "at\t9", "offer\t1\t1\ta\tb\tc\tmany\t1", "end\t4\twhole\t1\t1", "something new\t1")) assertEquals(line, near to null, near.take(line))
     }
+
+    @Test fun `a folder goes with the names inside it and without links`() {
+        val top = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            top.resolve("Отпуск/a").mkdirs(); top.resolve("Отпуск/a/1.txt").writeText("one"); top.resolve("Отпуск/.larchik-1").writeText("x")
+            java.nio.file.Files.createSymbolicLink(top.resolve("Отпуск/link").toPath(), java.io.File("/etc").toPath())
+            val (all, left) = outgoing(listOf(top.resolve("Отпуск"), top.resolve("gone")))
+            assertEquals(listOf("Отпуск/a/1.txt" to 3L), all.map { it.name to it.size })
+            assertEquals(2, left)
+        } finally { top.deleteRecursively() }
+    }
 }

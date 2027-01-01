@@ -71,6 +71,26 @@ Lines are fields with tabs between them, escaped as in `core/src/proto.rs` (`\t`
 
 PEER, OFFER and PARCEL are short names of the program's own, good until it ends.
 
+## On Android it is an addon
+
+Larchik itself has no permission for the network and gets none. The addon "Bridge" (`bridge/`) has it, and has no permission for files. It is
+an APK with the same key, a service without a window: Larchik binds to it and gets the two ends of this program's stdin and stdout. All the
+screens are Larchik's. Without the addon nothing of this is offered.
+
+The program is a library there, `liblink.so`, with one function: `run(in, out)`, both numbers of open files. It has no arguments, so two
+more lines come before the others: `home PATH` and `folder PATH`. `forget-all` instead of `start` makes a new key and ends. It runs in a process
+of its own, which ends with it.
+
+The addon may write only what it makes itself in `Download`, which is enough for what comes in. What goes out it cannot read, so Larchik opens it:
+
+    send PEER                then for each file `= BYTES TIME NAME PATH` in place of `+ PATH`, then `go`. TIME is in seconds since 1970,
+                             NAME is what the other side sees, with "/" for folders; PATH means something to Larchik only
+    wants TOKEN PATH         the program says this when it comes to a file, a few at a time
+    given TOKEN [FD]         the answer: an open file to read, the program closes it; without a number it cannot be read.
+                             Larchik hands the file over through the service, which writes this line
+
+So the part that speaks with the network sees no file but those a person has sent, and only when their turn comes.
+
 ## Rules
 
 - **The network.** It listens on private IPv4 addresses of local networks only, never on mobile data or a VPN, and turns others away.

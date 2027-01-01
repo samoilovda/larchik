@@ -72,4 +72,9 @@
     <string name="link_skipped">Не ушло ссылок и нечитаемого: %1$d.</string>
     <string name="link_renew">Сделать новый ключ</string>
     <string name="link_pin">%1$s требует PIN, а Ларчик его не вводит. Отключи PIN в LocalSend на том устройстве.</string>
+    <string name="link_pair_asked">«%1$s» просит связать устройства</string>
+    <string name="link_pair_stranger">Связку начало другое устройство. Если это не ты, нажми «Нет».</string>
+    <string name="link_first_title">Передать на «%1$s»?</string>
+    <string name="link_first_text">Это новое устройство, имя можно выдумать. Код на его экране должен быть таким:</string>
+    <string name="link_nothing_read">Здесь нет файлов, которые можно прочитать.</string>
 </resources>
