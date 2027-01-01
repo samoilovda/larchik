@@ -1,6 +1,7 @@
 package icu.samoilov.archiver
 
 import android.app.Application
+import android.os.Environment
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -227,12 +228,17 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
 
     /** @return whether all the files have their old names again. The journal stays until they do. */
     private suspend fun putBack(): Boolean = withContext(Dispatchers.IO) {
-        try { Renames.undo(Renames.read(journal)).complete.also { if (it) journal.delete() } } catch (_: IOException) { false }
+        try {
+            val done = Renames.undo(Renames.read(journal), mounted = { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED })
+            if (done.complete) journal.delete()
+            done.complete
+        } catch (_: IOException) { false }
     }
 
     /** The app was killed halfway: files under names of nobody's choosing are as good as lost. */
-    suspend fun recover() {
-        if ((open as? RenameView)?.done != null || !pending() || model.busy != null) return
+    suspend fun recover(work: () -> Job?) {
+        val needed = Renames.needsRecovery(work) { (open as? RenameView)?.done == null && pending() }
+        if (!needed) return
         model.work(R.string.renaming) {
             model.error = app.getString(if (putBack()) R.string.names_interrupted else R.string.names_stuck, "")
         }

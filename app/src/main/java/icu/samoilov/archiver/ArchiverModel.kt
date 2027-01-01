@@ -160,6 +160,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     private var incoming: File? = null
     private var cleaned = false
+    private var recovered = false
 
     /**
      * @property home where extracted files go: next to the archive, or Downloads for one from another app.
@@ -351,12 +352,21 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             try {
                 val found = if (hasAccess) withContext(Dispatchers.IO) { Storage.cards(app).onEach { it.free = it.folder.usableSpace } } else emptyList()
                 val back = found.any { it !in cards }
+                if (back) recovered = false
                 cards = found
                 val pinned = pins
                 unavailable = withContext(Dispatchers.IO) { pinned.filterTo(mutableSetOf()) { !it.isDirectory || !it.canRead() } }
                 defaults = if (hasAccess) withContext(Dispatchers.IO) { Storage.quick(app) } else emptyList()
                 if (back && job?.isCompleted != false) sweep(unfinished)
-                if (hasAccess && (back || !cleaned)) { if (job?.isCompleted != false) tools.recover(); cleaned = true; storages().let { viewModelScope.launch { actions.cleanTrash(it) } } }
+                if (hasAccess && (back || !cleaned)) {
+                    cleaned = true
+                    val roots = storages()
+                    viewModelScope.launch { actions.cleanTrash(roots) }
+                }
+                if (hasAccess && !recovered) {
+                    tools.recover { job }
+                    recovered = true
+                }
                 if (hasAccess && panels.both.any { it.start }) {
                     val archives = withContext(Dispatchers.IO) { Storage.recent(app) }
                     recent = archives
