@@ -94,27 +94,28 @@ internal fun ColumnScope.PhotoEditor(model: ArchiverModel, b: Book, at: Int, bac
             Tool(Icons.Outlined.Visibility, stringResource(R.string.doc_preview), checked = flat) { flat = !flat }
         }
     }
-    Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), Alignment.Center) {
-        val input = source
-        if (input == null) CircularProgressIndicator()
-        else {
-            val request = if (flat) page else page.copy(frame = whole)
-            val image by produceState<ImageBitmap?>(null, request) {
-                value = withContext(Dispatchers.Default) { request.preview(input) { ensureActive() }.asImageBitmap() }
-            }
-            image?.let {
-                if (flat) Image(it, stringResource(R.string.doc_preview), Modifier.fillMaxSize())
-                else Corners(it, page.frame) { frame -> page = page.copy(frame = frame) }
+    EditorBody({ area ->
+        Box(area.background(Color.Black), Alignment.Center) {
+            val input = source
+            if (input == null) CircularProgressIndicator()
+            else {
+                val request = if (flat) page else page.copy(frame = whole)
+                val image by produceState<ImageBitmap?>(null, request) {
+                    value = withContext(Dispatchers.Default) { request.preview(input) { ensureActive() }.asImageBitmap() }
+                }
+                image?.let {
+                    if (flat) Image(it, stringResource(R.string.doc_preview), Modifier.fillMaxSize())
+                    else Corners(it, page.frame) { frame -> page = page.copy(frame = frame) }
+                }
             }
         }
-    }
-    Strip {
-        for ((look, label) in listOf(null to R.string.doc_original, Looks.White to R.string.doc_white, Looks.BlackWhite to R.string.doc_mono, Looks.Bright to R.string.doc_bright)) {
-            FilterChip(page.look == look, { page = page.copy(look = look) }, { Text(stringResource(label)) }, Modifier.padding(horizontal = 3.dp).heightIn(min = 48.dp))
+    }) { side ->
+        Strip(side) {
+            for ((look, label) in listOf(null to R.string.doc_original, Looks.White to R.string.doc_white, Looks.BlackWhite to R.string.doc_mono, Looks.Bright to R.string.doc_bright)) {
+                FilterChip(page.look == look, { page = page.copy(look = look) }, { Text(stringResource(label)) }, Modifier.padding(horizontal = 3.dp).heightIn(min = 48.dp))
+            }
         }
-    }
-    Bottom {
-        Strip {
+        Strip(side) {
             if (b.scan && hasCamera()) Action(R.string.doc_more, source != null) { finish(true) }
             Row(Modifier.heightIn(min = 48.dp).clickable { all = !all }.semantics { selected = all }, verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(all, null, Modifier.padding(8.dp))

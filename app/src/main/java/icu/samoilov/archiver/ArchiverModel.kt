@@ -220,7 +220,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     class Page(val item: Shown, val file: File, val size: Long, val end: Boolean, val bytes: ByteArray, val text: Preview.Text, override val folder: File?) : Viewing {
         val whole get() = size <= bytes.size
     }
-    class Document(val item: Shown, val pages: PdfPages, override val folder: File?, val file: File, val key: String?, val stamp: List<Any>, var page: Int) : Viewing {
+    class Document(val item: Shown, val pages: PdfPages, override val folder: File?, val file: File, val key: String?, var page: Int) : Viewing {
         val matches = mutableStateMapOf<Int, List<PdfMatch>>()
         var highlight by mutableStateOf<PdfMatch?>(null)
         var searching by mutableStateOf(false)

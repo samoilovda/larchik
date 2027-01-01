@@ -34,6 +34,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toOffset
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.Dialog
 import icu.samoilov.archiver.*
 import icu.samoilov.archiver.R
@@ -104,9 +105,25 @@ internal fun Draft(model: ArchiverModel) {
 }
 
 @Composable
-internal fun Strip(content: @Composable RowScope.() -> Unit) {
+internal fun ColumnScope.EditorBody(content: @Composable (Modifier) -> Unit, controls: @Composable (Boolean) -> Unit) {
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.toSize().toDpSize() }
+    if (window.height < 480.dp) {
+        Row(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding()) {
+            content(Modifier.weight(1f).fillMaxHeight())
+            Surface(Modifier.width(minOf(260.dp, window.width / 2)).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp, 8.dp)) { controls(true) }
+            }
+        }
+    } else {
+        content(Modifier.weight(1f).fillMaxWidth())
+        Bottom { controls(false) }
+    }
+}
+
+@Composable
+internal fun Strip(wrap: Boolean = false, content: @Composable RowScope.() -> Unit) {
     val tall = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() >= 560.dp }
-    if (tall && !largeText()) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp), itemVerticalAlignment = Alignment.CenterVertically, content = content)
+    if (wrap || tall && !largeText()) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp), itemVerticalAlignment = Alignment.CenterVertically, content = content)
     else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically, content = content)
 }
@@ -279,48 +296,49 @@ private fun ColumnScope.PageGrid(model: ArchiverModel, b: Book) {
             } finally { drag = null }
         }
     }
-    LazyVerticalGrid(GridCells.Adaptive(148.dp), Modifier.weight(1f).fillMaxWidth().then(reorder), grid, contentPadding = PaddingValues(6.dp)) {
-        itemsIndexed(pages) { i, page ->
-            val label = stringResource(R.string.page, i + 1)
-            val chosen = i in selected
-            val bg = when {
-                i == dest -> MaterialTheme.colorScheme.tertiaryContainer
-                chosen -> MaterialTheme.colorScheme.primaryContainer
-                else -> MaterialTheme.colorScheme.surfaceContainer
-            }
-            Column(Modifier.padding(4.dp).background(bg, MaterialTheme.shapes.medium)) {
-                val thumb by key(page) { produceState<ImageBitmap?>(null) { value = thumbnails.get(page) } }
-                Box(Modifier.fillMaxWidth().height(138.dp).combinedClickable(
-                    onLongClickLabel = stringResource(R.string.doc_range),
-                    onLongClick = if (b.scan) null else ({
-                        selected = selected + (minOf(anchor, i)..maxOf(anchor, i))
-                    }),
-                    onClick = {
-                        if (b.scan) b.editing = i
-                        else { anchor = i; selected = if (chosen) selected - i else selected + i }
-                    }
-                ).semantics { this.selected = chosen }.padding(8.dp), Alignment.Center) {
-                    thumb?.let {
-                        Image(it, label, Modifier.fillMaxSize().graphicsLayer { if (page.number > 0) rotationZ = page.turn.toFloat() })
-                    } ?: Text(label)
-                    if (chosen) Icon(Icons.Outlined.CheckCircle, null, Modifier.align(Alignment.TopEnd), tint = MaterialTheme.colorScheme.primary)
+    EditorBody({ area ->
+        LazyVerticalGrid(GridCells.Adaptive(148.dp), area.then(reorder), grid, contentPadding = PaddingValues(6.dp)) {
+            itemsIndexed(pages) { i, page ->
+                val label = stringResource(R.string.page, i + 1)
+                val chosen = i in selected
+                val bg = when {
+                    i == dest -> MaterialTheme.colorScheme.tertiaryContainer
+                    chosen -> MaterialTheme.colorScheme.primaryContainer
+                    else -> MaterialTheme.colorScheme.surfaceContainer
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.DragIndicator, stringResource(R.string.doc_drag), Modifier.size(48.dp).padding(12.dp))
-                    Text((i + 1).toString(), Modifier.weight(1f), maxLines = 1,
-                        style = MaterialTheme.typography.bodyLarge, autoSize = TextAutoSize.StepBased(10.sp, 16.sp))
-                    More {
-                        if (i > 0) item(R.string.doc_earlier, Icons.Outlined.ArrowUpward) { docs.change(list.move(setOf(i), i - 1)) }
-                        if (i < pages.lastIndex) item(R.string.doc_later, Icons.Outlined.ArrowDownward) { docs.change(list.move(setOf(i), i + 1)) }
-                        if (page.number == 0) item(R.string.doc_edit, Icons.Outlined.Crop) { b.editing = i }
-                        if (camera) item(R.string.doc_retake, Icons.Outlined.PhotoCamera) { docs.capture(i) }
-                        item(R.string.doc_remove, Icons.Outlined.DeleteOutline) { docs.change(list.remove(setOf(i))) }
+                Column(Modifier.padding(4.dp).background(bg, MaterialTheme.shapes.medium)) {
+                    val thumb by key(page) { produceState<ImageBitmap?>(null) { value = thumbnails.get(page) } }
+                    Box(Modifier.fillMaxWidth().height(138.dp).combinedClickable(
+                        onLongClickLabel = stringResource(R.string.doc_range),
+                        onLongClick = if (b.scan) null else ({
+                            selected = selected + (minOf(anchor, i)..maxOf(anchor, i))
+                        }),
+                        onClick = {
+                            if (b.scan) b.editing = i
+                            else { anchor = i; selected = if (chosen) selected - i else selected + i }
+                        }
+                    ).semantics { this.selected = chosen }.padding(8.dp), Alignment.Center) {
+                        thumb?.let {
+                            Image(it, label, Modifier.fillMaxSize().graphicsLayer { if (page.number > 0) rotationZ = page.turn.toFloat() })
+                        } ?: Text(label)
+                        if (chosen) Icon(Icons.Outlined.CheckCircle, null, Modifier.align(Alignment.TopEnd), tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.DragIndicator, stringResource(R.string.doc_drag), Modifier.size(48.dp).padding(12.dp))
+                        Text((i + 1).toString(), Modifier.weight(1f), maxLines = 1,
+                            style = MaterialTheme.typography.bodyLarge, autoSize = TextAutoSize.StepBased(10.sp, 16.sp))
+                        More {
+                            if (i > 0) item(R.string.doc_earlier, Icons.Outlined.ArrowUpward) { docs.change(list.move(setOf(i), i - 1)) }
+                            if (i < pages.lastIndex) item(R.string.doc_later, Icons.Outlined.ArrowDownward) { docs.change(list.move(setOf(i), i + 1)) }
+                            if (page.number == 0) item(R.string.doc_edit, Icons.Outlined.Crop) { b.editing = i }
+                            if (camera) item(R.string.doc_retake, Icons.Outlined.PhotoCamera) { docs.capture(i) }
+                            item(R.string.doc_remove, Icons.Outlined.DeleteOutline) { docs.change(list.remove(setOf(i))) }
+                        }
                     }
                 }
             }
         }
-    }
-    Bottom {
+    }) { side ->
         val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 700.dp }
         val more = @Composable { m: Modifier -> OutlinedButton({ docs.capture() }, m) { Text(stringResource(R.string.doc_more)) } }
         val save = @Composable { m: Modifier ->
@@ -328,7 +346,7 @@ private fun ColumnScope.PageGrid(model: ArchiverModel, b: Book) {
                 Text(stringResource(if (b.scan) R.string.install_done else R.string.doc_save))
             }
         }
-        if (wide && camera) Buttons(more, save)
+        if (!side && wide && camera) Buttons(more, save)
         else {
             if (camera) more(Modifier.fillMaxWidth())
             save(Modifier.fillMaxWidth())
