@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import icu.samoilov.archiver.Xray.Inside
 import icu.samoilov.archiver.Xray.Kind
 import icu.samoilov.archiver.engine.Entry
@@ -146,7 +147,7 @@ class LookTest {
         put("set/1.txt", one); put("set/2.txt", two)
         assertNotNull(proof(entries))
         put("Album/1.txt", one); put("Album/2.txt", two)
-        folder.root.resolve("set").deleteRecursively()
+        folder.root.resolve("set").sweep()
         assertNotNull(proof(entries))
     }
 

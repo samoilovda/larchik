@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import android.os.Environment
 import android.app.Application
 import android.content.ActivityNotFoundException
@@ -109,11 +110,11 @@ internal class Showing(private val app: Application, private val model: Archiver
     /** The folder for music with all its folders, at random, from where it was left. */
     internal fun playMusic() {
         val music = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
-        if (Sound.view?.let { it.top == music && it.deep } == true) { openPlayer(); return }
+        if (Sound.view?.let { it.top == music && it.deep } == true) { Sound.whole(); openPlayer(); return }
         val left = Sound.last?.takeIf { it.top == music && it.deep }
         model.viewModelScope.launch {
             val last = left?.takeIf { withContext(Dispatchers.IO) { it.file.isFile } }
-            val view = if (last != null) playback(last, app) else playback(music, true)
+            val view = playback(music, true, last?.file, last?.position)
             if (model.viewing != null) return@launch
             if (view == null) { model.message = app.getString(R.string.no_music); return@launch }
             if (last == null) { val at = view.items.indices.random(); view.items[at].file?.let { view.move(at, it) } }
@@ -192,7 +193,7 @@ internal class Showing(private val app: Application, private val model: Archiver
             }
             viewOf(file, around, folder, uri)
         } catch (e: Throwable) {
-            if (folder != null) withContext(NonCancellable + Dispatchers.IO) { folder.deleteRecursively() }
+            if (folder != null) withContext(NonCancellable + Dispatchers.IO) { folder.sweep() }
             throw e
         }
         if (!still()) {
@@ -379,7 +380,7 @@ internal class Showing(private val app: Application, private val model: Archiver
                 if (!current()) { if (next is Document) next.pages.close(); throw CancellationException() }
                 model.viewing = next
             } catch (e: Throwable) {
-                withContext(NonCancellable + Dispatchers.IO) { folder.deleteRecursively() }
+                withContext(NonCancellable + Dispatchers.IO) { folder.sweep() }
                 throw e
             }
         }
@@ -466,13 +467,13 @@ internal class Showing(private val app: Application, private val model: Archiver
                 if (!stillShared(folder)) {
                     sharedTracks -= folder
                     rememberShares()
-                    withContext(Dispatchers.IO) { folder.deleteRecursively() }
+                    withContext(Dispatchers.IO) { folder.sweep() }
                 }
             }
             return
         }
         // After the picture on its way, or it would come out into a folder already deleted.
-        model.viewModelScope.launch { taking.withLock { withContext(Dispatchers.IO) { folder.deleteRecursively() } } }
+        model.viewModelScope.launch { taking.withLock { withContext(Dispatchers.IO) { folder.sweep() } } }
     }
 
     fun openOutside(item: Shown) {

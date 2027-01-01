@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -19,7 +20,7 @@ class CapsuleTest {
     /** tests/capsule.mjs opens this one with the code of the page itself. */
     @Test fun pageIsMade() {
         val files = listOf("Договор, копия.txt" to "привет".toByteArray(), "empty" to ByteArray(0), "big.bin" to ByteArray(300_001) { (it * 31 ushr 3).toByte() }).map { (name, data) -> folder.newFile(name).also { it.writeBytes(data) } }
-        val out = File("../build/capsule").also { it.deleteRecursively(); it.mkdirs() }
+        val out = File("../build/capsule").also { it.sweep(); it.mkdirs() }
         val page = File("src/main/assets/capsule.html").readText()
         assertEquals(2, page.split(Capsule.PLACE).size)
         Capsule.write(files, "пароль й", page, out.resolve("page.html"), passes = 1000) {}

@@ -126,6 +126,7 @@ Select photos and choose **Lighter copies**. Pick a size and quality, then share
 | Enter, keypad Enter, D-pad centre | Open the item under the cursor |
 | Space, Ctrl+A | Toggle and move down, select all |
 | Tab | Switch panes when both are visible |
+| Ctrl+Shift+←, Ctrl+Shift+→ | Move the border between the panes |
 | Backspace, Alt+↑ | Go up one level |
 | F5 or Ctrl+Shift+C | Copy to the other pane, or extract from an archive |
 | F6 or Ctrl+Shift+M | Move to the other pane |

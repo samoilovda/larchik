@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
@@ -193,7 +194,7 @@ private suspend fun ArchiverModel.prepare(files: List<File>, photos: Set<File>, 
     val size = PhotoSize(rung.first, rung.second, parcel.clean, parcel.mark)
     if (!parcel.clean && parcel.mark.isEmpty() && rung.first == 0) return@coroutineScope files
     val ready = part.resolve("ready")
-    ready.deleteRecursively()
+    ready.sweep()
     Files.createDirectory(ready.toPath())
     val next = part.resolve("photo")
     files.mapIndexed { i, file ->

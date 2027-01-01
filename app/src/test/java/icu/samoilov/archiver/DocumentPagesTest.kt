@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import icu.samoilov.archiver.engine.ArchiveError
 import icu.samoilov.archiver.engine.Docs
 import icu.samoilov.archiver.engine.Program
@@ -135,7 +136,7 @@ class DocumentPagesTest {
         val pending = shot("pending")
         val other = shot("other")
         val part = shot("discarded.part")
-        val found = Book.draft(temp.root, "pending/camera", { it.deleteRecursively() }) {}
+        val found = Book.draft(temp.root, "pending/camera", { it.sweep() }) {}
         assertEquals(listOf(page), found?.list?.pages)
         assertTrue(page.file.exists())
         assertFalse(lost.dir.exists())
@@ -162,7 +163,7 @@ class DocumentPagesTest {
         val left = dir.resolve("left.jpg").apply { writeText("left") }
         b.checkpoint(dir.resolve("cancelled"), -1) {}
         val pending = shot("pending")
-        val found = Book.draft(temp.root, "draft/pending", { it.deleteRecursively() }) {}
+        val found = Book.draft(temp.root, "draft/pending", { it.sweep() }) {}
         assertEquals(b.list.pages, found?.list?.pages)
         assertFalse(dir.resolve("rejected.jpg").exists())
         assertFalse(dir.resolve("rejected").exists())

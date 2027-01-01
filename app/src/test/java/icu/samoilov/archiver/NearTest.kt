@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
@@ -64,11 +65,11 @@ class NearTest {
         val top = kotlin.io.path.createTempDirectory().toFile()
         try {
             top.resolve("Отпуск/a").mkdirs(); top.resolve("Отпуск/a/1.txt").writeText("one"); top.resolve("Отпуск/.larchik-1").writeText("x")
-            java.nio.file.Files.createSymbolicLink(top.resolve("Отпуск/link").toPath(), java.io.File("/etc").toPath())
+            java.nio.file.Files.createSymbolicLink(top.resolve("Отпуск/link").toPath(), top.resolve("away").also { it.mkdir(); it.resolve("2.txt").writeText("two") }.toPath())
             val (all, left) = outgoing(listOf(top.resolve("Отпуск"), top.resolve("gone")))
             assertEquals(listOf("Отпуск/a/1.txt" to 3L), all.map { it.name to it.size })
             assertEquals(2, left)
-        } finally { top.deleteRecursively() }
+        } finally { top.sweep() }
     }
 
     @Test fun `the addon gets what was sent, a few times and not after the end`() {

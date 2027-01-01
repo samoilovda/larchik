@@ -35,7 +35,7 @@ pub struct Unit {
 impl Unit {
     /// The most a unit holds: all it decodes, should the writing fall behind, and its dictionary.
     fn memory(&self) -> u64 {
-        self.unpacked + u64::from(self.dictionary) + PIECE as u64 + BUFFERS
+        self.unpacked.saturating_add(u64::from(self.dictionary) + PIECE as u64 + BUFFERS)
     }
 }
 

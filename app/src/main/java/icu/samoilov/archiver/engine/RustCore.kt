@@ -113,7 +113,7 @@ class RustCore(private val program: Program, private val languages: () -> List<S
             currentCoroutineContext().ensureActive()
             Files.move(copy.toPath(), target.toPath())
             Unit
-        } finally { part.deleteRecursively() }
+        } finally { part.sweep() }
     }
 
     suspend fun create(target: File, sources: List<File>, level: Int, password: String?, piece: Long = 0, progress: (Step) -> Unit) {

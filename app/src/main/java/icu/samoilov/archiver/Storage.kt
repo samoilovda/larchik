@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
@@ -339,7 +340,7 @@ object Storage {
                 }
             }
         } catch (e: Throwable) {
-            folder.deleteRecursively()
+            folder.sweep()
             throw e
         }
     }

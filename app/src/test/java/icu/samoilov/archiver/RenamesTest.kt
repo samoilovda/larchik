@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import icu.samoilov.archiver.Renames.Problem.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -114,7 +115,7 @@ class RenamesTest {
         val b = folder.newFolder("B").resolve("b").apply { writeText("two") }
         val log = folder.root.resolve("log")
         assertTrue(Renames.execute(Renames.plan(mapOf(a to "xa", b to "xb")), log).complete)
-        assertTrue(a.parentFile!!.deleteRecursively())
+        assertTrue(a.parentFile!!.sweep())
         val undone = Renames.undo(Renames.read(log))
         assertEquals("two", b.readText())
         assertTrue(undone.complete)

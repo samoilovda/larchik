@@ -103,7 +103,7 @@ private fun PlayerScreen(model: ArchiverModel, view: Playback, p: Player, list: 
             val low = maxHeight < 480.dp && maxWidth > maxHeight
             val panel = minOf(320.dp, maxWidth / 2)
             // On a tablet on its side the player and what comes next have room beside each other.
-            val side = !video && !low && view.top != null && view.items.size > 1 && maxWidth >= 840.dp && maxWidth > maxHeight
+            val side = !video && !low && view.top != null && view.all.size > 1 && maxWidth >= 840.dp && maxWidth > maxHeight
             val listing = asked && !side
             if (video) Movie(p) { bars = !bars }
             if (visible) Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
@@ -262,7 +262,7 @@ private fun Buttons(p: Player, listing: Boolean, modifier: Modifier, list: (() -
             Tool(if (view.repeat == Sound.Repeat.One) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat, again, checked = view.repeat != Sound.Repeat.Off) { Sound.repeat() }
         }
         // What is in an archive is taken out one by one: there is no going to any of them.
-        if (view.items.size > 1) {
+        if (view.all.size > 1) {
             val place = stringResource(R.string.one_of, view.place + 1, view.items.size)
             if (view.top == null || list == null) Text(place, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
             else TextButton(list, Modifier.heightIn(min = 48.dp)) {

@@ -172,7 +172,7 @@ internal class Documents(private val app: Application, private val model: Archiv
         book = null
         pending = null
         camera = null
-        if (old != null && !old.scan) model.viewModelScope.launch(Dispatchers.IO) { old.dir.deleteRecursively() }
+        if (old != null && !old.scan) model.viewModelScope.launch(Dispatchers.IO) { old.dir.sweep() }
     }
 
     fun back() {

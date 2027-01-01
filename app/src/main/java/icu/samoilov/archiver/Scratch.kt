@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import android.app.Application
 import android.os.Environment
 import androidx.compose.runtime.getValue
@@ -34,7 +35,7 @@ internal class Scratch(private val app: Application, private val model: Archiver
 
     /** Not in the thread of the screen, and to the end even after a cancel. */
     internal suspend fun discard(temporary: File, done: Boolean) {
-        val gone = withContext(NonCancellable + Dispatchers.IO) { val there = temporary.exists(); temporary.deleteRecursively() && there && !temporary.exists() }
+        val gone = withContext(NonCancellable + Dispatchers.IO) { val there = temporary.exists(); temporary.sweep() && there && !temporary.exists() }
         // After a failure, what cannot be seen is on a card that was pulled out, and comes back with it.
         if (done || gone) remember(unfinished - temporary.path)
     }
@@ -42,7 +43,7 @@ internal class Scratch(private val app: Application, private val model: Archiver
     /** Removes what broken work has left, also on a card that is back. @param paths as they were before any new work, which is not to be touched */
     internal suspend fun sweep(paths: Set<String>) {
         val left = paths.map(::File)
-        val swept = withContext(Dispatchers.IO) { left.filter { it.name.startsWith(ArchiverModel.TEMPORARY) && it.exists() && it.deleteRecursively() } }
+        val swept = withContext(Dispatchers.IO) { left.filter { it.name.startsWith(ArchiverModel.TEMPORARY) && it.exists() && it.sweep() } }
         val lost = withContext(Dispatchers.IO) { left.filter { !it.exists() && it.startsWith(model.root) } }
         if (swept.isNotEmpty() || lost.isNotEmpty()) remember(unfinished - (swept + lost).map { it.path }.toSet())
         if (swept.isNotEmpty()) model.error = app.getString(R.string.interrupted)

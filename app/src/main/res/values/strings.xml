@@ -251,5 +251,6 @@
     <string name="copy_address">Copy address</string>
     <string name="recent_archives">Recent archives</string>
     <string name="recent_limit">The %1$d latest archives are shown</string>
+    <string name="panels_equal">Make the panels equal</string>
     <string name="panel_width">Width of the panels</string>
 </resources>

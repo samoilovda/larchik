@@ -32,7 +32,8 @@ def licence(package):
     fiat = Path(package["manifest_path"]).parent / "third_party/fiat/LICENSE"
     if fiat.is_file(): return "\n\n".join([*map(read, files), "Parts from fiat-crypto:", read(fiat)])
     if " AND " in (package["license"] or ""): return "\n\n".join(map(read, files))
-    return min(map(read, files), key=len)
+    # Some files only point to the others.
+    return min((text for text in map(read, files) if len(text) > 400), key=len)
 
 
 out = root / "app/src/main/assets/licenses.txt"

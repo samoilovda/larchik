@@ -84,7 +84,7 @@ class SevenZip(private val program: Program, private val cache: File, private va
         try {
             run(listOf("x", "-y", "-o${dir.path}", "--", source.path), password, null) {}.orThrow(password)
         } catch (e: Exception) {
-            dir.deleteRecursively()
+            dir.sweep()
             throw e
         }
         return dir.listFiles()?.singleOrNull() ?: source

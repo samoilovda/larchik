@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.os.Bundle
@@ -30,7 +31,7 @@ import java.util.concurrent.Executors
 class ArchiveProvider : DocumentsProvider() {
     private val app get() = context!!
     /** Its own folder in the cache: the app clears away what it does not know. */
-    private val cache by lazy { app.cacheDir.resolve("provider").also { it.deleteRecursively(); it.mkdirs() } }
+    private val cache by lazy { app.cacheDir.resolve("provider").also { it.sweep(); it.mkdirs() } }
     /** One reads lists and the other takes files out, so that a big file does not keep the window waiting. */
     private val lister by lazy { archiver("lists") }
     private val taker by lazy { archiver("files") }
@@ -110,7 +111,7 @@ class ArchiveProvider : DocumentsProvider() {
         catch (e: CancellationException) { throw android.os.OperationCanceledException() }
         catch (e: Exception) { throw FileNotFoundException(e.message) }
         // An open file can be read to its end also when it is gone, and so nothing is ever left behind.
-        finally { folder.deleteRecursively() }
+        finally { folder.sweep() }
     }
 
     private fun <T> block(signal: CancellationSignal?, work: suspend () -> T): T = runBlocking {

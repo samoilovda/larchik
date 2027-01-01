@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
 internal enum class Screen { Files, Recent, Archive, Hits, Pictures, Pdf, Text, Reading, Player, Editor, Blocked }
 internal enum class Command {
     Left, Right, Up, Down, Home, End, PageUp, PageDown, Open, Toggle, All, Switch, Parent, CopyAcross, MoveAcross,
-    Copy, Cut, Paste, Rename, Delete, Find, ComparePanels, NextMatch, PreviousMatch, NewFolder, Escape, List, Ignore;
+    Copy, Cut, Paste, Rename, Delete, Find, ComparePanels, NextMatch, PreviousMatch, NewFolder, BorderLeft, BorderRight, Escape, List, Ignore;
     val movement get() = this <= PageDown
 }
 
@@ -84,6 +84,8 @@ internal fun command(
             KEYCODE_C -> Command.CopyAcross.takeIf { both }
             KEYCODE_M -> Command.MoveAcross.takeIf { both && !archive }
             KEYCODE_N -> Command.NewFolder.takeIf { files }
+            KEYCODE_DPAD_LEFT -> Command.BorderLeft.takeIf { both }
+            KEYCODE_DPAD_RIGHT -> Command.BorderRight.takeIf { both }
             else -> null
         }
         ctrl && !alt && !shift -> when (code) {
@@ -416,6 +418,8 @@ private fun Keys.execute(model: ArchiverModel, action: Command, shift: Boolean, 
     when (action) {
         Command.ComparePanels -> compare()
         Command.Switch -> activate(panels.other)
+        Command.BorderLeft -> pull?.invoke(-1)
+        Command.BorderRight -> pull?.invoke(1)
         Command.Escape -> when {
             screen == Screen.Hits -> back()
             active.selecting -> dropPicked()

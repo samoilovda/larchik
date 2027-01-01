@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -265,7 +266,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             for (folder in tracks) if (!showing.stillShared(folder)) showing.sharedTracks -= folder
             if (sent.isNotEmpty()) showing.rememberShares()
             val unused = old - showing.sharedTracks
-            withContext(Dispatchers.IO) { unused.forEach { it.deleteRecursively() } }
+            withContext(Dispatchers.IO) { unused.forEach { it.sweep() } }
             scratch.sweep(left)
         }
     }
@@ -280,6 +281,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal var two by mutableStateOf(settings.getBoolean("two", true)); private set
     /** How much of the width the left one of two panels has. */
     internal var share by mutableFloatStateOf(settings.getFloat("share", .5f).coerceIn(.1f, .9f))
+    /** Moves the border of the panels a step to the left with -1, to the right with 1. Set while there is one on the screen. */
+    internal var pull: ((Int) -> Unit)? = null
     internal fun keepShare() = settings.edit().putFloat("share", share).apply()
     internal fun split(on: Boolean) { two = on; settings.edit().putBoolean("two", on).apply() }
     internal fun activate(panel: Panel) { if (adding == null) panels.active = panel }
@@ -495,7 +498,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val left = received.listFiles().orEmpty().toList() + opened.listFiles().orEmpty().toList()
         val unneeded = left.filterNot(installs::holds)
         val unused = app.cacheDir.resolve("tar").listFiles().orEmpty().filter { it.name != "search" && it !in tars }
-        viewModelScope.launch(Dispatchers.IO) { (unneeded + unused).forEach { if (it !in needed) it.deleteRecursively() } }
+        viewModelScope.launch(Dispatchers.IO) { (unneeded + unused).forEach { if (it !in needed) it.sweep() } }
     }
 
     private fun Panel.open(source: File, home: File, password: String?, encoding: NameEncoding?, outer: OpenArchive? = null): Unit =

@@ -257,5 +257,6 @@
     <string name="copy_address">Скопировать адрес</string>
     <string name="recent_archives">Недавние архивы</string>
     <string name="recent_limit">Показаны последние %1$d архивов</string>
+    <string name="panels_equal">Сделать панели равными</string>
     <string name="panel_width">Ширина панелей</string>
 </resources>

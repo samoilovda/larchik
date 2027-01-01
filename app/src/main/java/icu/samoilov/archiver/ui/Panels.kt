@@ -7,14 +7,15 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,7 +46,7 @@ import icu.samoilov.archiver.Transfer
 import icu.samoilov.archiver.destination
 import icu.samoilov.archiver.accepts
 
-private val GAP = 12.dp
+private val GAP = 16.dp
 private val LEAST = 280.dp
 
 /** What the person has chosen, as far as the narrower panel stays of use. */
@@ -69,18 +70,24 @@ private fun room(): Dp {
 @Composable
 private fun Border(model: ArchiverModel, width: Dp) {
     val label = stringResource(R.string.panel_width)
+    val equal = stringResource(R.string.panels_equal)
     val density = LocalDensity.current
     val sign = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val room by rememberUpdatedState(width)
     var held by remember { mutableStateOf(false) }
+    DisposableEffect(sign) {
+        model.pull = { side -> model.share = fit(fit(model.share, room) + sign * side * .05f, room); model.keepShare() }
+        onDispose { model.pull = null }
+    }
     Box(Modifier.width(GAP).fillMaxHeight().zIndex(1f).semantics {
         contentDescription = label
         progressBarRangeInfo = ProgressBarRangeInfo(fit(model.share, room), 0f..1f)
         setProgress { model.share = fit(it, room); model.keepShare(); true }
+        customActions = listOf(CustomAccessibilityAction(equal) { model.share = .5f; model.keepShare(); true })
     }, Alignment.Center) {
         VerticalDivider()
         Box(Modifier.size(if (held) 6.dp else 4.dp, 48.dp).background(if (held) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape))
-        Box(Modifier.matchParentSize().wrapContentWidth(Alignment.Start, unbounded = true).width(24.dp).systemGestureExclusion()
+        Box(Modifier.matchParentSize().wrapContentWidth(Alignment.Start, unbounded = true).width(20.dp)
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { model.share = .5f; model.keepShare() }) }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures({ held = true; model.share = fit(model.share, room) }, { held = false; model.keepShare() }, { held = false; model.keepShare() }) { change, by ->
@@ -110,7 +117,9 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
         key(panel) { panel.archive?.let { archiveRows(model, it, panel.revision) } }
     }
     val width = room()
-    val tight = both && compact || !wide && (width < 360.dp || largeText())
+    // Six buttons would leave no room for the path in a narrow panel.
+    val small = both && (width - GAP) * portion(model.share, width, model.panels.both.indexOf(active)) < 380.dp
+    val tight = both && (compact || small) || !wide && (width < 360.dp || largeText())
     val extra: (@Composable MoreScope.() -> Unit)? = if (!tight) null else ({
         val (label, icon) = model.nextLayout()
         item(label, icon, model.folders::nextView)
@@ -139,7 +148,7 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
                 }
             }
         }
-        if (wide && !(both && compact && !active.picking)) PanelButton(model)
+        if (wide && !(both && (compact || small) && !active.picking)) PanelButton(model)
     }
     // Two panes need no title: their paths say it, and the buttons stand next to the one they are for.
     val frame: Frame = { title, above, tools -> if (both) Heads(model, tools = tools) else Bar(title, { model.back() }, if (wide) above else emptyList(), tools) }

@@ -125,7 +125,7 @@ internal class Player(private val context: Context, val view: Playback) {
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
                 }
                 withContext(Dispatchers.Main) {
-                    if (current) { Tag(name, by?.takeIf { it.isNotBlank() }, null, 0).let { if (view.video) it else named(file.name, it) }.let { title = it.title; artist = it.artist }; cover = art; Sound.changed() }
+                    if (current) { named(file.name, Tag(name, by?.takeIf { it.isNotBlank() }, null, 0)).let { title = it.title; artist = it.artist }; cover = art; Sound.changed() }
                 }
             }
         } catch (e: CancellationException) { throw e }

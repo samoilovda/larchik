@@ -260,11 +260,21 @@ internal object Sound {
         start(view, index, 1, false)
     }
 
-    /** One track of an artist or an album: the rest of it comes after, and nothing else. */
-    fun go(group: Group, file: File) {
+    /** One track of an artist or an album: the rest of it comes after, and nothing else. Null is the group from its beginning. */
+    fun go(group: Group, chosen: File?) {
         val view = view ?: return
         if (view.changing || view.fromArchive != null || view.top == null) return
-        if (file == view.source) { view.narrow(group); player?.play(); changed(); return }
+        val file = chosen ?: group.files.first()
+        val same = view.part?.let { it.kind == group.kind && it.key == group.key } == true
+        if (file == view.source) {
+            if (!same) view.narrow(group)
+            if (chosen == null) player?.seek(0)
+            player?.play()
+            changed()
+            return
+        }
+        // Within the same group the order goes on: what has sounded does not come again.
+        if (same && chosen != null) view.items.indexOfFirst { it.file == file }.let { if (it >= 0) { go(it); return } }
         view.changing = true
         process.launch {
             val fits = try { withContext(Dispatchers.IO) { file.isFile && video(file) == view.video } } finally { view.changing = false }

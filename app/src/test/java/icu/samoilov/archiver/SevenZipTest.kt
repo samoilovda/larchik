@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import icu.samoilov.archiver.engine.Archive
 import icu.samoilov.archiver.engine.ArchiveError
 import icu.samoilov.archiver.engine.Archiver
@@ -50,7 +51,7 @@ class SevenZipTest {
     private class Got(val files: List<ByteArray>, val trouble: String?)
 
     private fun extract(archive: Archive, paths: List<String> = emptyList()): Got {
-        val target = folder.root.resolve("out").apply { deleteRecursively() }
+        val target = folder.root.resolve("out").apply { sweep() }
         val trouble = try { runBlocking { archiver.extract(archive, target, paths) {} }; null } catch (e: ArchiveError) { e.message }
         return Got(target.walk().filter { it.isFile }.map { it.readBytes() }.toList(), trouble)
     }

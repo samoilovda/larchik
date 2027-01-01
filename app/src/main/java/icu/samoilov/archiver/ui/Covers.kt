@@ -25,10 +25,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
-/** Small covers from what the phone keeps for its music. A few hundred stay in memory, some megabytes. */
+/** Small covers from what the phone keeps for its music. Those seen last stay in memory. */
 private object Covers {
     private const val SIDE = 128
-    private val kept = LruCache<Long, ImageBitmap>(200)
+    private val kept = object : LruCache<Long, ImageBitmap>(16 shl 20) {
+        override fun sizeOf(key: Long, value: ImageBitmap) = value.width * value.height * 4
+    }
     private val none = HashSet<Long>()
     private val few = Dispatchers.IO.limitedParallelism(2)
 
@@ -36,11 +38,12 @@ private object Covers {
     fun missing(id: Long) = id == 0L || id in none
 
     suspend fun load(context: Context, id: Long): ImageBitmap? {
+        var failed = false
         val found = withContext(few) {
             try { context.contentResolver.loadThumbnail(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id), Size(SIDE, SIDE), null).asImageBitmap() }
-            catch (_: IOException) { null } catch (_: RuntimeException) { null }
+            catch (_: IOException) { null } catch (_: RuntimeException) { failed = true; null }
         }
-        if (found != null) kept.put(id, found) else none += id
+        if (found != null) kept.put(id, found) else if (!failed) none += id
         return found
     }
 }

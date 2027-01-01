@@ -122,7 +122,9 @@ internal fun LinkScreen(model: ArchiverModel, tool: LinkView, snackbar: @Composa
             }
             if (ready) item {
                 Row(Modifier.padding(16.dp, 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    // Turning for as long as the screen is open, it would keep the phone drawing for nothing.
+                    val turning by produceState(true) { delay(30_000); value = false }
+                    if (turning) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     Hint(stringResource(R.string.link_looking))
                 }
             }

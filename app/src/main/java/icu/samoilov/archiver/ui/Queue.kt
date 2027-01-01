@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -45,10 +46,14 @@ internal fun Queue(view: Playback, modifier: Modifier, close: (() -> Unit)?) {
         value = withContext(Dispatchers.Default) { groups(view.all.mapNotNull { it.file }, tags, wanted) }
     }
     val inner = groups?.find { it.key == open }
+    // Back from a group: the list stands where it was, with the same words looked for.
+    val places = Group.Kind.entries.associateWith { key(it) { rememberLazyListState() } }
+    var sought by remember { mutableStateOf("") }
+    val leave = { open = null; query = sought; sought = "" }
     BackHandler(close != null || query.isNotEmpty() || kind != null) {
         when {
             query.isNotEmpty() -> query = ""
-            open != null -> open = null
+            open != null -> leave()
             kind != null -> kind = null
             else -> close?.invoke()
         }
@@ -59,7 +64,7 @@ internal fun Queue(view: Playback, modifier: Modifier, close: (() -> Unit)?) {
             leadingIcon = { Icon(Icons.Outlined.Search, null) },
             trailingIcon = { if (query.isNotEmpty()) Tool(Icons.Outlined.Close, stringResource(R.string.stop_finding)) { query = "" } })
         PrimaryTabRow(if (kind == null) 0 else kind!!.ordinal + 1, containerColor = MaterialTheme.colorScheme.surface) {
-            val choose = { to: Group.Kind? -> if (kind == to) open = null else { kind = to; open = null; query = "" } }
+            val choose = { to: Group.Kind? -> if (kind != to) { kind = to; open = null; query = ""; sought = "" } else if (open != null) leave() }
             Tab(kind == null, { choose(null) }, text = { Text(stringResource(R.string.queue), maxLines = 1, overflow = TextOverflow.Ellipsis) })
             Tab(kind == Group.Kind.Artist, { choose(Group.Kind.Artist) }, text = { Text(stringResource(R.string.artists), maxLines = 1, overflow = TextOverflow.Ellipsis) })
             Tab(kind == Group.Kind.Album, { choose(Group.Kind.Album) }, text = { Text(stringResource(R.string.albums), maxLines = 1, overflow = TextOverflow.Ellipsis) })
@@ -67,8 +72,8 @@ internal fun Queue(view: Playback, modifier: Modifier, close: (() -> Unit)?) {
         val words = query.trim()
         when {
             kind == null -> Coming(view, tags, words) { query = "" }
-            inner != null -> key(inner.key) { Inside(view, inner, tags, words) { query = ""; open = null } }
-            else -> groups?.let { all -> key(kind) { Groups(all, tags, words) { query = ""; open = it.key } } }
+            inner != null -> key(inner.key) { Inside(view, inner, tags, words, leave) }
+            else -> groups?.let { all -> key(kind) { Groups(all, tags, words, places.getValue(kind!!)) { sought = query; query = ""; open = it.key } } }
         }
     }
 }
@@ -110,10 +115,10 @@ private fun Coming(view: Playback, tags: Map<String, Tag>, words: String, chosen
 private fun title(group: Group) = group.name ?: stringResource(if (group.kind == Group.Kind.Artist) R.string.no_artist else R.string.no_album)
 
 @Composable
-private fun Groups(all: List<Group>, tags: Map<String, Tag>, words: String, open: (Group) -> Unit) {
+private fun Groups(all: List<Group>, tags: Map<String, Tag>, words: String, state: LazyListState, open: (Group) -> Unit) {
     val shown = remember(all, words) { if (words.isEmpty()) all else all.filter { group -> words.split(' ').all { word -> listOf(group.name, group.by).any { it?.contains(word, true) == true } } } }
-    val state = rememberLazyListState()
-    LaunchedEffect(words) { if (words.isNotEmpty()) state.scrollToItem(0) }
+    var before by remember { mutableStateOf(words) }
+    LaunchedEffect(words) { if (words != before) { before = words; state.scrollToItem(0) } }
     if (shown.isEmpty()) Nothing(stringResource(R.string.not_found), Modifier)
     else Runner(state, Modifier.fillMaxSize(), { shown.getOrNull(it)?.name }) { LazyColumn(Modifier.fillMaxSize(), state) {
         itemsIndexed(shown, key = { _, group -> group.key }, contentType = { _, _ -> 0 }) { _, group ->
@@ -133,7 +138,7 @@ private fun Inside(view: Playback, group: Group, tags: Map<String, Tag>, words: 
             Text(title(group), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             group.by?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
-        Tool(Icons.Outlined.PlayArrow, stringResource(R.string.play_group)) { Sound.go(group, group.files.first()) }
+        Tool(Icons.Outlined.PlayArrow, stringResource(R.string.play_group)) { Sound.go(group, null) }
     }
     if (shown.isEmpty()) Nothing(stringResource(R.string.not_found), Modifier)
     else Runner(state, Modifier.fillMaxSize(), { shown.getOrNull(it)?.let { file -> tags[file.path]?.title ?: file.name } }) { LazyColumn(Modifier.fillMaxSize(), state) {
