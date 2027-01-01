@@ -16,6 +16,7 @@ mod create;
 mod out;
 mod parallel;
 mod proto;
+mod recovery;
 mod revise;
 mod sevenz;
 mod tarball;
@@ -52,7 +53,7 @@ fn format(file: &mut File) -> Result<Format, Fail> {
 fn run() -> Result<bool, Fail> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let input = Input::read(args.first() == Some(&"revise"))?;
+    let input = Input::read(args.first() == Some(&"revise"), args.first() != Some(&"protect"))?;
     match args[..] {
         ["list", path] => {
             let mut file = File::open(path)?;
@@ -88,7 +89,13 @@ fn run() -> Result<bool, Fail> {
             create::create(Path::new(target), level, size, &input.password, &input.lines)?;
             Ok(true)
         }
-        _ => Err(Fail::Broken("usage: archiver-core list|extract|test|create|revise".into())),
+        ["protect", target, percent] => {
+            recovery::protect(Path::new(target), percent, &input.lines)?;
+            Ok(true)
+        }
+        ["inspect", path] => recovery::inspect(Path::new(path)),
+        ["repair", path, dir] => recovery::repair(Path::new(path), Path::new(dir)),
+        _ => Err(Fail::Broken("usage: archiver-core list|extract|test|create|revise|protect|inspect|repair".into())),
     }
 }
 

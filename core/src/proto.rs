@@ -53,11 +53,12 @@ pub struct Input {
 }
 
 impl Input {
-    pub fn read(revise: bool) -> Result<Self, Fail> {
+    /// `protect` has no password: its first line is a file like the rest.
+    pub fn read(revise: bool, password: bool) -> Result<Self, Fail> {
         let mut text = String::new();
         io::stdin().read_to_string(&mut text)?;
         let mut lines = text.lines();
-        let password = unescape(lines.next().unwrap_or(""));
+        let password = if password { unescape(lines.next().unwrap_or("")) } else { String::new() };
         // In revise even the middle field can contain a tab. Split before unescaping it.
         let lines = lines.map(|line| if revise { line.to_owned() } else { unescape(line) }).collect();
         Ok(Self { password, lines })
@@ -82,7 +83,7 @@ pub fn unescape(text: &str) -> String {
     out
 }
 
-fn escape(text: &str) -> String {
+pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
