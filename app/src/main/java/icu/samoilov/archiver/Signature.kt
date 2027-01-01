@@ -105,7 +105,7 @@ internal fun ArchiverModel.keepInk(book: Book, file: File, image: Bitmap?, done:
         withContext(Dispatchers.IO) {
             if (image == null) check(file.delete()) { words(R.string.doc_failed) }
             else {
-                val part = temporary(file.parentFile!!)
+                val part = temporary(file.parentFile!!, own = true)
                 try {
                     part.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) { words(R.string.doc_failed) } }
                     ensureActive()
