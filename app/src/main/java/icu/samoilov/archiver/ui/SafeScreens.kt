@@ -55,7 +55,7 @@ internal fun SafeDialogs(model: ArchiverModel) {
     }
     // Names out of a safe are not for the list of recent apps.
     val window = androidx.activity.compose.LocalActivity.current?.window
-    val secret = model.panels.both.any { panel -> generateSequence(panel.archive) { it.outer }.any { it.content.safe != null } } || safes.asking != null
+    val secret = safes.onShow
     DisposableEffect(secret) {
         if (secret) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
@@ -118,9 +118,9 @@ internal fun SafeScreen(model: ArchiverModel, tool: SafeView, snackbar: @Composa
         topBar = {
             Bar(tool.file.nameWithoutExtension, model.tools::back) {
                 More {
-                    item(R.string.safe_password, Icons.Outlined.Key) { renewing = true }
+                    if (!safes.lent(tool)) item(R.string.safe_password, Icons.Outlined.Key) { renewing = true }
                     item(R.string.safe_test, Icons.Outlined.Verified) { safes.verify(tool) }
-                    item(R.string.safe_compact, Icons.Outlined.Compress) { safes.compact(tool) }
+                    if (!safes.lent(tool)) item(R.string.safe_compact, Icons.Outlined.Compress) { safes.compact(tool) }
                 }
             }
         }, snackbarHost = snackbar,
@@ -133,6 +133,7 @@ internal fun SafeScreen(model: ArchiverModel, tool: SafeView, snackbar: @Composa
                         Hint(stringResource(R.string.safe_size, size(context, info.size)) + if (info.free > FREE) " " + stringResource(R.string.safe_free, size(context, info.free)) else "")
                     }
                     Hint(stringResource(R.string.safe_trial))
+                    if (safes.lent(tool)) Hint(stringResource(R.string.safe_lent))
                     OutlinedButton({ safes.visit(tool, null) }) { Text(stringResource(R.string.safe_now)) }
                     Text(stringResource(R.string.safe_shots), Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                     if (tool.snapshots?.isEmpty() == true) Hint(stringResource(R.string.safe_no_shots))
@@ -150,7 +151,7 @@ internal fun SafeScreen(model: ArchiverModel, tool: SafeView, snackbar: @Composa
                         More {
                             item(R.string.open, Icons.Outlined.FolderOpen) { safes.visit(tool, shot) }
                             if (older != null) item(R.string.safe_changes, Icons.Outlined.Difference) { safes.compare(tool, older, shot) }
-                            item(R.string.safe_forget, Icons.Outlined.DeleteOutline) { dropping = shot }
+                            if (!safes.lent(tool)) item(R.string.safe_forget, Icons.Outlined.DeleteOutline) { dropping = shot }
                         }
                     },
                 )
@@ -163,8 +164,9 @@ internal fun SafeScreen(model: ArchiverModel, tool: SafeView, snackbar: @Composa
         AlertDialog(
             onDismissRequest = { tool.changes = null }, title = { Text(shotTitle(shot)) },
             text = {
-                if (changes.isEmpty()) Text(stringResource(R.string.safe_same))
-                else LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    item { Hint(stringResource(R.string.safe_by_name, shot.label)) }
+                    if (changes.isEmpty()) item { Text(stringResource(R.string.safe_same), Modifier.padding(top = 8.dp)) }
                     items(changes.take(MOST)) { Text("${when (it.sign) { '+' -> "+"; '-' -> "−"; else -> "~" }} ${it.path}", Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium) }
                     if (changes.size > MOST) item { Text(stringResource(R.string.more, changes.size - MOST)) }
                 }

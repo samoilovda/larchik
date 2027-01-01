@@ -158,9 +158,12 @@ internal fun ArchiverModel.pack(files: List<File>, home: File, parcel: Parcel, n
                     target to listOf(target)
                 }
             }
+            var copied = R.string.card_copied
             if (parcel.card) {
                 val text = withContext(Dispatchers.IO) { card(made, { Storage.size(getApplication(), it) }) { file -> actions.sum(file, "SHA-256") } }
-                getApplication<android.app.Application>().getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("", text))
+                // Android passes no more than this between apps.
+                if (text.length > ArchiverModel.CLIP) copied = R.string.card_long
+                else getApplication<android.app.Application>().getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("", text))
             }
             if (share) {
                 dir?.let(copies::add)
@@ -170,7 +173,7 @@ internal fun ArchiverModel.pack(files: List<File>, home: File, parcel: Parcel, n
                 showing.shareSelected(made)
             } else {
                 done()
-                message = words(R.string.saved, dir!!.path) + if (parcel.card) " " + words(R.string.card_copied) else ""
+                message = words(R.string.saved, dir!!.path) + if (parcel.card) " " + words(copied) else ""
             }
         } finally { withContext(NonCancellable + Dispatchers.IO) { scratch.discard(part, false) } }
     }

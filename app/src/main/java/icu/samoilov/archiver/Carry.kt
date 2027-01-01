@@ -67,6 +67,7 @@ internal class Carry(private val context: Context, private val model: ArchiverMo
             val all = (if (file.length() > 4_000_000) null else Carried.read(file.readText())) ?: throw ArchiveError(context.getString(R.string.carry_bad))
             all.map { it to look(it) }.partition { it.second != null }
         }
+        var moved = 0
         for ((one, here) in found.sortedBy { it.first.time }) {
             val known = Shelf.items.find { it.file == here }
             // Here it has been read since: the newer place stays, and only the bookmarks are added.
@@ -75,15 +76,17 @@ internal class Carry(private val context: Context, private val model: ArchiverMo
             val marks = Marks(context, key)
             (one.marks - marks.all.toSet()).forEach(marks::add)
             if (!newer) continue
+            moved++
             if (one.book > 0) Places.save(books(), key) { putLong(key, one.book) }
             if (one.mark > 0) Places.save(pages(), key) { putInt(key, one.mark) }
             Shelf.put(Shelf.Item(here, one.title, one.percent, one.page, one.pages, one.time))
         }
-        if (missing.isEmpty()) model.message = context.getString(R.string.carry_done, found.size)
-        else throw ArchiveError(context.getString(R.string.carry_missing, found.size, model.extracting.listed(missing.map { it.first.name })))
+        if (missing.isEmpty()) model.message = context.getString(R.string.carry_done, moved) + if (moved < found.size) " " + context.getString(R.string.carry_newer, found.size - moved) else ""
+        else throw ArchiveError(context.getString(R.string.carry_missing, moved, model.extracting.listed(missing.map { it.first.name })))
     }
 
-    private fun look(one: Carried): File? = context.contentResolver.query(
+    /** Of two copies the one that is being read here. */
+    private fun look(one: Carried): File? = Shelf.items.map { it.file }.find { it.name == one.name && it.isFile && it.length() == one.size } ?: context.contentResolver.query(
         MediaStore.Files.getContentUri("external"), arrayOf(MediaStore.MediaColumns.DATA), "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.SIZE} = ?", arrayOf(one.name, one.size.toString()), null,
     )?.use { rows -> generateSequence { if (rows.moveToNext()) rows.getString(0) else null }.filterNotNull().map(::File).firstOrNull { it.isFile && it.length() == one.size && "/${Trash.FOLDER}/" !in it.path } }
 }

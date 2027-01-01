@@ -20,7 +20,7 @@
     <string name="safe_shoot">Copia de la carpeta en una caja fuerte</string>
     <string name="safe_new">Nueva caja fuerte</string>
     <string name="safe_new_text">Una contraseña olvidada no se puede recuperar. Una corta se puede adivinar: usa varias palabras.</string>
-    <string name="safe_trial">La caja fuerte está a prueba: su cifrado aún se está revisando. No guardes en ella la única copia.</string>
+    <string name="safe_trial">La caja fuerte está a prueba: su formato aún puede cambiar. No guardes en ella la única copia.</string>
     <string name="safe_make">Crear</string>
     <string name="safe_put_do">Guardar</string>
     <string name="safe_shots">Copias de carpetas</string>
@@ -52,4 +52,7 @@
     <string name="safe_back_text">El estado anterior está bien y se puede volver a él. El archivo dañado quedará al lado como copia. Lo último que se guardó no estará en la caja fuerte.</string>
     <string name="safe_back_do">Volver</string>
     <string name="safe_back_done">La caja fuerte volvió a su estado anterior. Ábrela.</string>
+    <string name="safe_refused">La caja fuerte no lo aceptó: %1$s</string>
+    <string name="safe_lent">Es una copia temporal de otra aplicación. Para cambiar la caja fuerte, guarda el archivo en el teléfono y ábrelo desde allí.</string>
+    <string name="safe_by_name">Comparado con la copia anterior de la carpeta «%1$s». Las copias se emparejan por el nombre de la carpeta.</string>
 </resources>

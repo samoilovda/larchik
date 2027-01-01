@@ -7,4 +7,6 @@
     <string name="capsule_big">HTML takes up to %1$s.</string>
     <string name="card">Copy the contents and SHA-256 to paste into a message</string>
     <string name="card_copied">The contents have been copied.</string>
+    <string name="carry_newer">Read here more recently: %1$d.</string>
+    <string name="card_long">The contents were not copied: the list is too long.</string>
 </resources>

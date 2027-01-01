@@ -20,7 +20,7 @@
     <string name="safe_shoot">Snapshot of the folder into a safe</string>
     <string name="safe_new">New safe</string>
     <string name="safe_new_text">A forgotten password cannot be recovered. A short one can be guessed: take a few words.</string>
-    <string name="safe_trial">The safe is on trial: its encryption is still being checked. Do not keep an only copy in it.</string>
+    <string name="safe_trial">The safe is on trial: its format may still change. Do not keep an only copy in it.</string>
     <string name="safe_make">Create</string>
     <string name="safe_put_do">Put</string>
     <string name="safe_shots">Snapshots</string>
@@ -52,4 +52,7 @@
     <string name="safe_back_text">The state before it is sound, and the safe can go back to it. The damaged file stays beside as a copy. What was saved last will not be in the safe.</string>
     <string name="safe_back_do">Go back</string>
     <string name="safe_back_done">The safe is back in its earlier state. Open it.</string>
+    <string name="safe_refused">The safe did not take it: %1$s</string>
+    <string name="safe_lent">This is a temporary copy from another app. To change the safe, save the file to the phone and open it there.</string>
+    <string name="safe_by_name">Compared with the last snapshot “%1$s”. Snapshots are matched by the name of the folder.</string>
 </resources>

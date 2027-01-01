@@ -45,14 +45,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
-    private var left = 0L
-    override fun onStart() {
-        super.onStart()
-        WorkService.visible(this, true)
-        if (left > 0 && model.busy == null && android.os.SystemClock.elapsedRealtime() - left > AWAY) model.safes.lock()
-    }
-    override fun onStop() { WorkService.visible(this, false); left = android.os.SystemClock.elapsedRealtime(); super.onStop() }
-    private companion object { /** As long as it takes to look something up in another app. */ const val AWAY = 3 * 60_000L }
+    override fun onStart() { super.onStart(); WorkService.visible(this, true); model.safes.back() }
+    override fun onStop() { WorkService.visible(this, false); model.safes.away(); super.onStop() }
     override fun onResume() { super.onResume(); model.folders.refresh() }
 
     private fun take(intent: Intent) {

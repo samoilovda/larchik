@@ -20,7 +20,7 @@
     <string name="safe_shoot">Снимок папки в сейф</string>
     <string name="safe_new">Новый сейф</string>
     <string name="safe_new_text">Забытый пароль восстановить нельзя. Короткий пароль можно подобрать: возьми несколько слов.</string>
-    <string name="safe_trial">Сейф пробный: шифрование ещё проверяется. Не держи в нём единственную копию.</string>
+    <string name="safe_trial">Сейф пробный: его формат ещё может измениться. Не держи в нём единственную копию.</string>
     <string name="safe_make">Создать</string>
     <string name="safe_put_do">Положить</string>
     <string name="safe_shots">Снимки</string>
@@ -52,4 +52,7 @@
     <string name="safe_back_text">Состояние до неё цело, к нему можно вернуться. Повреждённый файл останется рядом копией. Того, что сохранялось последним, в сейфе не будет.</string>
     <string name="safe_back_do">Вернуться</string>
     <string name="safe_back_done">Сейф возвращён к прежнему состоянию. Открой его.</string>
+    <string name="safe_refused">Сейф это не принял: %1$s</string>
+    <string name="safe_lent">Это временная копия из другого приложения. Чтобы менять сейф, сохрани файл на телефон и открой оттуда.</string>
+    <string name="safe_by_name">По сравнению с прошлым снимком «%1$s». Снимки сопоставляются по имени папки.</string>
 </resources>

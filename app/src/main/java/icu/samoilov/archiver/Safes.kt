@@ -1,6 +1,7 @@
 package icu.samoilov.archiver
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -68,15 +69,17 @@ internal class Safes(private val app: Application, private val model: ArchiverMo
         0 -> app.getString(R.string.safe_addon)
         20 -> app.getString(R.string.safe_damaged)
         21 -> app.getString(R.string.safe_busy)
-        22 -> app.getString(R.string.safe_replaced)
+        22 -> app.getString(if (e.message?.startsWith("another copy") == true) R.string.safe_parted else R.string.safe_replaced)
         23 -> app.getString(R.string.safe_room)
+        24 -> if (e.message?.endsWith("name is taken") == true) app.getString(R.string.exists) else app.getString(R.string.safe_refused, e.message.orEmpty())
         25 -> app.getString(R.string.safe_memory)
         26 -> app.getString(R.string.safe_back)
         else -> e.message.orEmpty()
     }
 
     fun ask(files: List<File>, snapshot: Boolean) {
-        val home = (if (snapshot) files.single().parentFile else model.folder ?: files.first().parentFile) ?: return
+        // Beside the storage itself nothing can be written, so its safe lies in it. A snapshot goes round its own safe.
+        val home = (if (snapshot) files.single().let { if (it.parentFile?.let(model.folders::ours) == true) it.parentFile else it } else model.folder ?: files.first().parentFile) ?: return
         asking = SafeAsk(files, snapshot, home)
     }
 
@@ -94,9 +97,14 @@ internal class Safes(private val app: Application, private val model: ArchiverMo
             }
             // Into an old copy nothing goes before the person has seen that it is old.
             if (safe != null && older(file, state)) { remember(file, state); throw ArchiveError(app.getString(R.string.safe_older)) }
-            remember(file, state)
-            val done = if (ask.snapshot) core.snapshot(file, state, Storage.safe(ask.files.single().name.ifEmpty { "phone" }), ask.files.single(), model::advance)
-            else core.add(file, state, "", ask.files, model::advance)
+            var put = false
+            val done = try {
+                (if (ask.snapshot) core.snapshot(file, state, Storage.safe(model.folders.title(ask.files.single())), ask.files.single(), model::advance)
+                else core.add(file, state, "", ask.files, model::advance)).also { put = true }
+            } finally {
+                // A new safe with nothing in it is of no use to anybody.
+                if (!put && safe == null) withContext(NonCancellable + Dispatchers.IO) { file.delete(); model.media.added(file) }
+            }
             after(file, done)
             dropSelection()
             val missed = done.problems.size
@@ -110,13 +118,22 @@ internal class Safes(private val app: Application, private val model: ArchiverMo
         remember(file, done.state)
         (model.tools.open as? SafeView)?.takeIf { it.file == file }?.let { it.state = done.state; load(it) }
         for (panel in model.panels.both) {
-            val open = panel.archive?.takeIf { it.source == file } ?: continue
-            val content = core.list(file, done.state.copy(snapshot = open.content.safe?.snapshot))
+            val open = panel.archive ?: continue
+            val renewed = renewed(open, file, done.state) ?: continue
             if (panel.archive !== open) continue
-            val there = open.path.isEmpty() || content.entries.any { it.isFolder && it.path == open.path }
-            panel.archive = open.copy(content = content, path = if (there) open.path else "")
-            panel.dropSelection()
+            panel.archive = renewed
+            if (open.source == file) panel.dropSelection()
         }
+    }
+
+    /** The same place with the safe as it is now, also when an archive out of it is open. @return null when it is not there */
+    private suspend fun renewed(open: ArchiverModel.OpenArchive, file: File, state: SafeState): ArchiverModel.OpenArchive? {
+        if (open.source != file) return open.outer?.let { renewed(it, file, state) }?.let { open.copy(outer = it) }
+        val content = try { core.list(file, state.copy(snapshot = open.content.safe?.snapshot)) }
+        // The snapshot on show is the one that was deleted.
+        catch (e: SafeError) { if (e.code != 24) throw e; core.list(file, state.copy(snapshot = null)) }
+        val there = open.path.isEmpty() || content.entries.any { it.isFolder && it.path == open.path }
+        return open.copy(content = content, path = if (there) open.path else "")
     }
 
     /** The newest state cannot be read, the one before can. @property password it was opened with */
@@ -138,16 +155,47 @@ internal class Safes(private val app: Application, private val model: ArchiverMo
         }
     }
 
-    /** Safes do not stay open for whoever picks up the phone later. */
-    fun lock() {
+    private fun inSafe(panel: Panel) = generateSequence(panel.archive) { it.outer }.any { it.content.safe != null }
+    /** Something out of a safe is on the screen, or may be. */
+    val onShow get() = asking != null || model.tools.open is SafeView || model.panels.both.any(::inSafe)
+
+    /** Kept here: the window may be made anew while nobody looks. */
+    private var left = 0L
+    private var due = false
+    fun away() { left = SystemClock.elapsedRealtime() }
+    fun back() { if (left > 0 && SystemClock.elapsedRealtime() - left > AWAY) lock() }
+    fun lockIfDue() { if (due) lock() }
+
+    /** Safes do not stay open for whoever picks up the phone later. Work in hand is let finish first. */
+    private fun lock() {
+        due = onShow && model.busy != null
+        if (due || !onShow) return
+        val safes = model.panels.both.filter(::inSafe)
+        if (safes.isNotEmpty()) {
+            // What is open may have come out of the safe. Music from the phone's own folders plays on.
+            if (model.viewing.let { it !is Playback || it.folder != null }) model.showing.stopViewing()
+            model.comparison?.stop()
+            model.comparison = null
+        }
         if (model.tools.open is SafeView) model.tools.close()
-        for (panel in model.panels.both) if (generateSequence(panel.archive) { it.outer }.any { it.content.safe != null }) { panel.archive = null; panel.dropSelection() }
-        naming = null; removing = null
+        for (panel in safes) {
+            panel.inside?.stop()
+            panel.inside = null
+            panel.archive = null
+            panel.forget()
+            panel.dropSelection()
+        }
+        naming = null; removing = null; broken = null
+        if (model.askPassword != null) model.answerPassword(null)
+        model.tidy()
     }
 
     // --- in an open safe. What is in a snapshot is never changed.
 
     fun changeable(open: ArchiverModel.OpenArchive) = open.content.safe?.let { it.snapshot == null } == true && open.outer == null && !open.source.startsWith(app.cacheDir)
+
+    /** A file another app has lent is a copy that will be thrown away: nothing is to be changed in it. */
+    fun lent(tool: SafeView) = tool.file.startsWith(app.cacheDir)
 
     private fun change(title: Int, what: suspend (File, SafeState) -> SafeState.Outcome) {
         val open = model.archive ?: return
@@ -197,7 +245,7 @@ internal class Safes(private val app: Application, private val model: ArchiverMo
     }
 
     fun compare(tool: SafeView, old: SafeState.Snapshot, new: SafeState.Snapshot) = model.work(R.string.opening) { tool.changes = new to core.changes(tool.file, tool.state, old.number, new.number) }
-    fun forget(tool: SafeView, snapshot: SafeState.Snapshot) = model.work(R.string.deleting) { after(tool.file, core.forget(tool.file, tool.state, snapshot.number)) }
+    fun forget(tool: SafeView, snapshot: SafeState.Snapshot) = if (lent(tool)) Unit else model.work(R.string.deleting) { after(tool.file, core.forget(tool.file, tool.state, snapshot.number)) }
 
     fun verify(tool: SafeView) = model.work(R.string.testing) {
         val done = core.verify(tool.file, tool.state, model::advance)
@@ -210,9 +258,14 @@ internal class Safes(private val app: Application, private val model: ArchiverMo
     }
 
     /** Both may write a second file beside, and a program that was stopped cannot take it away. */
-    private fun whole(tool: SafeView, act: suspend () -> SafeState.Outcome) = model.work(R.string.safe_writing, into = tool.file.parentFile) {
+    private fun whole(tool: SafeView, act: suspend () -> SafeState.Outcome) = if (lent(tool)) Unit else model.work(R.string.safe_writing, into = tool.file.parentFile) {
         var done = false
         try { after(tool.file, act()); done = true }
         finally { if (!done) withContext(NonCancellable) { runCatching { core.trim(tool.file, tool.state) } } }
+    }
+
+    private companion object {
+        /** As long as it takes to look something up in another app. */
+        const val AWAY = 3 * 60_000L
     }
 }

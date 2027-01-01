@@ -780,6 +780,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 if (askPassword == null) incoming = null
                 // A question from the middle of cancelled work has nobody to answer to.
                 if (askPassword?.skip == true) askPassword = null
+                safes.lockIfDue()
                 tidy()
                 WorkService.stop(app)
                 if (notify) {

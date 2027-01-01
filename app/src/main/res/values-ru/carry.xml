@@ -7,4 +7,6 @@
     <string name="capsule_big">В HTML помещается до %1$s.</string>
     <string name="card">Скопировать состав и SHA-256, чтобы вставить в сообщение</string>
     <string name="card_copied">Состав скопирован.</string>
+    <string name="carry_newer">Здесь открывали позже, место оставлено: %1$d.</string>
+    <string name="card_long">Состав не скопирован: он слишком длинный.</string>
 </resources>

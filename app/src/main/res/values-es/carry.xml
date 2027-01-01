@@ -7,4 +7,6 @@
     <string name="capsule_big">En HTML caben hasta %1$s.</string>
     <string name="card">Copiar el contenido y el SHA-256 para pegarlos en un mensaje</string>
     <string name="card_copied">El contenido se ha copiado.</string>
+    <string name="carry_newer">Leído aquí más recientemente: %1$d.</string>
+    <string name="card_long">El contenido no se copió: la lista es demasiado larga.</string>
 </resources>

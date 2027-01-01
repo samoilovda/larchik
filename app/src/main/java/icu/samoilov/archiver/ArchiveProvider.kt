@@ -14,6 +14,7 @@ import icu.samoilov.archiver.engine.Archiver
 import icu.samoilov.archiver.engine.Entry
 import icu.samoilov.archiver.engine.Listing
 import icu.samoilov.archiver.engine.PasswordNeeded
+import icu.samoilov.archiver.engine.SafeError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
@@ -82,7 +83,7 @@ class ArchiveProvider : DocumentsProvider() {
         }
         if (open.problem != null) {
             // The window has no place to ask for a password, but it can say why it is empty.
-            extras = Bundle().apply { putString(DocumentsContract.EXTRA_INFO, app.getString(if (open.problem is PasswordNeeded) R.string.provider_locked else R.string.provider_damaged)) }
+            extras = Bundle().apply { putString(DocumentsContract.EXTRA_INFO, app.getString(if (open.problem is PasswordNeeded || (open.problem as? SafeError)?.code == 0) R.string.provider_locked else R.string.provider_damaged)) }
             return@apply
         }
         for (entry in Listing.children(open.entries, id.path)) if (!entry.encrypted) entry(file, entry)
