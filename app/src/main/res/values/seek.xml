@@ -36,7 +36,7 @@
     <string name="log_more">More often</string>
     <string name="log_fewer">Less often</string>
     <string name="log_same">Unchanged</string>
-    <string name="log_times">%1$d times</string>
+    <string name="log_times">×%1$d</string>
     <string name="log_before">before: %1$d</string>
     <string name="log_old">Compared with %1$s</string>
     <string name="log_full">There are so many messages that rare ones may be missing.</string>

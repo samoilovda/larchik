@@ -36,7 +36,7 @@
     <string name="log_more">Чаще</string>
     <string name="log_fewer">Реже</string>
     <string name="log_same">Без перемен</string>
-    <string name="log_times">%1$d раз</string>
+    <string name="log_times">×%1$d</string>
     <string name="log_before">было %1$d</string>
     <string name="log_old">По сравнению с %1$s</string>
     <string name="log_full">Сообщений так много, что редкие могли не попасть в список.</string>

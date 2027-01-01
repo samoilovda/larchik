@@ -36,7 +36,7 @@
     <string name="log_more">Más a menudo</string>
     <string name="log_fewer">Menos a menudo</string>
     <string name="log_same">Sin cambios</string>
-    <string name="log_times">%1$d veces</string>
+    <string name="log_times">×%1$d</string>
     <string name="log_before">antes: %1$d</string>
     <string name="log_old">Comparado con %1$s</string>
     <string name="log_full">Hay tantos mensajes que los raros pueden faltar.</string>
