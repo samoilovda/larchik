@@ -31,7 +31,7 @@ Installation uses `REQUEST_INSTALL_PACKAGES` so Larchik can ask Android to insta
 
 The certificate it is signed with has the SHA-256 `4849fee2fdf6621160eda7f5f9545454c741aca310f370d5d597dfe2c714d4a3`.
 
-> Version 0.1.1 is an early one, tested on one phone (Poco F5) and an emulator. Keep copies of what matters.
+> Larchik is young. It has been tried on a Poco F5, a Poco F8 Pro, a MatePad Air and in emulators of Android 11 and 16. Keep copies of what matters.
 
 ## Changed ZIP copies and comparisons
 
@@ -58,6 +58,12 @@ In **All files**, choose **Scan a document** in the folder menu to use the phone
 Open a PDF and choose **Pages** to reorder, turn, remove or extract pages and add photos or another PDF. Select several PDFs in a folder to join them. **Sign** adds a picture you draw, import or type. It has no electronic signature and is kept for reuse only if you ask. Changes go to a new file. Password-protected PDFs are unsupported.
 
 The viewer remembers your page, exports it as a PNG and can search text on Android 15 and later.
+
+## Folders in order
+
+The button at the top switches between the list, the detailed list and a grid of photos. Keep a folder at hand with **Pin** in its menu.
+
+**What takes room** in the folder menu counts folders and shows the largest files. **Find duplicates** compares files byte by byte. You mark the extra ones yourself, one of each group always stays, and the rest go to the trash. Select several files and choose **Rename** to change their names together: replace text, add to the beginning or the end, number them or use the date. The new names are shown before anything happens, and the old ones can be brought back from the same screen. If renaming is interrupted, Larchik brings the old names back at the next start.
 
 ## Keyboard and mouse
 
