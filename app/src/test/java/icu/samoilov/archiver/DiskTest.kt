@@ -220,6 +220,40 @@ class DiskTest {
         assertEquals(5, tree(from).size)
     }
 
+    @Test fun reservedDestinationsStayEmpty() {
+        val file = from.resolve("note").apply { writeText("keep") }
+        for (name in listOf(Trash.FOLDER, ".LARCHIK-TRASH", ".Larchik-123.part")) {
+            val into = to.resolve("$name/1-0/item/sub").apply { mkdirs() }
+            val inside = into.resolve("other").apply { writeText("stay") }
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { Disk.copy(listOf(file), into, part) } }
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { Disk.move(listOf(file), into, part) } }
+            assertThrows(IllegalArgumentException::class.java) { Disk.rename(inside, "new") }
+            assertEquals("keep", file.readText())
+            assertEquals(listOf("other"), into.list()!!.toList())
+        }
+    }
+
+    @Test fun aLinkDoesNotMakeTheTrashAnOrdinaryDestination() {
+        val dir = to.resolve("${Trash.FOLDER}/1-0/item").apply { mkdirs() }
+        val alias = Files.createSymbolicLink(to.resolve("link").toPath(), dir.toPath()).toFile()
+        val file = from.resolve("note").apply { writeText("keep") }
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { Disk.move(listOf(file), alias, part) } }
+        assertEquals("keep", file.readText())
+        assertTrue(dir.list()!!.isEmpty())
+    }
+
+    @Test fun reservedNamesCannotBeCreatedByRenameOrMerge() {
+        val dir = from.resolve("trash").apply { mkdir() }
+        for (name in listOf(Trash.FOLDER, ".LARCHIK-123.part")) {
+            assertFalse(Disk.allowed(name))
+            assertThrows(IllegalArgumentException::class.java) { Disk.rename(dir, name) }
+            val file = dir.resolve("$name/note").apply { parentFile!!.mkdir(); writeText("keep") }
+            to.resolve("trash/$name").mkdirs()
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { Disk.move(listOf(dir), to, part, merge = true) } }
+            assertEquals("keep", file.readText())
+        }
+    }
+
     @Test fun renames() {
         val file = from.resolve("note.txt").apply { writeText("1") }
         assertTrue(Disk.rename(file, "Note.txt")); assertEquals(listOf("Note.txt"), from.list()!!.toList())
@@ -256,11 +290,46 @@ class DiskTest {
         assertEquals(before, tree(from).filterKeys { it.startsWith("Фото") }); assertEquals(emptyList<Any>(), Trash.list(from))
     }
 
+    @Test fun aNoteWithADotOrASpaceAtTheEndStillLeadsHome() {
+        for (name in listOf("dir. ", "dir.")) {
+            val file = from.resolve("$name/a").apply { parentFile!!.mkdir(); writeText("a") }
+            Trash.put(file, from)
+            assertEquals(file, Trash.restore(Trash.list(from).single()))
+        }
+    }
+
     @Test fun putsBackIntoAFolderThatIsGone() {
         val album = album()
         Trash.put(album.resolve("море/1.txt"), from)
         Disk.erase(album)
         assertEquals("один", Trash.restore(Trash.list(from).single()).readText()); assertTrue(from.resolve("Фото/море/1.txt").exists())
+    }
+
+    @Test fun automaticCleanupNeedsAnIntactEntry() {
+        val trash = from.resolve(Trash.FOLDER)
+        fun entry(id: String, note: String?): File {
+            val dir = trash.resolve(id)
+            dir.resolve("item").mkdirs()
+            dir.resolve("item/doc").writeText("keep")
+            if (note != null) dir.resolve("from").writeText(note)
+            return dir
+        }
+        entry("2025", null)
+        entry("1-0", null)
+        entry("2-0", "")
+        entry("3-0", "../doc")
+        entry("4-0", "dir/other")
+        entry("5-0", ".LARCHIK-trash/doc")
+        entry("6-0", "dir\bad/doc")
+        entry("7-x", "doc")
+        entry("8-0", "doc").resolve("extra").writeText("mine")
+        val note = from.resolve("note").apply { writeText("doc") }
+        Files.createSymbolicLink(entry("9-0", null).resolve("from").toPath(), note.toPath())
+        entry("10-0", null).resolve("from").writeBytes(byteArrayOf(-1, 47) + "doc".toByteArray())
+        entry("11-0", "folder//doc")
+        val before = tree(trash)
+        Trash.clean(from, 100 * day)
+        assertEquals(before, tree(trash))
     }
 
     @Test fun waitsAMonth() {

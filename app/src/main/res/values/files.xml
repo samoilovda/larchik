@@ -35,6 +35,7 @@
     <string name="not_renamed">It was not renamed.</string>
     <string name="not_erased">Not deleted:
 %1$s</string>
+    <string name="reserved_folder">Choose another folder. Larchik uses this one.</string>
     <string name="system_folder">The Android folder belongs to the system and stays where it is.</string>
     <string name="merge_one">There is already a folder named %1$s</string>
     <string name="merge_many">Folders with the same names: %1$d</string>

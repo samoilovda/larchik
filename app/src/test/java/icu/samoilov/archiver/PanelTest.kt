@@ -204,6 +204,18 @@ class PanelTest {
         assertEquals(listOf(File("/a/x"), File("/a/y")), drag.files)
     }
 
+    @Test fun noDropOrPasteIntoReservedFolders() {
+        val pair = Panels()
+        val file = File("/a/file")
+        pair.active.folder = file.parentFile
+        val into = File("/b/.LaRchik-trash/1-0/item/folder")
+        pair.other.folder = into
+        assertNull(pair.other.destination(pair.active.drag(file.path)))
+        assertNull(pair.other.destination(null))
+        assertFalse(FileActions.Carried(listOf(file), copy = true).canPut(into))
+        assertFalse(ArchiverModel.NewArchive(listOf(file), File("/b"), " .Larchik-temp").ready)
+    }
+
     @Test fun folderRowTakesPriorityOverTheOpenFolder() {
         val pair = Panels()
         pair.active.folder = File("/a")

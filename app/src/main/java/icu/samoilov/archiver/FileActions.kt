@@ -36,7 +36,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     /** Files on their way to a folder yet to be found. Meanwhile the lists work as ever. */
     data class Carried(val files: List<File>, val copy: Boolean) {
         val from = files.firstOrNull()?.parentFile?.takeIf { parent -> files.all { it.parentFile == parent } }
-        fun canPut(folder: File) = copy || from != folder
+        fun canPut(folder: File) = Disk.ordinary(folder) && (copy || from != folder)
     }
     var carried by mutableStateOf<Carried?>(null); private set
     /** Where files were put lately, the last one first. */
@@ -219,7 +219,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
 
     internal fun make(name: String, directory: Boolean, picker: ArchiverModel.Picker? = null): String? {
         val at = picker?.folder ?: model.folder ?: return null
-        if (!Disk.allowed(name) || !visible(name, true)) return app.getString(R.string.bad_name)
+        if (!Disk.allowed(name)) return app.getString(R.string.bad_name)
         val made = at.resolve(name)
         val query = search
         model.work(if (directory) R.string.new_folder else R.string.new_file, into = at) {
@@ -284,10 +284,11 @@ class FileActions(private val app: Application, private val model: ArchiverModel
 
     fun undo() = bringBack(thrown)
 
-    fun bringBack(items: List<Trash.Thrown>) {
+    fun bringBack(items: List<Trash.Thrown>, after: () -> Unit = {}) {
         val home = items.firstOrNull()?.let { it.storage.resolve(it.from).parentFile }
         model.work(R.string.restoring, into = home) {
-            try { withContext(Dispatchers.IO) { items.forEach { ensureActive(); model.restore(it) } } } finally { thrown = emptyList(); reload() }
+            try { withContext(Dispatchers.IO) { items.forEach { ensureActive(); model.restore(it) } } }
+            finally { thrown = emptyList(); after(); reload() }
             model.message = app.getString(R.string.restored, items.size)
         }
     }
@@ -326,7 +327,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     }
 
     /** What has waited its month goes, also on a card that has just come. */
-    suspend fun cleanTrash(storages: List<File>) = withContext(Dispatchers.IO) { storages.forEach { Trash.clean(it) } }
+    suspend fun cleanTrash(storages: List<File>) = withContext(Dispatchers.IO) { storages.forEach { Trash.clean(it) { ensureActive() } } }
 
     // --- looking for files
 
@@ -521,7 +522,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         }
 
         /** What this app has put aside is for nobody. */
-        fun visible(name: String, hidden: Boolean) = !name.startsWith(".") || hidden && !name.startsWith(".larchik-")
+        fun visible(name: String, hidden: Boolean) = !name.startsWith(".") || hidden && !Disk.reserved(name)
 
         /** Part of a name, or all of it when there are stars in it: *.pdf, IMG_2026*. */
         fun matcher(wanted: String): (String) -> Boolean {
