@@ -1,4 +1,5 @@
 use crate::out::{Miss, Out};
+use crate::parallel::Ahead;
 use crate::proto::{Fail, Kind, Listed, Name, memory_limit_kb};
 use sevenz_rust2::{Archive, ArchiveEntry, ArchiveReader, BlockDecoder, EncoderMethod, Error, NtTime, Password};
 use std::fs::File;
@@ -143,45 +144,67 @@ pub fn extract(file: File, password: &str, out: &mut Out) -> Result<(), Fail> {
     let mut key_works = !password.is_empty() && matches!(open(&mut source, ""), Err(Fail::Password));
     source.seek(SeekFrom::Start(0))?;
     let mut failed = 0;
-    for (block, wanted) in blocks.iter().enumerate() {
-        let Some(&last) = wanted.last() else { continue };
-        let mut index = archive.stream_map.block_first_file_index[block];
-        let mut stop = None;
-        let decoder = BlockDecoder::new(1, block, &archive, &key, &mut source);
-        let result = decoder.for_each_entries(&mut |entry, data| {
-            let current = index;
-            index += 1;
-            if out.wants(current) {
-                match out.file(current, modified(entry), data) {
-                    Ok(_) => key_works = true,
-                    Err(Miss::Read(error)) => return Err(Error::Io(error, "".into())),
-                    Err(Miss::Stop(fail)) => {
-                        stop = Some(fail);
-                        return Ok(false);
+    // The blocks with something to write, and how far into each one it is.
+    let reach: Vec<(usize, u64)> = blocks.iter().enumerate().filter_map(|(block, wanted)| {
+        let first = archive.stream_map.block_first_file_index[block];
+        let files = (first..=*wanted.last()?).filter(|&i| archive.stream_map.file_block_index[i] == Some(block));
+        Some((block, files.map(|i| archive.files[i].size()).sum()))
+    }).collect();
+    let shared = source.get_ref().try_clone()?;
+    let budget = (memory_limit_kb() as u64 * 1024 / 2).min(1 << 30);
+    std::thread::scope(|scope| {
+        let mut ahead = Ahead::new(scope, &shared, &archive, &reach, budget);
+        for (block, wanted) in blocks.iter().enumerate() {
+            let Some(&last) = wanted.last() else { continue };
+            let mut stop = None;
+            let mut each = |current: usize, entry: &ArchiveEntry, data: &mut dyn Read| {
+                if out.wants(current) {
+                    match out.file(current, modified(entry), data) {
+                        Ok(_) => key_works = true,
+                        Err(Miss::Read(error)) => return Err(Error::Io(error, "".into())),
+                        Err(Miss::Stop(fail)) => {
+                            stop = Some(fail);
+                            return Ok(false);
+                        }
+                    }
+                }
+                Ok(current < last)
+            };
+            let fast = ahead.has(block).then(|| ahead.for_each_entry(&archive, block, last, &mut each));
+            let result = match fast {
+                Some(Ok(())) => Ok(()),
+                // What is already out is not wanted any more. Near the damage the decoder that goes file by file
+                // gets a little further, so it has the last word, and the time is only lost on a bad archive.
+                _ => {
+                    let mut index = archive.stream_map.block_first_file_index[block];
+                    let decoder = BlockDecoder::new(1, block, &archive, &key, &mut source);
+                    decoder.for_each_entries(&mut |entry, data| {
+                        index += 1;
+                        each(index - 1, entry, data)
+                    }).map(drop)
+                }
+            };
+            if let Some(fail) = stop {
+                return Err(fail);
+            }
+            if let Err(error) = result {
+                // The rest of a block cannot be decoded without the part that is broken.
+                // One damaged block is no proof of a wrong password, but each try costs a while.
+                if !key_works && archive.is_file_encrypted(last) && !matches!(error, Error::MaxMemLimited { .. }) {
+                    failed += 1;
+                    if failed == TRIES {
+                        return Err(Fail::Password);
+                    }
+                }
+                for &index in wanted {
+                    if out.wants(index) {
+                        out.problem(index, &text(&error));
                     }
                 }
             }
-            Ok(current < last)
-        });
-        if let Some(fail) = stop {
-            return Err(fail);
         }
-        if let Err(error) = result {
-            // The rest of a block cannot be decoded without the part that is broken.
-            // One damaged block is no proof of a wrong password, but each try costs a while.
-            if !key_works && archive.is_file_encrypted(last) && !matches!(error, Error::MaxMemLimited { .. }) {
-                failed += 1;
-                if failed == TRIES {
-                    return Err(Fail::Password);
-                }
-            }
-            for &index in wanted {
-                if out.wants(index) {
-                    out.problem(index, &text(&error));
-                }
-            }
-        }
-    }
+        Ok(())
+    })?;
 
     if failed > 0 && !key_works {
         return Err(Fail::Password);

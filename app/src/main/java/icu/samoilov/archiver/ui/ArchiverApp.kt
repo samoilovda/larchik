@@ -136,7 +136,7 @@ private fun spot(model: ArchiverModel, both: Boolean, ready: Boolean): Spot {
         model.picker != null -> Spot("picker", 1500)
         model.tools.open != null -> Spot("tool", 1500)
         // Back from what another app has sent leads to that app.
-        viewing != null -> Spot(viewing, 1000, if (viewing === model.showing.visiting) Unit else null, still = viewing is Playback && viewing.video)
+        viewing != null -> Spot(viewing, 1000, if (viewing === model.showing.visiting) Unit else null, web = viewing is Reading, still = viewing is Playback && viewing.video)
         model.sums != null -> Spot("sums", 900)
         model.comparison != null -> Spot("compare", 900)
         model.result != null -> Spot("result", 800)

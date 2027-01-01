@@ -14,6 +14,7 @@
 
 mod create;
 mod out;
+mod parallel;
 mod proto;
 mod revise;
 mod sevenz;

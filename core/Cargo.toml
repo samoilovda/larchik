@@ -14,6 +14,7 @@ bzip2 = "0.6"
 lzma-rust2 = { version = "0.27", features = ["std", "xz"] }
 ruzstd = "0.9"
 libc = "0.2"
+crc32fast = "1"
 
 [profile.release]
 opt-level = 3

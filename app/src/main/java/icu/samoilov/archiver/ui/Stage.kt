@@ -32,9 +32,10 @@ import kotlinx.coroutines.launch
  * @property depth how far from the first screen: deeper comes in, less deep is a way back
  * @property back the key of the screen that going back leads to, null when it is the one we came from
  * @property frame the lists share one frame, which changes at once: there is no picture of the one before to move
+ * @property web a WebView is gone as soon as its screen is, and would fade away as an empty page
  * @property still a video has a window of its own, which cannot fade or shrink
  */
-internal data class Spot(val key: Any, val depth: Int, val back: Any? = null, val frame: Boolean = false, val still: Boolean = false)
+internal data class Spot(val key: Any, val depth: Int, val back: Any? = null, val frame: Boolean = false, val web: Boolean = false, val still: Boolean = false)
 
 /** The screens behind the one on show, each with its last picture. */
 internal class Trail<T>(private val drop: (T) -> Unit) {
@@ -81,7 +82,7 @@ private class Pictures(private val context: GraphicsContext) {
     private val kept = ArrayDeque<Shot>()
     val trail = Trail<Shot> { it.image = null; kept.remove(it) }
     var deeper: Boolean? = null
-    /** Both are lists: only the new one moves. */
+    /** There is no picture of the old one: only the new one moves. */
     var slide = false
     var pulled = 0f
     var fromLeft = true
@@ -93,7 +94,7 @@ private class Pictures(private val context: GraphicsContext) {
         settle()
         val next = Shot()
         deeper = trail.turn(from, next, to)
-        slide = from.frame && to.frame
+        slide = from.frame && to.frame || from.web && !to.still
         if (slide || from.still || to.still) return
         old = now
         if (deeper == true) shot = next
