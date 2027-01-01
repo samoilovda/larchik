@@ -1,5 +1,0 @@
-<!-- The key never leaves the phone, and a list of known devices is of no use on another one. -->
-<data-extraction-rules>
-    <cloud-backup><exclude domain="sharedpref" path="." /></cloud-backup>
-    <device-transfer><exclude domain="sharedpref" path="." /></device-transfer>
-</data-extraction-rules>

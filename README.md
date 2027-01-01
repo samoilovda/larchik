@@ -86,12 +86,21 @@ Other apps can take a file straight out of an archive: the system window for cho
 
 **Go on reading on another device**, in the menu of a book on the shelf, carries pages and bookmarks over in a small file. The books are not in it: the other device knows them by name and size.
 
+## Sending between devices
+
+Files go over Wi-Fi straight to another phone or computer with Larchik or [LocalSend](https://localsend.org) open. Start to drag a file in a list, and the devices come up at the bottom: drop it on one. The same is under Tools for what is picked.
+
+- **Other people's devices** always ask first, and so does this phone. What comes is in `Download/Larchik`.
+- **Your own** can be paired once by six digits on both screens. After that they send without asking.
+- The phone is seen while the screen Devices is open. To drag from any list, turn on “Stay in touch while Larchik is open” there.
+
+What is and is not protected is in [docs/link.md](docs/link.md).
+
 ## Addons
 
-They are separate APKs. Larchik accepts only those signed with its own key and lists them under Tools and About.
+They are separate APKs. Larchik accepts only those signed with its own key.
 
 - **Larchik Safe** (`safe/`): an encrypted `.larchik` file and snapshots of folders. The addon has no permissions, it is a program that Larchik runs. A later snapshot takes room only for what is new. The format is in [docs/safe-format.md](docs/safe-format.md). The safe is on trial: an independent review found no way to break it, but do not keep an only copy of anything in it. A forgotten password cannot be recovered.
-- **Bridge** (`bridge/`): sends files over Wi-Fi and speaks the LocalSend protocol. Only it has the internet permission. It works while its screen is open and takes nothing without a tap. What it does and does not protect from is in [bridge/README.md](bridge/README.md).
 
 ## Sound, video and smaller photos
 
@@ -136,7 +145,8 @@ With nothing selected, actions use the item under the cursor. Right-click for ac
 | Rust core | `core/` | reads 7z, ZIP and tar, creates 7z and ZIP |
 | 7-Zip 26.07 | `third_party/7zip`, changed by `native/patches` | reads everything else, RAR included |
 | PDF | `pdf/` | reads, combines and stamps pages |
-| Addons | `safe/`, `bridge/`, `Addons.kt` | the engine of the safe and sending over Wi-Fi, each an APK of its own |
+| Sending | `link/`, `Link.kt` | a program in Rust for the network, one for all systems |
+| Addon | `safe/`, `Addons.kt` | the engine of the safe, an APK of its own |
 | The app | `app/` | Kotlin and Jetpack Compose: screens, encodings, files, work in the background |
 
 Both cores are separate programs, so an archive that breaks one does not take the app down. The Rust core makes no links and writes nothing outside the target folder.
@@ -149,7 +159,7 @@ You need the Android SDK with NDK 28.2.13676358, JDK 25, and Rust from rustup wi
 git clone --recurse-submodules https://github.com/samoilovda/larchik && cd larchik
 ```
 ```bash
-native/build-7zz.sh && native/build-core.sh && native/build-docs.sh && native/build-safe.sh && ./gradlew assembleRelease
+native/build-7zz.sh && native/build-core.sh && native/build-docs.sh && native/build-link.sh && native/build-safe.sh && ./gradlew assembleRelease
 ```
 
 The APK is signed with your debug key, so it does not install over the one from the releases.

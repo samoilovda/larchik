@@ -1,5 +1,5 @@
 #!/bin/sh
-# Signs the built APK with the release key. Usage: tools/sign.sh OUT.apk [safe|bridge]
+# Signs the built APK with the release key. Usage: tools/sign.sh OUT.apk [safe]
 # The second word is for an addon: Larchik trusts only those with its own key.
 # The key is a file outside the project, its password is in the macOS keychain (service "larchik-release").
 # Lose either, and no update can be installed over the app any more.
