@@ -9,11 +9,32 @@
 //!     Level 0 only stores. SIZE cuts the archive into TARGET.001, TARGET.002 and so on, 0 does not.
 //! archiver-core grep LIMIT             stdin: the words to find, then a path on each line; see grep.rs
 //! archiver-core logs FILE [OLD]        what a log says in short, compared with an older one; see logs.rs
+//! archiver-core protect TARGET.par2 PERCENT    stdin: a file on each line (no password line), all in one folder
+//!     Writes PAR2 2.0 recovery data, PERCENT (1 to 100) of the input slices, and at the end
+//!     `R slice_size input_slices recovery_slices par2_bytes`. Exit 0, or 4 and nothing is written.
+//! archiver-core inspect FILE.par2      looks at the protected files beside it, and beside it only
+//!     `F state slices lost name` for each: state is w (whole), d (damaged) or m (missing); slices is
+//!     how many it has, lost how many of them are nowhere in the files. Then
+//!     `R yes|no needed available` - whether repair can work, slices to work out, recovery slices at hand.
+//!     Exit 0 all whole, 1 something is not, 3 not a PAR2 file, 4 the PAR2 data is too damaged or unsafe.
+//! archiver-core repair FILE.par2 DIR   writes the damaged and missing files into DIR, never over anything
+//!     The F and R lines of inspect (progress starts from 0 again after them), then `W name` for each
+//!     file written and checked. With too little recovery data: `X text`, and only the files that need
+//!     none are written. Exit 0 all are whole now (or were), 1 some are not, 3 and 4 as above; 4 also
+//!     when DIR is the folder of the originals or has a file of such a name already.
+//! archiver-core carve FILE DIR         saves what can be recognised in FILE as DIR/0001.jpg and so on
+//!     `C state offset size type file charset name` for each: state is w (whole) or p (part), offset is
+//!     where it begins in FILE, type is the ending of `file`. Name is the one the ZIP entry or gzip had,
+//!     to be shown only, and may be empty; charset is u or r as in `list`. Numbers already taken in
+//!     DIR are passed over. Exit 0 done (even with nothing found), 1 done but something was left out
+//!     (see `X`), 4 failed.
+//!     The recovery and carving commands may leave `.larchik-*.tmp` files behind when killed.
 //!
 //! The app names the files itself: it knows the encodings, this program only reports the bytes.
 //! See `proto.rs` for the output and the exit codes.
 #![deny(unsafe_code)]
 
+mod carve;
 mod create;
 mod docs;
 mod find;
@@ -22,6 +43,7 @@ mod logs;
 mod out;
 mod parallel;
 mod proto;
+mod recovery;
 mod revise;
 mod sevenz;
 mod tarball;
@@ -67,7 +89,7 @@ fn run() -> Result<bool, Fail> {
         logs::run(Path::new(file), old.first().map(Path::new))?;
         return Ok(true);
     }
-    let input = Input::read(args.first() == Some(&"revise"))?;
+    let input = Input::read(args.first() == Some(&"revise"), args.first() != Some(&"protect"))?;
     match args[..] {
         ["list", path] => {
             let mut file = File::open(path)?;
@@ -107,7 +129,14 @@ fn run() -> Result<bool, Fail> {
             let limit = limit.parse().map_err(|_| Fail::Broken("bad limit".into()))?;
             grep::run(limit, &input.password, &input.lines)
         }
-        _ => Err(Fail::Broken("usage: archiver-core list|extract|test|create|revise|grep|logs".into())),
+        ["protect", target, percent] => {
+            recovery::protect(Path::new(target), percent, &input.lines)?;
+            Ok(true)
+        }
+        ["inspect", path] => recovery::inspect(Path::new(path)),
+        ["repair", path, dir] => recovery::repair(Path::new(path), Path::new(dir)),
+        ["carve", path, dir] => carve::carve(Path::new(path), Path::new(dir)),
+        _ => Err(Fail::Broken("usage: archiver-core list|extract|test|create|revise|grep|logs|protect|inspect|repair|carve".into())),
     }
 }
 
