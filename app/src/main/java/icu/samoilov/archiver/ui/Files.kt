@@ -74,6 +74,7 @@ import icu.samoilov.archiver.Panel
 import icu.samoilov.archiver.Preview
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Storage
+import icu.samoilov.archiver.Tools
 import icu.samoilov.archiver.Trash
 import icu.samoilov.archiver.install.appFile
 import kotlinx.coroutines.Dispatchers
@@ -130,13 +131,7 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
                 item(R.string.new_folder, Icons.Outlined.CreateNewFolder) { keys.naming = "" }
                 item(R.string.new_file, Icons.Outlined.NoteAdd) { keys.naming = ".txt" }
                 Pin(model, folder)
-                if (search == null && carried == null) {
-                    item(R.string.seek, Icons.Outlined.FindInPage) { model.tools.seek(folder) }
-                    item(R.string.room, Icons.Outlined.DataUsage) { model.tools.room(folder) }
-                    item(R.string.play_folder, Icons.Outlined.Headphones) { model.showing.playFolder(folder) }
-                    item(R.string.tidy, Icons.Outlined.CleaningServices) { model.tools.tidy(folder) }
-                    item(R.string.twins_find, Icons.Outlined.FileCopy) { model.tools.twins(folder) }
-                }
+                if (search == null && carried == null) item(R.string.toolbox, Icons.Outlined.HomeRepairService) { model.tools.toolbox(folder) }
                 if (carried == null) item(R.string.trash, Icons.Outlined.DeleteOutline) { actions.openTrash() }
             }
             DropdownMenuItem({ Text(stringResource(R.string.show_hidden)) }, { model.folders.showHidden(!model.folders.hidden) },
@@ -416,12 +411,19 @@ internal fun Thumbnail(file: File, modified: Long, list: KeyList? = null, large:
 }
 
 /** A menu behind three dots. */
-class MoreScope(private val close: () -> Unit) {
+/** @param page a screen of its own, with room to say what each thing does */
+class MoreScope(private val page: Boolean = false, private val close: () -> Unit) {
     @Composable
-    fun item(@StringRes label: Int, icon: ImageVector, act: () -> Unit) = item(stringResource(label), icon, act)
+    fun item(@StringRes label: Int, icon: ImageVector, act: () -> Unit) = item(stringResource(label), icon, null, act)
 
     @Composable
-    fun item(label: String, icon: ImageVector, act: () -> Unit) = DropdownMenuItem({ Text(label) }, { close(); act() }, leadingIcon = { Icon(icon, null) })
+    fun item(@StringRes label: Int, icon: ImageVector, @StringRes about: Int, act: () -> Unit) = item(stringResource(label), icon, about, act)
+
+    @Composable
+    fun item(label: String, icon: ImageVector, @StringRes about: Int?, act: () -> Unit) {
+        if (page) ListItem({ Text(label) }, Modifier.clickable(role = Role.Button) { close(); act() }, supportingContent = about?.let { { Text(stringResource(it)) } }, leadingContent = { Icon(icon, null) })
+        else DropdownMenuItem({ Text(label) }, { close(); act() }, leadingIcon = { Icon(icon, null) })
+    }
 
     @Composable
     fun Erase(act: () -> Unit) {
@@ -490,6 +492,40 @@ private fun CarryBar(actions: FileActions, carried: FileActions.Carried, folder:
 
 private val logs = setOf("log", "txt", "out", "err", "trace")
 
+/** What is wanted now and then. In a menu it would stand between people and what they do every day. */
+@Composable
+internal fun ToolboxScreen(model: ArchiverModel, tool: Tools.Toolbox, snackbar: @Composable () -> Unit) {
+    val picked = model.selected
+    val folder = tool.folder
+    Scaffold(topBar = { Bar(stringResource(R.string.toolbox), model.tools::back) }, snackbarHost = snackbar) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
+            with(MoreScope(page = true, close = model.tools::close)) {
+                if (folder != null) {
+                    Summary(model.folders.title(folder))
+                    item(R.string.seek, Icons.Outlined.FindInPage, R.string.seek_tool) { model.tools.seek(folder) }
+                    item(R.string.room, Icons.Outlined.DataUsage, R.string.room_tool) { model.tools.room(folder) }
+                    item(R.string.tidy, Icons.Outlined.CleaningServices, R.string.tidy_tool) { model.tools.tidy(folder) }
+                    item(R.string.twins_find, Icons.Outlined.FileCopy, R.string.twins_tool) { model.tools.twins(folder) }
+                    item(R.string.play_folder, Icons.Outlined.Headphones, R.string.play_tool) { model.showing.playFolder(folder) }
+                } else if (picked.isNotEmpty()) {
+                    val files = picked.map(::File)
+                    val single = files.singleOrNull()
+                    Summary(single?.name ?: pluralStringResource(R.plurals.files, files.size, files.size))
+                    DocumentActions(model)
+                    if (single != null) item(R.string.xray, Icons.Outlined.Troubleshoot, R.string.xray_tool) { model.tools.look(single) }
+                    item(R.string.seek, Icons.Outlined.FindInPage, R.string.seek_tool) { model.tools.seek(null, files) }
+                    if (picked.all(Storage::isArchive)) item(R.string.inside_archives, Icons.Outlined.Search, R.string.inside_tool, model::searchInside)
+                    item(R.string.mend_protect, Icons.Outlined.HealthAndSafety, R.string.mend_tool) { model.rescue.askProtect(files) }
+                    if (single != null) item(R.string.carve, Icons.Outlined.Construction, R.string.carve_tool) { model.rescue.carve(single) }
+                    item(R.string.make_sums, Icons.Outlined.Tag, R.string.sums_tool, model.checking::makeSums)
+                    if (single != null && (!Storage.isArchive(single.name) || reads(single.name))) item(R.string.open_as_archive, Icons.Outlined.FolderZip, R.string.as_archive_tool) { model.openArchive(single) }
+                    if (picked.size <= 2 && picked.all { it.substringAfterLast('.').lowercase() in logs }) item(if (single != null) R.string.log else R.string.log_compare, Icons.Outlined.Description, R.string.log_tool) { model.tools.log(files) }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
     val actions = model.actions
@@ -511,25 +547,17 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
         val extra: @Composable MoreScope.() -> Unit = {
             val files by key(picked) { produceState(false) { value = withContext(Dispatchers.IO) { picked.all { ensureActive(); File(it).isFile } } } }
             if (files && single != null && single.appFile()) item(R.string.install, Icons.Outlined.InstallMobile) { model.openArchive(single) }
-            if (files) DocumentActions(model)
-            if (files) item(R.string.seek, Icons.Outlined.FindInPage) { model.tools.seek(null, picked.map(::File)) }
-            if (files && picked.size <= 2 && picked.all { it.substringAfterLast('.').lowercase() in logs }) item(if (single != null) R.string.log else R.string.log_compare, Icons.Outlined.Troubleshoot) { model.tools.log(picked.map(::File)) }
-            if (files && archives) item(R.string.inside_archives, Icons.Outlined.Search, model::searchInside)
-            if (files) item(R.string.mend_protect, Icons.Outlined.HealthAndSafety) { model.rescue.askProtect(picked.map(::File)) }
-            if (files && single != null) item(R.string.carve, Icons.Outlined.Construction) { model.rescue.carve(single) }
-            if (files) item(R.string.make_sums, Icons.Outlined.Tag, model.checking::makeSums)
             if (files) item(R.string.share, Icons.Outlined.Share) { model.showing.shareSelected() }
             if (files) {
                 item(R.string.parcel_menu, Icons.Outlined.Inventory2) { model.tools.parcel(picked.map(::File)) }
-                for (recipe in model.tools.recipes.take(3)) item(recipe.name, Icons.Outlined.Bookmark) { model.tools.parcel(picked.map(::File), recipe) }
+                for (recipe in model.tools.recipes.take(3)) item(recipe.name, Icons.Outlined.Bookmark, null) { model.tools.parcel(picked.map(::File), recipe) }
             }
             if (!files || picked.size > ArchiverModel.SHARED) item(R.string.compress_share, Icons.Outlined.Share) { model.making.compressSelected(share = true) }
             if (single != null && (actions.search?.info ?: model.page.info)[single]?.folder == true) Pin(model, single)
             if (single != null) item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { keys.naming = single.path }
             else item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { model.tools.rename((actions.search?.found ?: model.files).filter { it.path in picked }) }
             if (single != null) item(R.string.properties, Icons.Outlined.Info) { actions.properties = single }
-            if (single != null && files) item(R.string.xray, Icons.Outlined.Troubleshoot) { model.tools.look(single) }
-            if (single != null && files && (!Storage.isArchive(single.name) || reads(single.name))) item(R.string.open_as_archive, Icons.Outlined.FolderZip) { model.openArchive(single) }
+            if (files) item(R.string.toolbox, Icons.Outlined.HomeRepairService) { model.tools.toolbox(null) }
             Erase { erasing = true }
         }
         val all = primary + listOfNotNull(compress, extract.takeIf { archives })
@@ -562,7 +590,7 @@ internal fun RowMenu(actions: List<RowAction>, extra: @Composable MoreScope.() -
             DropdownMenu(true, close) {
                 for (action in actions) DropdownMenuItem({ Text(stringResource(action.label)) }, { close(); action.act() },
                     enabled = action.enabled, leadingIcon = { Icon(action.icon, null) })
-                MoreScope(close).extra()
+                MoreScope(close = close).extra()
             }
         } }
     }

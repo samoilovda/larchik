@@ -1,0 +1,5 @@
+<resources>
+    <string name="provider_about">Archivos dentro de comprimidos</string>
+    <string name="provider_locked">Los archivos con contraseña no se ven aquí. Abre el archivo en Larchik.</string>
+    <string name="provider_damaged">No se pudo abrir el archivo.</string>
+</resources>

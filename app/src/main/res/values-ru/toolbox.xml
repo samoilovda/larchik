@@ -1,0 +1,15 @@
+<resources>
+    <string name="toolbox">Инструменты</string>
+    <string name="seek_tool">Слова в текстах, документах, PDF и архивах</string>
+    <string name="room_tool">Самые большие папки и файлы</string>
+    <string name="tidy_tool">Распакованные архивы, установленные APK, недокачанное</string>
+    <string name="twins_tool">Одинаковые файлы в разных местах</string>
+    <string name="play_tool">Вся музыка отсюда и из вложенных папок</string>
+    <string name="xray_tool">Настоящий формат, подозрительное внутри, разрешения APK, контрольные суммы</string>
+    <string name="inside_tool">По именам файлов в них</string>
+    <string name="mend_tool">Запас .par2, чтобы починить испорченное</string>
+    <string name="carve_tool">Из битого архива или образа</string>
+    <string name="sums_tool">Чтобы проверить файлы после пересылки</string>
+    <string name="as_archive_tool">Посмотреть, из чего файл собран</string>
+    <string name="log_tool">Какие ошибки повторяются и что изменилось</string>
+</resources>

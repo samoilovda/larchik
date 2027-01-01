@@ -84,6 +84,10 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         val ready get() = (parcel.shape != Parcel.Shape.Pdf || allPhotos) && (parcel.shape == Parcel.Shape.Separate && !parcel.sums || Storage.goodName(name.trim())) && (!parcel.archive || !parcel.locked || password.isNotEmpty())
     }
 
+    /** @property folder null when it is for the files picked */
+    internal class Toolbox(val folder: File?) : Tool()
+    internal fun toolbox(folder: File?) { open = Toolbox(folder) }
+
     /** @property old an earlier log to compare with */
     internal class LogView(val file: File, val old: File?) : Tool() {
         override val under get() = true

@@ -1,0 +1,15 @@
+<resources>
+    <string name="toolbox">Tools</string>
+    <string name="seek_tool">Words in texts, documents, PDFs and archives</string>
+    <string name="room_tool">The biggest folders and files</string>
+    <string name="tidy_tool">Unpacked archives, installed APKs, unfinished downloads</string>
+    <string name="twins_tool">The same files in different places</string>
+    <string name="play_tool">All the music here and in folders inside</string>
+    <string name="xray_tool">The real format, anything suspicious inside, APK permissions, checksums</string>
+    <string name="inside_tool">By the names of the files in them</string>
+    <string name="mend_tool">Spare .par2 data to mend what gets damaged</string>
+    <string name="carve_tool">Out of a broken archive or image</string>
+    <string name="sums_tool">To check files after they are sent</string>
+    <string name="as_archive_tool">See what the file is made of</string>
+    <string name="log_tool">Which errors repeat and what has changed</string>
+</resources>

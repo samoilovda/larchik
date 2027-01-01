@@ -109,6 +109,11 @@
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" />
         </provider>
+        <!-- Archives as folders in the system window for choosing a file. Only the system has this permission. -->
+        <provider android:name=".ArchiveProvider" android:authorities="${applicationId}.documents" android:exported="true" android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+        </provider>
         <receiver android:name=".install.InstallReceiver" android:exported="false" />
         <service android:name=".WorkService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".SoundService" android:exported="false" android:foregroundServiceType="mediaPlayback" />

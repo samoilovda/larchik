@@ -95,7 +95,7 @@ internal fun ParcelScreen(model: ArchiverModel, tool: Tools.ParcelView, snackbar
             }
             if (parcel.shape != Parcel.Shape.Separate || parcel.sums) OutlinedTextField(tool.name, { tool.name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.name)) }, singleLine = true)
             Part(if (parcel.archive) R.string.parcel_piece else R.string.parcel_limit)
-            Chips(listOf(0L, 10_000_000L, 20_000_000L, 50_000_000L, 100_000_000L), parcel.limit, { if (it == 0L) stringResource(if (parcel.archive) R.string.parcel_whole else R.string.parcel_any) else size(context, it) }) { change(parcel.copy(limit = it)) }
+            Chips(listOf(0L, 10_000_000L, 20_000_000L, 50_000_000L, 100_000_000L) + if (parcel.archive) listOf(1_900_000_000L) else emptyList(), parcel.limit, { if (it == 0L) stringResource(if (parcel.archive) R.string.parcel_whole else R.string.parcel_any) else size(context, it) }) { change(parcel.copy(limit = it)) }
             if (parcel.limit > 0) Small(stringResource(if (parcel.archive) R.string.parcel_piece_text else R.string.parcel_limit_text))
             Check(R.string.parcel_sums, parcel.sums) { change(parcel.copy(sums = it)) }
             TextButton({ naming = parcel.name }) { Icon(Icons.Outlined.BookmarkAdd, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.recipe_keep)) }

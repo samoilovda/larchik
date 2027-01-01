@@ -1,6 +1,6 @@
 <resources>
     <string name="mend_protect">Protect from damage</string>
-    <string name="mend_about">A .par2 file will appear beside. If the archive is damaged on the way or on a memory card, it helps to restore what is lost. Programs on a computer understand it too.</string>
+    <string name="mend_about">A .par2 file will appear beside. If the archive is damaged on the way or on a memory card, it helps to restore what is lost.</string>
     <string name="mend_takes">Takes about %1$s. About as much damage can be undone.</string>
     <string name="mend_do">Protect</string>
     <string name="mend_protecting">Making the recovery data…</string>

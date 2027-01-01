@@ -84,7 +84,16 @@ internal class Rescue(private val app: android.app.Application, private val mode
         val home = file.parentFile ?: return
         model.work(R.string.carving, into = home) {
             val dir = withContext(Dispatchers.IO) { Storage.free(home, app.getString(R.string.carve_folder, Tidy.bare(file.name)), folder = true) }
-            val (found, problems) = filled(dir) { part -> model.archiver.carve(file, part) { model.advance(Step(it)) } }
+            val (found, problems) = filled(dir) { part ->
+                val (pieces, problems) = model.archiver.carve(file, part) { model.advance(Step(it)) }
+                // A cut picture in a broken ZIP is found twice: as an entry and by itself.
+                val sums = HashSet<Triple<String, Long, Long>>()
+                val unique = pieces.sortedBy { it.name.isEmpty() }.filter { piece ->
+                    val copy = part.resolve(piece.file)
+                    (piece.whole || sums.add(Triple(piece.type, piece.size, Tidy.crc(copy)))).also { if (!it) copy.delete() }
+                }.toSet()
+                pieces.filter { it in unique } to problems
+            }
             if (found.isEmpty()) model.message = app.getString(R.string.carve_none)
             else { dropSelection(); model.tools.show(CarveView(file, dir, found, problems)) }
         }

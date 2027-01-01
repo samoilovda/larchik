@@ -232,7 +232,7 @@ private fun Pieces(size: Long, change: (Long) -> Unit) {
     Box {
         TextButton({ open = true }, contentPadding = PaddingValues(4.dp, 0.dp)) { Text(label(size)); Icon(Icons.Outlined.ArrowDropDown, null) }
         DropdownMenu(open, { open = false }) {
-            for (bytes in listOf(0L, 10_000_000, 20_000_000, 100_000_000, 2_000_000_000, 4_000_000_000)) DropdownMenuItem({ Text(label(bytes)) }, { open = false; change(bytes) })
+            for (bytes in listOf(0L, 10_000_000, 20_000_000, 100_000_000, 1_900_000_000, 4_000_000_000)) DropdownMenuItem({ Text(label(bytes)) }, { open = false; change(bytes) })
         }
     }
 }
