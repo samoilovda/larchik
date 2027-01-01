@@ -21,7 +21,7 @@ def files_arrive_as_they_were(rig):
     os.symlink(paths[0], f"{rig.folder}/chosen.bin")
     peer = a.find(b)
     parcel = a.send(peer, *paths, f"{rig.folder}/Фото", f"{rig.folder}/chosen.bin", f"{rig.folder}/not there", f"{a.home}/link-key")
-    assert a.all("trouble", "send", "5 left out"), a.lines
+    assert a.all("skipped", parcel, "5"), a.lines
     _, number, who, name, code, proved, count, size = b.get("offer")
     assert (name, code, proved, count) == ("Отправитель", a.code, "shown", "10"), (name, code, proved, count)
     total = 2 * len(big) + 70_000 + 3 + 3 + 4
@@ -460,7 +460,17 @@ def one_parcel_at_a_time(rig):
     a.say("send", "999")
     a.say("go")
     a.get("trouble", "send", "no such peer")
-    a.get("end", a.send(to_b), "nothing")
+    # What does not begin is said, and does not stand in the way.
+    for paths in [], [f"{rig.folder}/none"]:
+        mark = a.mark()
+        a.say("send", to_b)
+        for path in paths:
+            a.say("+", path)
+        a.say("go")
+        a.get("trouble", "send", "no such path")
+        assert not a.all("began", since=mark)
+    os.makedirs(f"{rig.folder}/empty")
+    a.get("end", a.send(to_b, f"{rig.folder}/empty"), "nothing")
 
 
 def hostile_names_stay_inside(rig):
@@ -481,6 +491,7 @@ def links_are_not_followed(rig):
     b = rig.link("B")
     out = f"{rig.folder}/outside"
     os.makedirs(out)
+    os.makedirs(b.folder)
     os.symlink(out, f"{b.folder}/dir")
     os.symlink(f"{out}/made", f"{b.folder}/file")
     number, sid, tokens = session(b, ("dir/a", 1), ("file", 1), ("dir/b", 1), ("dir/sub/c", 1))
@@ -495,6 +506,63 @@ def links_are_not_followed(rig):
     assert put(2) == put(3) == 500
     assert b.get("end", number)[2:] == ["broken", "2", "4"]
     assert os.listdir(out) == [] and not [name for name in os.listdir(b.folder) if name.startswith(".larchik-")]
+
+
+def what_cannot_be_read_is_said(rig):
+    a, b = rig.link("A"), rig.link("B")
+    peer = a.find(b)
+    rig.file("dir/a", b"1")
+    os.chmod(rig.file("dir/b", b"22"), 0)
+    rig.file("dir/c", b"333")
+    parcel = a.send(peer, f"{rig.folder}/dir")
+    b.say("accept", b.get("asks")[1])
+    assert a.get("end", parcel) == ["end", parcel, "unreadable", "2", "3"]
+    assert set(b.tree()) == {"dir/a", "dir/c"}
+    # Nobody over there is asked about what cannot come.
+    os.chmod(rig.file("locked", b"1"), 0)
+    mark = b.mark()
+    parcel = a.send(peer, f"{rig.folder}/locked")
+    assert a.get("end", parcel) == ["end", parcel, "unreadable", "0", "1"]
+    assert not b.all("offer", since=mark)
+
+
+def a_file_that_hangs_holds_up_nothing(rig):
+    """As it does while a Mac asks the person whether we may read it."""
+    a, b = rig.link("A", opening=6000), rig.link("B")
+    peer, path = a.find(b), rig.file("a", b"1")
+    begun = time.monotonic()
+    parcel = a.send(peer, path)
+    assert time.monotonic() - begun < 0.5
+    a.find(b)
+    a.say("cancel", parcel)
+    assert a.get("end", parcel) == ["end", parcel, "cancelled", "0", "1"]
+    again = a.send(peer, path)
+    assert time.monotonic() - begun < 3
+    a.close()
+    assert time.monotonic() - begun < 5 and not b.all("offer"), again
+
+
+def only_what_is_meant_goes(rig):
+    a, b = rig.link("A"), rig.link("B")
+    for name in ".DS_Store", "._a", ".larchik-trash/x", "sub/.DS_Store", "sub/._b", ".hidden", "App.app/Contents/Info.plist", "и\u0306":
+        rig.file(f"dir/{name}", b"1")
+    os.symlink("/etc/hosts", f"{rig.folder}/dir/link")
+    parcel = a.send(a.find(b), f"{rig.folder}/dir")
+    a.get("skipped", parcel, "1")
+    number = b.get("asks")[1]
+    assert {line[4] for line in b.all("file")} == {"dir/.hidden", "dir/App.app/Contents/Info.plist", "dir/й"}
+    b.say("accept", number)
+    a.get("end", parcel, "whole", "3", "3")
+
+
+def the_folder_is_made_when_needed(rig):
+    a, b = rig.link("A"), rig.link("B")
+    parcel = a.send(a.find(b), rig.file("a", b"1"))
+    number = b.get("asks")[1]
+    assert not os.path.exists(b.folder) and not os.path.exists(a.folder)
+    b.say("accept", number)
+    a.get("end", parcel, "whole")
+    assert set(b.tree()) == {"a"}
 
 
 def a_text_gets_a_name(rig):
@@ -637,6 +705,10 @@ def a_kill_is_cleaned_up_after(rig):
         open(f"{b.folder}/{name}", "w").close()
     again = rig.link("B again", home=b.home, folder=b.folder)
     assert again.code == b.code
+    for _ in range(40):
+        if left[0] not in os.listdir(b.folder):
+            break
+        time.sleep(0.05)
     assert sorted(os.listdir(b.folder)) == [".larchik-link-00000000-1-1", ".larchik-trash", "mine"], "only its own, and not those of another"
 
 
@@ -657,6 +729,10 @@ def the_folder_may_change(rig):
     b.say("folder", f"{path}/no")
     b.get("trouble", "folder")
     parcel = a.send(peer, path)
+    number = b.get("asks")[1]
+    b.say("accept", number)
+    b.get("trouble", "folder")
+    b.get("end", number, "broken", "0", "1")
     a.get("end", parcel, "broken")
     b.say("folder", f"{rig.folder}/new")
     parcel = a.send(peer, path)

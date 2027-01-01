@@ -52,6 +52,8 @@ pub struct Limits {
     pub port: u16,
     /// Where announcements go.
     pub group_port: u16,
+    /// Opening a file to send takes so long. Only for tests.
+    pub opening: Duration,
 }
 
 impl Limits {
@@ -73,6 +75,7 @@ impl Limits {
             reserve: 64 << 20,
             port: crate::net::PORT,
             group_port: crate::net::PORT,
+            opening: Duration::ZERO,
         };
         #[cfg(feature = "test")]
         for (name, value) in std::env::var("LARCHIK_LINK_TEST").unwrap_or_default().split(',').filter_map(|pair| pair.split_once('=')) {
@@ -87,6 +90,7 @@ impl Limits {
                 "files" => limits.files = number as usize,
                 "reserve" => limits.reserve = number,
                 "port" => limits.port = number as u16,
+                "opening" => limits.opening = Duration::from_millis(number),
                 "group" => limits.group_port = number as u16,
                 _ => panic!("{name}"),
             }
@@ -175,7 +179,8 @@ impl App {
         }
     }
 
-    /// Opened anew for each parcel: the person may have deleted or moved the folder since the last one.
+    /// Opened anew for each parcel, and made if need be: the person may have deleted or moved it since the last one.
+    /// May take as long as a Mac asks the person whether we may, so no lock is held meanwhile.
     pub fn shelf(&self) -> Option<Arc<Shelf>> {
         let folder = lock(&self.folder).clone();
         match Shelf::open(&folder, &self.identity.print.to_string()) {
@@ -187,13 +192,19 @@ impl App {
         }
     }
 
-    /// Says at once if the folder is no good, and cleans up what was left there when the program was killed.
-    pub fn open_folder(&self) {
-        if let Some(shelf) = self.shelf()
-            && self.alone
-        {
-            shelf.tidy();
-        }
+    /// Says at once if the folder is no good, and cleans up what was left there when the program was killed. One that is
+    /// not there is made when the first file comes.
+    pub fn look_at_folder(&'static self) {
+        spawn("folder", || {
+            let folder = lock(&self.folder).clone();
+            let there = std::fs::metadata(&folder).map_or_else(|error| error.kind() != std::io::ErrorKind::NotFound, |_| true);
+            if there
+                && let Some(shelf) = self.shelf()
+                && self.alone
+            {
+                shelf.tidy();
+            }
+        });
     }
 
     pub fn number(&self) -> u32 {
@@ -345,6 +356,10 @@ pub struct Meter {
 }
 
 impl Meter {
+    pub fn new(id: u32) -> Arc<Self> {
+        Arc::new(Self { id, bytes: AtomicU64::new(0), files: AtomicU64::new(0), said: Mutex::new((0, 0)) })
+    }
+
     fn say(&self) {
         let now = (self.bytes.load(Ordering::Relaxed), self.files.load(Ordering::Relaxed));
         let mut said = lock(&self.said);
@@ -359,11 +374,12 @@ impl Meter {
 pub struct Meters(Mutex<Vec<Arc<Meter>>>, Condvar);
 
 impl Meters {
-    pub fn add(&self, id: u32) -> Arc<Meter> {
-        let meter = Arc::new(Meter { id, bytes: AtomicU64::new(0), files: AtomicU64::new(0), said: Mutex::new((0, 0)) });
-        lock(&self.0).push(meter.clone());
-        self.1.notify_all();
-        meter
+    pub fn add(&self, meter: &Arc<Meter>) {
+        let mut all = lock(&self.0);
+        if !all.iter().any(|one| one.id == meter.id) {
+            all.push(meter.clone());
+            self.1.notify_all();
+        }
     }
 
     /// The last word about progress. None comes after it.

@@ -44,9 +44,6 @@ mod held {
         pub fn remove(&self, name: &str) -> io::Result<()> {
             sys::remove_in(&self.0, name)
         }
-        pub fn room(&self) -> u64 {
-            sys::room(&self.0).unwrap_or(u64::MAX)
-        }
     }
 }
 
@@ -77,14 +74,24 @@ mod held {
         pub fn remove(&self, name: &str) -> io::Result<()> {
             fs::remove_file(self.0.join(name))
         }
-        /// Not known: a full disk shows itself when writing.
-        pub fn room(&self) -> u64 {
-            u64::MAX
-        }
     }
 }
 
 use held::Folder;
+
+/// Bytes that fit there, or where it will be made. Nothing is made for the question: a stranger may have asked it.
+pub fn room(path: &Path) -> u64 {
+    #[cfg(unix)]
+    for place in path.ancestors() {
+        match crate::sys::room(place) {
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            room => return room.unwrap_or(u64::MAX),
+        }
+    }
+    // Not known. A full disk shows itself when writing.
+    let _ = path;
+    u64::MAX
+}
 
 /// Where files come to.
 pub struct Shelf {
@@ -143,10 +150,6 @@ impl Shelf {
     pub fn open(path: &Path, print: &str) -> io::Result<Self> {
         fs::create_dir_all(path)?;
         Ok(Self { folder: Folder::open(path)?, path: path.to_path_buf(), tag: print.chars().take(8).collect() })
-    }
-
-    pub fn room(&self) -> u64 {
-        self.folder.room()
     }
 
     /// Halves of files from a time when the program was killed in the middle. Call only when no other one with our key runs.

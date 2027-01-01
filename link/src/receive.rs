@@ -9,7 +9,7 @@ use crate::messages::{API, Announced, Device, PAIR, read_offer};
 use crate::net::{Network, is_local};
 use crate::say;
 use crate::send::{self, Target};
-use crate::store::{Shelf, Tops, is_full};
+use crate::store::{Shelf, Tops, is_full, room};
 use crate::tls::{self, Print, hex, random};
 use crate::wire::{Wire, is_late};
 use ring::digest;
@@ -319,12 +319,13 @@ impl Offer {
     }
 }
 
+#[derive(Clone)]
 enum Verdict {
     None,
     No,
-    /// Agreed, with nothing ticked.
-    Nothing,
-    Yes(Arc<Incoming>),
+    /// To these numbers of files, None for all. What follows is done by the thread of the connection: opening the folder may
+    /// take as long as a Mac asks the person whether we may.
+    Yes(Option<HashSet<usize>>),
 }
 
 /// A request on the screen. When it is no longer on the list, it was called off.
@@ -378,9 +379,8 @@ fn prepare(app: &'static App, text: String, who: &Guesswork, talk: &mut Talk) ->
         device.print = Some(shown.clone());
         device.secure = true;
     }
-    let Some(shelf) = app.shelf() else { return refuse(500) };
     let bytes: u64 = files.iter().map(|file| file.size).sum();
-    let fits = bytes < shelf.room().saturating_sub(app.limits.reserve);
+    let fits = bytes < room(&lock(&app.folder).clone()).saturating_sub(app.limits.reserve);
     let id = app.number();
     let offer;
     {
@@ -423,7 +423,7 @@ fn prepare(app: &'static App, text: String, who: &Guesswork, talk: &mut Talk) ->
         }
         let verdict = if paired {
             crate::say::raw(&lines);
-            Verdict::Yes(begin(app, &mut state, &offer, shelf, None))
+            Verdict::Yes(None)
         } else {
             lines += &crate::say::line(&["asks", &number]);
             crate::say::raw(&lines);
@@ -432,11 +432,25 @@ fn prepare(app: &'static App, text: String, who: &Guesswork, talk: &mut Talk) ->
         state.asking.push(Question { offer: offer.clone(), verdict });
     }
     let wire = talk.get_mut().wire();
-    (wire.idle, wire.until) = (Duration::from_millis(200), None);
-    let incoming = match wait(app, &offer, talk)? {
-        Verdict::Yes(incoming) => incoming,
-        Verdict::Nothing => return Ok((204, String::new())),
-        _ => return refuse(403),
+    (wire.idle, wire.until) = (Duration::from_millis(100), None);
+    let chosen = wait(app, &offer, talk)?;
+    if chosen.as_ref().is_some_and(|chosen| !chosen.iter().any(|n| (1..=offer.files.len()).contains(n))) {
+        drop_question(&mut lock(&app.state), &offer);
+        // Agreed, with nothing ticked. LocalSend says so too.
+        return Ok((204, String::new()));
+    }
+    let shelf = app.shelf();
+    let incoming = {
+        let mut state = lock(&app.state);
+        // It may have been declined, or called off, while the folder was opened.
+        if !drop_question(&mut state, &offer) {
+            return refuse(403);
+        }
+        let Some(shelf) = shelf else {
+            say!("end", id, "broken", 0, offer.files.len());
+            return refuse(500);
+        };
+        begin(app, &mut state, &offer, shelf, chosen.as_ref())
     };
     let mut tokens = Writer::new();
     for (id, (_, token)) in &incoming.accepted {
@@ -445,20 +459,31 @@ fn prepare(app: &'static App, text: String, who: &Guesswork, talk: &mut Talk) ->
     Ok((200, Writer::new().text("sessionId", &incoming.session).raw("files", tokens.end()).end()))
 }
 
-/// The connection is watched meanwhile, or the question would outlive the one who asked.
-fn wait(app: &App, offer: &Arc<Offer>, talk: &mut Talk) -> io::Result<Verdict> {
+/// Takes the question off the list. False when it was not there, or the last word was no.
+fn drop_question(state: &mut crate::app::State, offer: &Offer) -> bool {
+    let Some(at) = state.asking.iter().position(|question| question.offer.id == offer.id) else { return false };
+    matches!(state.asking.swap_remove(at).verdict, Verdict::Yes(_))
+}
+
+/// What the person chose. The connection is watched meanwhile, or the question would outlive the one who asked.
+fn wait(app: &App, offer: &Arc<Offer>, talk: &mut Talk) -> io::Result<Option<HashSet<usize>>> {
     let until = Instant::now() + app.limits.answer;
     loop {
         {
             let mut state = lock(&app.state);
-            let Some(at) = state.asking.iter().position(|question| question.offer.id == offer.id) else { return refuse(403) };
-            if !matches!(state.asking[at].verdict, Verdict::None) {
-                return Ok(state.asking.swap_remove(at).verdict);
-            }
-            if Instant::now() > until {
-                state.asking.swap_remove(at);
-                say!("withdrawn", offer.id);
-                return refuse(403);
+            let Some(question) = state.asking.iter().find(|question| question.offer.id == offer.id) else { return refuse(403) };
+            match question.verdict.clone() {
+                Verdict::Yes(chosen) => return Ok(chosen),
+                Verdict::No => {
+                    drop_question(&mut state, offer);
+                    return refuse(403);
+                }
+                Verdict::None if Instant::now() > until => {
+                    drop_question(&mut state, offer);
+                    say!("withdrawn", offer.id);
+                    return refuse(403);
+                }
+                Verdict::None => {}
             }
         }
         let gone = match talk.fill_buf() {
@@ -468,16 +493,11 @@ fn wait(app: &App, offer: &Arc<Offer>, talk: &mut Talk) -> io::Result<Verdict> {
         };
         if gone {
             let mut state = lock(&app.state);
-            let Some(at) = state.asking.iter().position(|question| question.offer.id == offer.id) else { return refuse(403) };
-            match state.asking.swap_remove(at).verdict {
-                Verdict::None => say!("withdrawn", offer.id),
-                // Accepted in the very moment the other side left.
-                Verdict::Yes(incoming) => {
-                    drop(state);
-                    incoming.finish(app, "broken");
-                }
-                _ => {}
+            // Unless it was declined in this very moment, the app waits for a word.
+            if state.asking.iter().any(|question| question.offer.id == offer.id && !matches!(question.verdict, Verdict::No)) {
+                say!("withdrawn", offer.id);
             }
+            drop_question(&mut state, offer);
             return Err(ErrorKind::ConnectionAborted.into());
         }
     }
@@ -496,24 +516,26 @@ fn begin(app: &App, state: &mut crate::app::State, offer: &Arc<Offer>, shelf: Ar
     let count = accepted.len();
     say!("began", offer.id, "in", offer.peer, count, bytes);
     let progress = Progress { states: vec![0; offer.files.len()], left: count, saved: 0, over: false, sockets: Vec::new(), touched: Instant::now(), tops: Tops::default() };
-    let incoming = Arc::new(Incoming { offer: offer.clone(), session: secret(), accepted, shelf, meter: app.meters.add(offer.id), progress: Mutex::new(progress) });
+    let meter = Meter::new(offer.id);
+    app.meters.add(&meter);
+    let incoming = Arc::new(Incoming { offer: offer.clone(), session: secret(), accepted, shelf, meter, progress: Mutex::new(progress) });
     state.incoming.push(incoming.clone());
     incoming
 }
 
-/// The person's decision. `chosen` are numbers of files, None for all.
-pub fn decide(app: &App, id: u32, yes: bool, chosen: Option<&HashSet<usize>>) {
-    let shelf = if yes { app.shelf() } else { None };
+/// The person's decision. `chosen` are numbers of files, None for all. A no is still good after a yes, until the parcel begins.
+pub fn decide(app: &App, id: u32, yes: bool, chosen: Option<HashSet<usize>>) {
     let mut state = lock(&app.state);
-    let Some(at) = state.asking.iter().position(|question| question.offer.id == id && matches!(question.verdict, Verdict::None)) else { return };
-    let offer = state.asking[at].offer.clone();
-    state.asking[at].verdict = match shelf {
-        Some(shelf) if yes => {
-            state.tries.remove(&offer.from);
-            if chosen.is_some_and(|chosen| !chosen.iter().any(|n| (1..=offer.files.len()).contains(n))) { Verdict::Nothing } else { Verdict::Yes(begin(app, &mut state, &offer, shelf, chosen)) }
+    let Some(question) = state.asking.iter_mut().find(|question| question.offer.id == id) else { return };
+    match (&question.verdict, yes) {
+        (Verdict::None, true) => {
+            question.verdict = Verdict::Yes(chosen);
+            let from = question.offer.from;
+            state.tries.remove(&from);
         }
-        _ => Verdict::No,
-    };
+        (_, false) => question.verdict = Verdict::No,
+        _ => {}
+    }
 }
 
 fn upload(app: &App, request: &Request, body: &mut Body, talk: &mut Talk, socket: &Arc<TcpStream>, who: &Guesswork) -> io::Result<()> {
@@ -654,11 +676,13 @@ impl Incoming {
 }
 
 /// The other side stops: what it asked, what it was sending, or what we were sending to it.
-fn cancelled(app: &App, from: Ipv4Addr, session: &str) {
+fn cancelled(app: &'static App, from: Ipv4Addr, session: &str) {
     let mut state = lock(&app.state);
-    if let Some(parcel) = state.outgoing.iter().find(|parcel| parcel.address == from && lock(&parcel.session).as_ref().is_some_and(|own| same(own, session))) {
+    if let Some(parcel) = state.outgoing.iter().find(|parcel| parcel.address == from && lock(&parcel.session).as_ref().is_some_and(|own| same(own, session))).cloned() {
         parcel.theirs.store(true, Ordering::Relaxed);
         parcel.line.close();
+        drop(state);
+        send::stop(app, parcel);
         return;
     }
     if let Some(incoming) = state.incoming.iter().find(|one| one.offer.from == from && same(&one.session, session)).cloned() {
@@ -667,21 +691,20 @@ fn cancelled(app: &App, from: Ipv4Addr, session: &str) {
         return;
     }
     // Before the answer the other side has no session to name yet.
-    if let Some(at) = state.asking.iter().position(|question| question.offer.from == from && matches!(question.verdict, Verdict::None)) {
+    if let Some(at) = state.asking.iter().position(|question| question.offer.from == from && !matches!(question.verdict, Verdict::No)) {
         say!("withdrawn", state.asking.swap_remove(at).offer.id);
     }
 }
 
 /// The person stops what is coming. The other side is told: a broken connection alone looks like an accident.
-pub fn cancel(app: &'static App, id: u32) -> bool {
+pub fn cancel(app: &'static App, id: u32) {
     let found = lock(&app.state).incoming.iter().find(|one| one.offer.id == id).cloned();
-    let Some(incoming) = found else { return false };
+    let Some(incoming) = found else { return };
     if incoming.finish(app, "cancelled") {
         let device = &incoming.offer.device;
         let target = Target { address: incoming.offer.from, port: device.port, print: device.print.clone(), secure: device.secure };
         spawn("cancel", move || send::tell_cancel(app, &target, &incoming.session));
     }
-    true
 }
 
 /// Once a second.

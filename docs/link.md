@@ -23,14 +23,15 @@ Lines are fields with tabs between them, escaped as in `core/src/proto.rs` (`\t`
 
     scan                     ask every address of the network, once
     find ADDRESS[:PORT]      a typed address; only addresses of local networks
-    send PEER                then `+ PATH` for each file or folder, then `go`. One parcel at a time for a peer
+    send PEER                then `+ PATH` for each file or folder, then `go`. One parcel at a time for a peer.
+                             The answer to `go` is `began`, or `trouble send` and nothing else
     accept OFFER [N,N,...]   the numbers of the files to take, all when left out, none when the field is empty
     decline OFFER
     cancel PARCEL            a parcel coming or going; for an OFFER that still asks it is `decline`
     pair PEER                begin; the answer is a `code` line on both sides
-    match PEER yes|no        the person has compared the codes
+    match PEER yes|no        the person has compared the codes. `no` is good at any time, before `code` and after a yes too
     unpair PEER              also one that is only known from `knows`
-    folder PATH              where files come to from now on
+    folder PATH              where files come to from now on. It is made when the first file comes
     networks                 look at the networks again, after a change
 
 ## What it says
@@ -51,20 +52,22 @@ Lines are fields with tabs between them, escaped as in `core/src/proto.rs` (`\t`
                                              `end OFFER room 0 COUNT` follows at once
     withdrawn OFFER                          called off, or not answered in two minutes
     began PARCEL in|out PEER COUNT BYTES     for `in` PARCEL is the OFFER; for `out` it answers `go`.
-                                             COUNT is what was accepted, or what is offered
+                                             COUNT is what was accepted, or what is offered. For `out` it comes before any file
+                                             is opened; where listing the folders takes long, first with 0 and 0 and then again
+    skipped PARCEL COUNT                     links, and folders that could not be read, left out of what is sent
     waits PARCEL                             the other person has not answered yet
     at PARCEL BYTES FILES                    progress, at most ten times a second
     kept PARCEL PATH                         a received file, whole and under its final name
     end PARCEL RESULT DONE COUNT [TEXT]      RESULT: whole, part (the other side did not take the rest), nothing, declined,
                                              busy, refused (too many requests), cancelled, broken, room, changed (a file changed
-                                             while it was sent), stranger (another certificate), silent (no answer).
+                                             while it was sent), unreadable (a file here could not be read, the rest went), stranger (another certificate), silent (no answer).
                                              TEXT: `pin` after declined when the other side wants one, HTTP 500 and the like
     code PEER NNNNNN                         to compare on both screens
     paired PEER | unmatched PEER REASON      REASON: no (somebody said no), gone, late, busy, limit, stranger, broken
     unpaired PEER
-    scanned COUNT                            the scan is over, and so many were found
-    trouble WHAT TEXT                        find, scan, pair, folder, send: a command that did not work. `send` also tells how many
-                                             links and unreadable files were left out
+    scanned COUNT                            the scan is over, and so many new ones were found, often 0
+    trouble WHAT TEXT                        find, scan, pair, folder, send: a command that did not work. For `send`: no such peer,
+                                             no such path, one parcel at a time
 
 PEER, OFFER and PARCEL are short names of the program's own, good until it ends.
 
@@ -79,9 +82,14 @@ PEER, OFFER and PARCEL are short names of the program's own, good until it ends.
   leaves FOLDER, and no link is followed or made. A file is written in FOLDER under `.larchik-link-…` and gets its name when it is whole, never
   over another. A SHA-256 is checked when there is one. What lands in FOLDER itself has no dot in front, and a folder is made anew,
   "Photos (1)" when there is one: a parcel does not mix with what was there. What a killed program left half written goes at the next start.
-- **Sending.** A folder goes as names with "/" in them, as LocalSend does it. Links in it are left out, and empty folders do not exist for the protocol.
+- **Sending.** A folder goes as names with "/" in them, as LocalSend does it. Links in it are left out, `.DS_Store`, `._*` and `.larchik-*` too, and empty
+  folders do not exist for the protocol. An `.app` is a folder like others, and without its links it may not start on the other side.
+  Names go in NFC. A file of each folder is opened before the other person is asked, since a Mac may have to ask the person here first.
+- **The end.** When stdin closes, commands already given are carried out and the program is gone within three seconds, whatever hangs.
 - **Finding.** It announces itself every four seconds at first, then every ten. What others announce is only words: a device is listed when
   a connection to it has shown the certificate it named. A Larchik adds `"larchik": 1` to what it says of itself; LocalSend passes over it.
+- **A Mac that refuses the local network** (macOS 15 and newer) is not told apart: sending fails with "no route to host", and so it does
+  behind some VPNs and firewalls. The app gets `ready` all the same. When nobody is found it should point to the setting itself.
 - **Bounds.** At most 50,000 files in a parcel. Connections, requests, names, lengths and times all have a limit. After three unanswered or declined requests an address is not
   asked about again until the next start, unless it is paired.
 

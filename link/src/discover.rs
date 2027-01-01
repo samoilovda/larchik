@@ -108,6 +108,8 @@ pub fn run(app: &'static App) {
         if open {
             let words = app.device().json(true);
             for network in &before {
+                // A Mac that refuses us the local network says "no route to host", and so it does for a VPN or a firewall that
+                // blocks it. Nothing tells them apart, so nothing is said about it.
                 let _ = announce(network, words.as_bytes(), app.limits.group_port);
             }
         }
@@ -186,15 +188,15 @@ fn hear(app: &App, data: &[u8], from: Ipv4Addr) -> Option<(Device, bool)> {
     Some((device, asks))
 }
 
-/// Whoever is there: encrypted first, and plain only where that failed.
-fn look_at(app: &App, address: Ipv4Addr, port: u16, connect: Duration, asked: bool) -> bool {
+/// Whoever is there: encrypted first, and plain only where that failed. None for nobody, else whether it is new on the list.
+fn look_at(app: &App, address: Ipv4Addr, port: u16, connect: Duration, asked: bool) -> Option<bool> {
     // Most addresses are empty: find that out once.
-    if Line::default().connect(address, port, connect, connect, None).is_err() {
-        return false;
-    }
+    Line::default().connect(address, port, connect, connect, None).ok()?;
     let to = |secure| Target { address, port, print: None, secure };
-    let found = meet(app, &to(true), connect, true).or_else(|_| meet(app, &to(false), connect, true));
-    found.is_ok_and(|(device, shown)| app.list(&mut lock(&app.state), address, device, shown, true, asked).is_some())
+    let (device, shown) = meet(app, &to(true), connect, true).or_else(|_| meet(app, &to(false), connect, true)).ok()?;
+    let mut state = lock(&app.state);
+    let before: Vec<u32> = state.peers.iter().map(|peer| peer.id).collect();
+    app.list(&mut state, address, device, shown, true, asked).map(|id| !before.contains(&id))
 }
 
 pub fn find(app: &'static App, text: String) {
@@ -203,7 +205,7 @@ pub fn find(app: &'static App, text: String) {
         return;
     };
     spawn("find", move || {
-        if !look_at(app, address, port, Duration::from_secs(3), true) {
+        if look_at(app, address, port, Duration::from_secs(3), true).is_none() {
             say!("trouble", "find", format!("nobody at {address}"));
         }
     });
@@ -215,7 +217,7 @@ pub fn scan(app: &'static App) {
         say!("trouble", "scan", "already at it");
         return;
     }
-    spawn("scan", move || {
+    let begun = spawn("scan", move || {
         let addresses = neighbours(&networks());
         let port = if app.limits.port == 0 { PORT } else { app.limits.port };
         let (next, found) = (AtomicUsize::new(0), AtomicUsize::new(0));
@@ -223,7 +225,7 @@ pub fn scan(app: &'static App) {
             for _ in 0..32 {
                 let _ = std::thread::Builder::new().stack_size(256 * 1024).spawn_scoped(scope, || {
                     while let Some(address) = addresses.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        if look_at(app, *address, port, Duration::from_millis(700), false) {
+                        if look_at(app, *address, port, Duration::from_millis(700), false) == Some(true) {
                             found.fetch_add(1, Ordering::Relaxed);
                         }
                     }
@@ -233,4 +235,8 @@ pub fn scan(app: &'static App) {
         lock(&app.state).scanning = false;
         say!("scanned", found.load(Ordering::Relaxed));
     });
+    if !begun {
+        lock(&app.state).scanning = false;
+        say!("scanned", 0);
+    }
 }

@@ -100,12 +100,18 @@ struct Item {
 }
 
 /// Names of the files of a folder are sent as "folder/sub/file", the way LocalSend does. Links in a folder are left out: they
-/// may lead anywhere, around in a circle too.
+/// may lead anywhere, around in a circle too. Files are not opened here, only looked at.
 struct Walk<'a> {
     app: &'a App,
+    parcel: &'a Outgoing,
     items: Vec<Item>,
     /// Links, and what could not be read.
     skipped: usize,
+}
+
+/// What systems and Larchik itself keep in folders, and nobody means to send.
+fn is_litter(name: &str) -> bool {
+    name == ".DS_Store" || name.starts_with("._") || name.starts_with(".larchik-")
 }
 
 impl Walk<'_> {
@@ -114,7 +120,7 @@ impl Walk<'_> {
             self.skipped += 1;
             return;
         };
-        if self.items.len() > self.app.limits.files || self.app.home.holds(path) {
+        if self.parcel.is_over() || self.items.len() > self.app.limits.files || self.app.home.holds(path) {
             // Our own key is nobody's business.
             self.skipped += 1;
         } else if meta.is_file() {
@@ -128,8 +134,7 @@ impl Walk<'_> {
             inside.sort();
             for entry in inside {
                 let part = entry.to_string_lossy();
-                // What Larchik keeps for itself: unfinished work and the trash.
-                if !part.starts_with(".larchik-") {
+                if !is_litter(&part) {
                     self.add(&path.join(&entry), format!("{name}/{}", sent_name(&part)), depth + 1);
                 }
             }
@@ -162,7 +167,8 @@ fn kind(name: &str) -> &'static str {
     }
 }
 
-/// A parcel on its way out.
+/// A parcel on its way out. Its thread may hang in opening a file for as long as a Mac asks the person whether we may read
+/// it. So whoever calls the parcel off ends it, and the thread finds out when it comes back.
 pub struct Outgoing {
     pub id: u32,
     pub peer: u32,
@@ -170,11 +176,66 @@ pub struct Outgoing {
     pub line: Line,
     pub session: Mutex<Option<String>>,
     pub theirs: AtomicBool,
+    to: Target,
+    meter: Arc<Meter>,
+    now: Mutex<Now>,
+}
+
+#[derive(Default)]
+struct Now {
+    /// How many files it has, when that is known.
+    count: Option<usize>,
+    /// The app knows its name.
+    begun: bool,
+    /// Nothing more may be said about it.
+    over: bool,
+}
+
+impl Outgoing {
+    fn is_over(&self) -> bool {
+        lock(&self.now).over
+    }
+
+    /// A line about it, unless it is over. None comes after `end`.
+    fn say(&self, line: &[&str]) {
+        let now = lock(&self.now);
+        if !now.over {
+            crate::say::raw(&crate::say::line(line));
+        }
+    }
+
+    /// Nothing of it is there. True when the app has not heard of it, so that it gets a `trouble` in place of a parcel.
+    fn never_was(&self, app: &App) -> bool {
+        let mut state = lock(&app.state);
+        let mut now = lock(&self.now);
+        if now.begun {
+            return false;
+        }
+        now.over = true;
+        state.outgoing.retain(|one| one.id != self.id);
+        say!("trouble", "send", "no such path");
+        true
+    }
+
+    /// `known` is how many files and bytes, None when that still takes time.
+    fn began(&self, app: &App, known: Option<(usize, u64)>) {
+        let mut now = lock(&self.now);
+        if now.over || now.count.is_some() {
+            return;
+        }
+        now.count = known.map(|(count, _)| count);
+        now.begun = true;
+        let (count, bytes) = known.unwrap_or_default();
+        say!("began", self.id, "out", self.peer, count, bytes);
+        if known.is_some() {
+            app.meters.add(&self.meter);
+        }
+    }
 }
 
 /// Sends what the person chose. One parcel at a time for a peer: LocalSend takes no more.
 pub fn send(app: &'static App, peer: u32, paths: Vec<PathBuf>) {
-    let (to, parcel) = {
+    let parcel = {
         let mut state = lock(&app.state);
         let Some(found) = state.peers.iter().find(|one| one.id == peer) else {
             say!("trouble", "send", "no such peer");
@@ -185,61 +246,90 @@ pub fn send(app: &'static App, peer: u32, paths: Vec<PathBuf>) {
             return;
         }
         let to = Target { address: found.address, port: found.device.port, print: found.print.clone(), secure: found.print.is_some() };
-        let parcel = Arc::new(Outgoing { id: app.number(), peer, address: to.address, line: Line::default(), session: Mutex::new(None), theirs: AtomicBool::new(false) });
+        let id = app.number();
+        let parcel = Arc::new(Outgoing {
+            id,
+            peer,
+            address: to.address,
+            line: Line::default(),
+            session: Mutex::new(None),
+            theirs: AtomicBool::new(false),
+            to,
+            meter: Meter::new(id),
+            now: Mutex::default(),
+        });
         state.outgoing.push(parcel.clone());
-        (to, parcel)
+        parcel
     };
-    let id = parcel.id;
-    let started = spawn("send", move || {
-        let mut walk = Walk { app, items: Vec::new(), skipped: 0 };
+    let started = parcel.clone();
+    let slow = parcel.clone();
+    spawn("slow", move || {
+        std::thread::sleep(Duration::from_millis(700));
+        // Reading a folder may hang as well, and without a name for the parcel it could not be called off.
+        slow.began(app, None);
+    });
+    let works = spawn("send", move || {
+        let mut walk = Walk { app, parcel: &parcel, items: Vec::new(), skipped: 0 };
         let mut taken = HashSet::new();
+        let mut there = false;
         for path in &paths {
             // The person may have chosen a link. What it leads to is meant, under the name that was seen.
             let Ok(real) = fs::canonicalize(path) else {
                 walk.skipped += 1;
                 continue;
             };
+            there = true;
             let name = sent_name(&path.file_name().or(real.file_name()).map_or("files".into(), |name| name.to_string_lossy()));
             // Two folders of one name from different places must not become one.
             let name = (0..).map(|number| numbered(&name, number)).find(|name| taken.insert(name.to_lowercase())).unwrap_or(name);
             walk.add(&real, name, 0);
         }
-        if walk.skipped > 0 {
-            say!("trouble", "send", format!("{} left out", walk.skipped));
+        let Walk { items, skipped, .. } = walk;
+        if !there && parcel.never_was(app) {
+            return;
         }
-        let items = walk.items;
-        let bytes: u64 = items.iter().map(|item| item.size).sum();
-        say!("began", id, "out", peer, items.len(), bytes);
-        let meter = app.meters.add(id);
-        let end = if items.is_empty() {
-            End::of("nothing")
+        parcel.began(app, Some((items.len(), items.iter().map(|item| item.size).sum())));
+        if skipped > 0 {
+            parcel.say(&["skipped", &parcel.id.to_string(), &skipped.to_string()]);
+        }
+        let (how, text) = if items.is_empty() {
+            ("nothing", String::new())
         } else if items.len() > app.limits.files {
-            End { text: "too many files".into(), ..End::of("broken") }
+            ("broken", "too many files".into())
+        } else if let Err(how) = first_look(app, &parcel, &items) {
+            (how, String::new())
         } else {
-            transfer(app, &to, &parcel, &meter, &items)
+            transfer(app, &parcel, &items)
         };
-        finish(app, &to, &parcel, &meter, end, items.len());
+        finish(app, &parcel, how, text);
     });
-    if !started {
-        lock(&app.state).outgoing.retain(|one| one.id != id);
-        say!("trouble", "send", "no thread");
+    if !works {
+        finish(app, &started, "broken", "no thread".into());
     }
 }
 
-struct End {
-    how: &'static str,
-    done: usize,
-    text: String,
-}
-
-impl End {
-    fn of(how: &'static str) -> Self {
-        Self { how, done: 0, text: String::new() }
+/// Opens a file of each place before the other side is asked about anything: if the system here has to ask the person for
+/// leave, that comes first, and the other person does not wait for it. An error when nothing at all can be read.
+fn first_look(app: &App, parcel: &Outgoing, items: &[Item]) -> Result<(), &'static str> {
+    let mut places = HashSet::new();
+    let (one_of_each, rest): (Vec<&Item>, Vec<&Item>) = items.iter().partition(|item| places.insert(item.path.parent()));
+    let mut good = false;
+    let mut how = "changed";
+    for item in one_of_each.into_iter().take(1000) {
+        if parcel.is_over() {
+            return Ok(());
+        }
+        match open_file(app, item) {
+            Ok(_) => good = true,
+            Err(why) if is_unreadable(&why) => how = "unreadable",
+            Err(_) => {}
+        }
     }
+    if good || rest.into_iter().any(|item| open_file(app, item).is_ok()) { Ok(()) } else { Err(how) }
 }
 
-fn finish(app: &App, to: &Target, parcel: &Outgoing, meter: &Meter, mut end: End, count: usize) {
-    if matches!(end.how, "broken" | "silent") && !parcel.line.is_closed() && lock(&parcel.session).is_some() {
+fn finish(app: &App, parcel: &Outgoing, mut how: &'static str, mut text: String) {
+    if matches!(how, "broken" | "silent") && !parcel.line.is_closed() && lock(&parcel.session).is_some() {
         // Who stops a parcel cuts the connection first and says so a moment later.
         for _ in 0..15 {
             std::thread::sleep(Duration::from_millis(100));
@@ -248,34 +338,56 @@ fn finish(app: &App, to: &Target, parcel: &Outgoing, meter: &Meter, mut end: End
             }
         }
     }
-    if parcel.line.is_closed() && !matches!(end.how, "whole" | "part") {
-        end.how = "cancelled";
-        end.text.clear();
+    if parcel.is_over() {
+        return;
+    }
+    if parcel.line.is_closed() && !matches!(how, "whole" | "part") {
+        how = "cancelled";
+        text.clear();
         if !parcel.theirs.load(Ordering::Relaxed) {
             // Before the parcel is over for the app: without a session these words would hit the next request too.
             let session = lock(&parcel.session).clone().unwrap_or_default();
-            tell_cancel(app, to, &session);
+            tell_cancel(app, &parcel.to, &session);
         }
     }
     let mut state = lock(&app.state);
+    let mut now = lock(&parcel.now);
+    if std::mem::replace(&mut now.over, true) {
+        return;
+    }
     state.outgoing.retain(|one| one.id != parcel.id);
-    app.meters.end(meter);
-    let (id, done, count) = (parcel.id.to_string(), end.done.to_string(), count.to_string());
-    let mut fields = vec!["end", &id, end.how, &done, &count];
-    if !end.text.is_empty() {
-        fields.push(&end.text);
+    app.meters.end(&parcel.meter);
+    let done = parcel.meter.files.load(Ordering::Relaxed);
+    let (id, sent, count) = (parcel.id.to_string(), done.to_string(), now.count.unwrap_or(0).to_string());
+    let mut fields = vec!["end", &id, how, &sent, &count];
+    if !text.is_empty() {
+        fields.push(&text);
     }
     crate::say::raw(&crate::say::line(&fields));
+    drop(now);
     drop(state);
-    if let Some(print) = to.print.as_ref().filter(|_| end.done > 0) {
+    if let Some(print) = parcel.to.print.as_ref().filter(|_| done > 0) {
         app.met(print);
     }
 }
 
-pub fn cancel(app: &App, id: u32) {
-    if let Some(parcel) = lock(&app.state).outgoing.iter().find(|parcel| parcel.id == id) {
-        parcel.line.close();
-    }
+pub fn cancel(app: &'static App, id: u32) {
+    let Some(parcel) = lock(&app.state).outgoing.iter().find(|parcel| parcel.id == id).cloned() else { return };
+    parcel.line.close();
+    stop(app, parcel);
+}
+
+/// The line is cut. Mostly the parcel ends by itself at once, and if its thread hangs, here.
+pub fn stop(app: &'static App, parcel: Arc<Outgoing>) {
+    spawn("cancel", move || {
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(50));
+            if parcel.is_over() {
+                return;
+            }
+        }
+        finish(app, &parcel, "cancelled", String::new());
+    });
 }
 
 fn offer(app: &App, items: &[Item]) -> String {
@@ -322,7 +434,9 @@ const SENDING: Times = Times { connect: Duration::from_secs(5), idle: Duration::
 /// The person on the other side may take a while, and LocalSend puts no end to it.
 const PATIENCE: Duration = Duration::from_secs(180);
 
-fn transfer(app: &App, to: &Target, parcel: &Outgoing, meter: &Meter, items: &[Item]) -> End {
+fn transfer(app: &App, parcel: &Outgoing, items: &[Item]) -> (&'static str, String) {
+    let to = &parcel.to;
+    let of = |how| (how, String::new());
     let asked = (|| {
         let (mut talk, shown) = open(app, to, &parcel.line, &SENDING, false)?;
         let sent = post(&mut talk, to, &format!("{API}/prepare-upload"), &offer(app, items));
@@ -333,7 +447,7 @@ fn transfer(app: &App, to: &Target, parcel: &Outgoing, meter: &Meter, items: &[I
                 if !is_late(&error) {
                     return Err(error);
                 }
-                say!("waits", parcel.id);
+                parcel.say(&["waits", &parcel.id.to_string()]);
             }
             talk.get_mut().wire().idle = PATIENCE;
         } else {
@@ -344,95 +458,124 @@ fn transfer(app: &App, to: &Target, parcel: &Outgoing, meter: &Meter, items: &[I
     })();
     let (first, shown, reply) = match asked {
         Ok(all) => all,
-        Err(error) if is_stranger(&error) => return End::of("stranger"),
-        Err(_) => return End::of("silent"),
+        Err(error) if is_stranger(&error) => return of("stranger"),
+        Err(_) => return of("silent"),
     };
     match reply.code {
         200 => {}
-        204 => return End::of("nothing"),
-        401 => return End { text: "pin".into(), ..End::of("declined") },
-        403 => return End::of("declined"),
-        409 => return End::of("busy"),
-        429 => return End::of("refused"),
-        507 => return End::of("room"),
-        code => return End { text: format!("HTTP {code}"), ..End::of("broken") },
+        204 => return of("nothing"),
+        401 => return ("declined", "pin".into()),
+        403 => return of("declined"),
+        409 => return of("busy"),
+        429 => return of("refused"),
+        507 => return of("room"),
+        code => return ("broken", format!("HTTP {code}")),
     }
-    let Ok((session, tokens)) = read_session(&reply.text) else { return End { text: "not an answer".into(), ..End::of("broken") } };
+    let Ok((session, tokens)) = read_session(&reply.text) else { return ("broken", "not an answer".into()) };
     *lock(&parcel.session) = Some(session.clone());
     let chosen: Vec<(usize, &String)> = (0..items.len()).filter_map(|i| tokens.get(&i.to_string()).map(|token| (i, token))).collect();
     if chosen.is_empty() {
-        return End::of("nothing");
+        return of("nothing");
     }
     // The certificate stays the one that took the offer.
     let to = Target { print: shown, ..to.clone() };
     let mut road = Road { app, to: &to, parcel, talk: reply.stays.then_some(first), used: Instant::now() };
-    let mut end = End::of("whole");
+    // The first thing that went wrong with a file but not with the whole. Access refused here explains more than the rest.
+    let mut end = "whole";
     let mut buffer = vec![0; 128 * 1024];
     for (i, token) in &chosen {
         let item = &items[*i];
         let path = format!("{API}/upload?sessionId={}&fileId={i}&token={}", encode(&session), encode(token));
         let mut count = 0;
-        let sent = road.upload(item, &path, &mut buffer, meter, &mut count);
+        let sent = road.upload(item, &path, &mut buffer, &mut count);
         if !matches!(sent, Ok(200..300)) {
-            meter.bytes.fetch_sub(count, Ordering::Relaxed);
+            parcel.meter.bytes.fetch_sub(count, Ordering::Relaxed);
         }
         match sent {
-            Ok(200..300) => {
-                end.done += 1;
-                meter.files.fetch_add(1, Ordering::Relaxed);
-            }
-            Ok(507) => return End { how: "room", ..end },
-            Ok(403 | 409) => return End { how: "broken", ..end },
-            Ok(_) => end.how = "broken",
+            Ok(200..300) => drop(parcel.meter.files.fetch_add(1, Ordering::Relaxed)),
+            Ok(507) => return of("room"),
+            Ok(403 | 409) => return of("broken"),
+            Ok(_) if end == "unreadable" => {}
+            Ok(_) => end = "broken",
+            Err(error) if is_unreadable(&error) => end = "unreadable",
             Err(error) if is_changed(&error) => {
-                if end.how == "whole" {
-                    end.how = "changed";
+                if end == "whole" {
+                    end = "changed";
                 }
             }
-            Err(error) if is_stranger(&error) => return End { how: "stranger", ..end },
-            Err(_) => return End { how: "broken", ..end },
+            Err(error) if is_stranger(&error) => return of("stranger"),
+            Err(_) => return of("broken"),
         }
         if parcel.line.is_closed() {
-            return End { how: "broken", ..end };
+            return of("broken");
         }
     }
-    if end.how == "whole" && chosen.len() < items.len() {
-        end.how = "part";
-    }
-    end
+    of(if end == "whole" && chosen.len() < items.len() { "part" } else { end })
 }
 
-/// The file is not what it was when it was announced, or cannot be read any more.
-#[derive(Debug)]
-struct Changed;
+/// A file that does not go, which is no fault of the connection.
+#[derive(Debug, PartialEq)]
+enum Lost {
+    /// Not what it was when it was announced, or not there.
+    Changed,
+    /// The system does not let us read it, or cannot.
+    Unreadable,
+}
 
-impl std::fmt::Display for Changed {
+impl std::fmt::Display for Lost {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the file has changed")
+        f.write_str(if *self == Lost::Changed { "the file has changed" } else { "the file cannot be read" })
     }
 }
 
-impl std::error::Error for Changed {}
+impl std::error::Error for Lost {}
+
+fn lost(error: &io::Error) -> Option<&Lost> {
+    error.get_ref().and_then(|inner| inner.downcast_ref())
+}
 
 fn is_changed(error: &io::Error) -> bool {
-    error.get_ref().is_some_and(|inner| inner.is::<Changed>())
+    lost(error) == Some(&Lost::Changed)
+}
+
+fn is_unreadable(error: &io::Error) -> bool {
+    lost(error) == Some(&Lost::Unreadable)
 }
 
 fn changed<T>() -> io::Result<T> {
-    Err(io::Error::other(Changed))
+    Err(io::Error::other(Lost::Changed))
 }
 
 fn same(file: &File, item: &Item) -> bool {
     file.metadata().is_ok_and(|meta| meta.is_file() && meta.len() == item.size && meta.modified().ok() == item.modified)
 }
 
-fn open_file(item: &Item) -> Option<File> {
+fn is_link(error: &io::Error) -> bool {
+    #[cfg(unix)]
+    return error.raw_os_error() == Some(libc::ELOOP);
+    #[cfg(not(unix))]
+    {
+        let _ = error;
+        false
+    }
+}
+
+fn open_file(app: &App, item: &Item) -> io::Result<File> {
+    if !app.limits.opening.is_zero() {
+        std::thread::sleep(app.limits.opening);
+    }
     let mut options = OpenOptions::new();
     options.read(true);
     // A link in place of the file is not the file, and a pipe would never open.
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    options.open(&item.path).ok().filter(|file| same(file, item))
+    match options.open(&item.path) {
+        Ok(file) if same(&file, item) => Ok(file),
+        // Gone, or a link now.
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) || is_link(&error) => changed(),
+        Err(_) => Err(io::Error::other(Lost::Unreadable)),
+        _ => changed(),
+    }
 }
 
 /// The way to the other side: one connection as long as it lasts, and a new one when it does not.
@@ -445,29 +588,32 @@ struct Road<'a> {
 }
 
 impl Road<'_> {
-    fn upload(&mut self, item: &Item, path: &str, buffer: &mut [u8], meter: &Meter, count: &mut u64) -> io::Result<u16> {
+    fn upload(&mut self, item: &Item, path: &str, buffer: &mut [u8], count: &mut u64) -> io::Result<u16> {
         if let Some(talk) = self.talk.take().filter(|_| self.used.elapsed() < Duration::from_secs(5)) {
-            match self.upload_on(talk, item, path, buffer, meter, count) {
+            match self.upload_on(talk, item, path, buffer, count) {
                 // The other side had closed it meanwhile. If it did take the file it will refuse a second one, so nothing is lost by asking.
-                Err(error) if !is_changed(&error) && !is_late(&error) && !self.parcel.line.is_closed() => {
-                    meter.bytes.fetch_sub(std::mem::take(count), Ordering::Relaxed);
+                Err(error) if lost(&error).is_none() && !is_late(&error) && !self.parcel.line.is_closed() => {
+                    self.parcel.meter.bytes.fetch_sub(std::mem::take(count), Ordering::Relaxed);
                 }
                 done => return done,
             }
         }
         let (talk, _) = open(self.app, self.to, &self.parcel.line, &SENDING, false)?;
-        self.upload_on(talk, item, path, buffer, meter, count)
+        self.upload_on(talk, item, path, buffer, count)
     }
 
-    fn upload_on(&mut self, mut talk: Talk, item: &Item, path: &str, buffer: &mut [u8], meter: &Meter, count: &mut u64) -> io::Result<u16> {
-        let file = open_file(item);
+    fn upload_on(&mut self, mut talk: Talk, item: &Item, path: &str, buffer: &mut [u8], count: &mut u64) -> io::Result<u16> {
+        let file = open_file(self.app, item);
         talk.get_mut().wire().idle = SENDING.idle;
-        // A file that changed is begun all the same and cut off: so the other side knows at once that it will not come.
-        let length = if file.is_some() { item.size } else { item.size.max(1) };
+        // A file that does not go is begun all the same and cut off: so the other side knows at once that it will not come.
+        let length = if file.is_ok() { item.size } else { item.size.max(1) };
         talk.get_mut().write_all(head(self.to, path, "application/octet-stream", length).as_bytes())?;
-        let Some(mut file) = file else {
-            let _ = talk.get_mut().flush();
-            return changed();
+        let mut file = match file {
+            Ok(file) => file,
+            Err(error) => {
+                let _ = talk.get_mut().flush();
+                return Err(error);
+            }
         };
         let mut sent = Ok(());
         while *count < item.size {
@@ -476,7 +622,7 @@ impl Road<'_> {
                 Ok(0) => return changed(),
                 Ok(got) => got,
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-                Err(_) => return changed(),
+                Err(_) => return Err(io::Error::other(Lost::Unreadable)),
             };
             // Found out before the last bytes leave: a file that grew must not arrive as a whole one.
             if *count + got as u64 == item.size && !same(&file, item) {
@@ -487,7 +633,7 @@ impl Road<'_> {
                 break;
             }
             *count += got as u64;
-            meter.bytes.fetch_add(got as u64, Ordering::Relaxed);
+            self.parcel.meter.bytes.fetch_add(got as u64, Ordering::Relaxed);
         }
         let sent = sent.and_then(|()| talk.get_mut().flush());
         if sent.is_err() {

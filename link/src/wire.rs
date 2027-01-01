@@ -1,9 +1,10 @@
 //! A socket with a clock. A timeout of the socket alone does not stop who sends one byte a second, so each call here gets
 //! the smaller of what is left for it and what is left for the whole.
 
+use crate::app::lock;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, TcpStream};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub struct Wire {
@@ -73,15 +74,20 @@ pub struct Line(Mutex<(bool, Option<Arc<TcpStream>>)>);
 
 impl Line {
     pub fn close(&self) {
-        let mut now = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut now = lock(&self.0);
         now.0 = true;
         if let Some(socket) = now.1.take() {
             let _ = socket.shutdown(Shutdown::Both);
         }
     }
 
+    /// For a connection that came in.
+    pub fn hold(&self, socket: Arc<TcpStream>) {
+        lock(&self.0).1 = Some(socket);
+    }
+
     pub fn is_closed(&self) -> bool {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).0
+        lock(&self.0).0
     }
 
     pub fn connect(&self, to: Ipv4Addr, port: u16, connect: Duration, idle: Duration, until: Option<Instant>) -> io::Result<Wire> {
@@ -91,7 +97,7 @@ impl Line {
         }
         let socket = TcpStream::connect_timeout(&SocketAddr::V4(SocketAddrV4::new(to, port)), connect)?;
         let wire = Wire::new(socket, idle, until)?;
-        let mut now = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut now = lock(&self.0);
         if now.0 {
             return Err(ErrorKind::ConnectionAborted.into());
         }

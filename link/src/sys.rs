@@ -8,6 +8,8 @@ use std::fs::File;
 use std::io;
 use std::net::Ipv4Addr;
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 pub struct Card {
     pub name: String,
@@ -57,12 +59,19 @@ fn text(name: &str) -> io::Result<CString> {
     CString::new(name).map_err(|_| io::ErrorKind::InvalidInput.into())
 }
 
-/// Bytes an app may still write there.
-pub fn room(folder: &File) -> io::Result<u64> {
+/// Ends at once, whatever other threads hang in.
+pub fn stop(code: i32) -> ! {
+    // SAFETY: takes a number and does not return.
+    unsafe { libc::_exit(code) }
+}
+
+/// Bytes an app may still write there. Asked by path: opening a folder may make a Mac ask the person first.
+pub fn room(folder: &Path) -> io::Result<u64> {
+    let folder = CString::new(folder.as_os_str().as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
     // SAFETY: statvfs is a plain struct of numbers, zeros are valid, and the call fills it.
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: the descriptor is open and `stat` outlives the call.
-    done(unsafe { libc::fstatvfs(folder.as_raw_fd(), &mut stat) })?;
+    // SAFETY: the C string and `stat` outlive the call.
+    done(unsafe { libc::statvfs(folder.as_ptr(), &mut stat) })?;
     Ok((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
 }
 

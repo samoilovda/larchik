@@ -95,6 +95,36 @@ def one_says_no(rig):
     both(rig.link("B2", home=b.home), c)
 
 
+def a_no_is_good_at_any_time(rig):
+    a, b = rig.link("A"), rig.link("B")
+    # Before the digits.
+    peer = a.find(b)
+    a.say("pair", peer)
+    a.say("match", peer, "no")
+    assert a.get("unmatched", peer)[2] == "no"
+    a.none("code", wait=0.3)
+    # After a yes, on either side.
+    for late, early in (a, b), (b, a):
+        names = dict(zip((a, b), pair(a, b)))
+        late.say("match", names[late], "yes")
+        time.sleep(0.5)
+        late.say("match", names[late], "no")
+        assert late.get("unmatched", names[late])[2] == "no"
+        early.say("match", names[early], "yes")
+        assert early.get("unmatched", names[early])[2] in ("gone", "no")
+    for one in a, b:
+        one.none("paired", wait=0.3)
+        assert len(one.all("unmatched")) <= 3
+
+
+def what_was_said_last_is_done(rig):
+    a, b = rig.link("A"), rig.link("B")
+    peer, _ = both(a, b)
+    a.say("unpair", peer)
+    assert a.close(3) == 0
+    assert not rig.link("A", home=a.home, folder=a.folder).all("knows")
+
+
 def one_vanishes(rig):
     a, b, c = rig.link("A"), rig.link("B"), rig.link("C", pair=1500)
     peer, other = pair(a, b)

@@ -16,7 +16,7 @@
 //! A "no" at A is a closed connection. Each side keeps the print when it knows of both yeses, and that of A is always the
 //! first to be kept. If the last message is lost B says the pairing failed, and doing it again mends that.
 
-use crate::app::{App, lock, spawn};
+use crate::app::{App, State, lock, spawn};
 use crate::http::{Body, Reply, Request, Talk, refuse, reply};
 use crate::json::{Bad, Reader, Writer};
 use crate::messages::{Device, PAIR};
@@ -136,29 +136,46 @@ fn read(text: &str) -> Result<Step, Bad> {
 const MOST: usize = 16 * 1024;
 const TRIES: u32 = 3;
 
-fn over(app: &App, pairing: &Arc<Pairing>, result: Result<(), Off>) {
-    let mut state = lock(&app.state);
-    if !state.pairing.as_ref().is_some_and(|now| Arc::ptr_eq(now, pairing)) {
-        return;
+impl State {
+    fn is_on(&self, pairing: &Pairing) -> bool {
+        self.pairing.as_ref().is_some_and(|now| std::ptr::eq(now.as_ref(), pairing))
     }
-    state.pairing = None;
-    let Err(off) = result else {
-        state.failed[usize::from(pairing.ours)] = 0;
-        say!("paired", pairing.peer);
-        state.show_all();
-        return;
-    };
-    say!("unmatched", pairing.peer, off.word());
 }
 
-/// Both said yes.
-fn keep(app: &App, pairing: &Pairing) {
+fn over(app: &App, pairing: &Pairing, off: &Off) {
     let mut state = lock(&app.state);
+    // Otherwise the person said no and has the answer, or another pairing took its place.
+    if state.is_on(pairing) {
+        state.pairing = None;
+        say!("unmatched", pairing.peer, off.word());
+    }
+}
+
+/// Both said yes, and nobody took it back.
+fn keep(app: &App, pairing: &Pairing) -> Result<(), Off> {
+    let mut state = lock(&app.state);
+    if !state.is_on(pairing) || pairing.answer.load(Ordering::Relaxed) != YES {
+        return Err(Off::No);
+    }
+    state.pairing = None;
+    state.failed[usize::from(pairing.ours)] = 0;
     let name = state.peers.iter().find(|peer| peer.id == pairing.peer).map(|peer| peer.device.name.clone()).unwrap_or_default();
     state.known.pair(&pairing.print, &name);
     if state.known.write(&app.home).is_err() {
         say!("trouble", "pair", "cannot be kept after this run");
     }
+    say!("paired", pairing.peer);
+    state.show_all();
+    Ok(())
+}
+
+fn show(app: &App, pairing: &Pairing, digits: &str) -> Result<(), Off> {
+    let state = lock(&app.state);
+    if !state.is_on(pairing) {
+        return Err(Off::No);
+    }
+    say!("code", pairing.peer, digits);
+    Ok(())
 }
 
 /// True when the other side has sent something, false when the person here has decided, whichever is first.
@@ -186,9 +203,23 @@ fn till(app: &App, talk: &mut Talk, until: Instant) {
     (wire.idle, wire.until) = (app.limits.pair, Some(until));
 }
 
+/// A no is good at any time, before the digits and after a yes, and is the end of it here. After a yes on both sides it is too
+/// late: then the two are paired.
 pub fn decide(app: &App, peer: u32, yes: bool) {
-    if let Some(pairing) = lock(&app.state).pairing.as_ref().filter(|pairing| pairing.peer == peer && pairing.stage.load(Ordering::Relaxed) == 1) {
-        let _ = pairing.answer.compare_exchange(ASKING, if yes { YES } else { NO }, Ordering::Relaxed, Ordering::Relaxed);
+    let mut state = lock(&app.state);
+    let Some(pairing) = state.pairing.clone().filter(|pairing| pairing.peer == peer) else { return };
+    if yes {
+        if pairing.stage.load(Ordering::Relaxed) == 1 {
+            let _ = pairing.answer.compare_exchange(ASKING, YES, Ordering::Relaxed, Ordering::Relaxed);
+        }
+        return;
+    }
+    let before = pairing.answer.swap(NO, Ordering::Relaxed);
+    state.pairing = None;
+    say!("unmatched", peer, Off::No.word());
+    // The other side is told by a cut connection, but for B that is waited for: it still says so in words.
+    if pairing.ours || before == YES {
+        pairing.line.close();
     }
 }
 
@@ -228,10 +259,12 @@ pub fn begin(app: &'static App, peer: u32) {
                 std::thread::sleep(Duration::from_millis(100));
             }
         }
-        over(app, &pairing, result);
+        if let Err(off) = result {
+            over(app, &pairing, &off);
+        }
     });
     if !started {
-        over(app, &begun, Err(Off::Gone));
+        over(app, &begun, &Off::Gone);
     }
 }
 
@@ -262,7 +295,7 @@ fn ask(app: &App, to: &Target, pairing: &Pairing) -> Result<(), Off> {
         state.failed[1] += 1;
     }
     say(&mut talk, Writer::new().text("step", "show").text("nonce", &hex(&nonce)).end())?;
-    say!("code", pairing.peer, digits(own, print, &nonce, &theirs));
+    show(app, pairing, &digits(own, print, &nonce, &theirs))?;
     till(app, &mut talk, until);
     post(&mut talk, to, PAIR, r#"{"step":"wait"}"#)?;
     let mut agreed = false;
@@ -283,10 +316,7 @@ fn ask(app: &App, to: &Target, pairing: &Pairing) -> Result<(), Off> {
             agreed = true;
         }
     }
-    if pairing.answer.load(Ordering::Relaxed) != YES {
-        return Err(Off::No);
-    }
-    keep(app, pairing);
+    keep(app, pairing)?;
     // Whether this arrives or not, both have said yes.
     let wire = talk.get_mut().wire();
     (wire.idle, wire.until) = (Duration::from_secs(5), Some(Instant::now() + Duration::from_secs(5)));
@@ -323,12 +353,15 @@ pub fn serve(app: &'static App, talk: &mut Talk, mut body: Body, from: Ipv4Addr,
         }
         // From here on the other side knows the digits before we do.
         state.failed[0] += 1;
-        let pairing = Arc::new(Pairing { peer, print: print.clone(), ours: false, line: Line::default(), answer: AtomicU8::new(ASKING), stage: AtomicU8::new(1) });
+        let line = Line::default();
+        line.hold(talk.get_mut().wire().socket());
+        let pairing = Arc::new(Pairing { peer, print: print.clone(), ours: false, line, answer: AtomicU8::new(ASKING), stage: AtomicU8::new(1) });
         state.pairing = Some(pairing.clone());
         pairing
     };
-    let result = answer(app, talk, &pairing, &commitment, until);
-    over(app, &pairing, result);
+    if let Err(off) = answer(app, talk, &pairing, &commitment, until) {
+        over(app, &pairing, &off);
+    }
     Ok(())
 }
 
@@ -352,7 +385,8 @@ fn answer(app: &App, talk: &mut Talk, pairing: &Pairing, commitment: &[u8; 32], 
         return Err(Off::Broken);
     }
     reply(talk.get_mut(), 200, "{}", true)?;
-    say!("code", pairing.peer, digits(print, own, &theirs, &nonce));
+    // When the person here has said no already, the other side still hears it in words, below.
+    let _ = show(app, pairing, &digits(print, own, &theirs, &nonce));
     next(talk, "wait")?;
     if watch(pairing, talk, until)? {
         return Err(Off::Broken);
@@ -363,11 +397,8 @@ fn answer(app: &App, talk: &mut Talk, pairing: &Pairing, commitment: &[u8; 32], 
     if !yes {
         return Err(Off::No);
     }
-    match next(talk, "match") {
-        Ok(_) => {}
-        Err(off) => return Err(off),
-    }
-    keep(app, pairing);
+    next(talk, "match")?;
+    keep(app, pairing)?;
     let _ = reply(talk.get_mut(), 200, "{}", false);
     Ok(())
 }

@@ -33,9 +33,22 @@ use std::collections::HashSet;
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
-/// Half-written files go first. The sockets go with the process.
+/// Half-written files go first. The sockets go with the process. A disk or a question of the system that hangs does not keep
+/// it from ending within three seconds.
 pub fn end(code: i32) -> ! {
+    spawn("end", move || {
+        std::thread::sleep(std::time::Duration::from_millis(2000));
+        stop(code)
+    });
     store::clear();
+    stop(code)
+}
+
+fn stop(code: i32) -> ! {
+    // Everything said is flushed already, and nothing else may wait.
+    #[cfg(unix)]
+    sys::stop(code);
+    #[cfg(not(unix))]
     std::process::exit(code)
 }
 
@@ -43,7 +56,24 @@ fn main() {
     let arguments: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let arguments: Vec<&Path> = arguments.iter().map(Path::new).collect();
     match arguments[..] {
-        [command, home, folder] if command == Path::new("run") => run(home, folder),
+        [command, home, folder] if command == Path::new("run") => {
+            let (home, folder) = (home.to_path_buf(), folder.to_path_buf());
+            // The commands have a thread of their own: closing stdin must end the program even while one of them hangs.
+            let (give, take) = std::sync::mpsc::channel();
+            let (done, all_done) = std::sync::mpsc::channel::<()>();
+            let started = spawn("commands", move || {
+                let _done = done;
+                run(&home, folder, take.into_iter());
+            });
+            if !started {
+                std::process::exit(4);
+            }
+            read(|line| drop(give.send(line)));
+            // What was said last is still done, an `unpair` for one.
+            drop(give);
+            let _ = all_done.recv_timeout(std::time::Duration::from_millis(500));
+            end(0);
+        }
         [command, home] if command == Path::new("forget-all") => {
             let done = Home::new(home).and_then(|home| {
                 // The one that runs would go on with the old key.
@@ -62,24 +92,22 @@ fn main() {
     }
 }
 
-/// Lines from the app, each with its fields. The program ends with the last one.
-fn lines() -> impl Iterator<Item = Vec<String>> {
+/// Lines from the app, each with its fields, until there are no more.
+fn read(give: impl Fn(Vec<String>)) {
     let mut input = std::io::stdin().lock();
-    std::iter::from_fn(move || {
+    loop {
         let mut line = Vec::new();
         match input.read_until(b'\n', &mut line) {
             Ok(1..) => {}
-            _ => end(0),
+            _ => return,
         }
         let line = String::from_utf8_lossy(&line);
-        Some(line.trim_end_matches(['\n', '\r']).split('\t').map(say::unescape).collect())
-    })
+        give(line.trim_end_matches(['\n', '\r']).split('\t').map(say::unescape).collect());
+    }
 }
 
-fn run(home: &Path, folder: &Path) {
+fn run(home: &Path, mut folder: PathBuf, mut lines: impl Iterator<Item = Vec<String>>) {
     let mut me = Me { name: "Larchik".into(), model: String::new(), mobile: cfg!(target_os = "android"), words: String::new() };
-    let mut folder = folder.to_path_buf();
-    let mut lines = lines();
     for line in lines.by_ref() {
         match &line.iter().map(String::as_str).collect::<Vec<_>>()[..] {
             ["start", ..] => break,
@@ -98,7 +126,7 @@ fn run(home: &Path, folder: &Path) {
         say!("trouble", "pair", "some known devices were lost");
     }
     let app: &'static App = Box::leak(Box::new(App::new(Limits::new(), home, identity, known, me, folder, lock_held.is_some())));
-    app.open_folder();
+    app.look_at_folder();
     {
         // Devices that are not here now can be unpaired as well: one of them may be lost.
         let mut state = lock(&app.state);
@@ -117,16 +145,9 @@ fn run(home: &Path, folder: &Path) {
             }
         })
     });
-    // A thread of its own for the commands: closing stdin must end the program even while one of them waits for a lock.
-    let (give, take) = std::sync::mpsc::channel::<Vec<String>>();
-    spawn("commands", move || {
-        let mut parcel = None;
-        while let Ok(line) = take.recv() {
-            obey(app, &mut parcel, &line.iter().map(String::as_str).collect::<Vec<_>>());
-        }
-    });
+    let mut parcel = None;
     for line in lines {
-        let _ = give.send(line);
+        obey(app, &mut parcel, &line.iter().map(String::as_str).collect::<Vec<_>>());
     }
 }
 
@@ -165,22 +186,20 @@ fn obey(app: &'static App, parcel: &mut Option<(u32, Vec<PathBuf>)>, line: &[&st
             }
         }
         ["go", ..] => {
-            if let Some((peer, paths)) = parcel.take() {
-                send::send(app, peer, paths);
-            }
+            let (peer, paths) = parcel.take().unwrap_or_default();
+            send::send(app, peer, paths);
         }
         ["accept", offer] => receive::decide(app, number(offer), true, None),
         ["accept", offer, chosen, ..] => {
             let chosen: HashSet<usize> = chosen.split(',').filter_map(|n| n.trim().parse().ok()).collect();
-            receive::decide(app, number(offer), true, Some(&chosen));
+            receive::decide(app, number(offer), true, Some(chosen));
         }
         ["decline", offer, ..] => receive::decide(app, number(offer), false, None),
         ["cancel", id, ..] => {
             // Not answered yet, coming, or going.
             receive::decide(app, number(id), false, None);
-            if !receive::cancel(app, number(id)) {
-                send::cancel(app, number(id));
-            }
+            receive::cancel(app, number(id));
+            send::cancel(app, number(id));
         }
         ["pair", peer, ..] => pair::begin(app, number(peer)),
         ["match", peer, answer, ..] => pair::decide(app, number(peer), *answer == "yes"),
@@ -188,7 +207,7 @@ fn obey(app: &'static App, parcel: &mut Option<(u32, Vec<PathBuf>)>, line: &[&st
         // What is coming now ends where it began.
         ["folder", path, ..] => {
             *lock(&app.folder) = path.into();
-            app.open_folder();
+            app.look_at_folder();
         }
         ["networks", ..] => app.ticks.now(),
         ["name" | "kind" | "words", ..] => {
