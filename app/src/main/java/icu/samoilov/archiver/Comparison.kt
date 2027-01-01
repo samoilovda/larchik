@@ -64,7 +64,7 @@ internal class Comparison(model: ArchiverModel) {
     fun stop() = scan.cancel()
 }
 
-internal fun comparisonSource(part: File, password: String?, privateFolder: () -> File) =
+internal inline fun comparisonSource(part: File, password: String?, privateFolder: () -> File) =
     if (password == null) part.resolve("source") else privateFolder()
 
 internal fun ArchiverModel.takeChecked(compare: Comparison, rows: List<Compare.Row>, password: String? = compare.from.open?.content?.password) {
