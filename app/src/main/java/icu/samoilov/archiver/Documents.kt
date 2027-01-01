@@ -127,7 +127,7 @@ internal class Book(val dir: File, val home: File, val name: String, pages: List
 }
 
 internal class Documents(private val app: Application, private val model: ArchiverModel) {
-    private val docs = Docs(File(app.applicationInfo.nativeLibraryDir), app.cacheDir)
+    internal val docs = Docs(File(app.applicationInfo.nativeLibraryDir), app.cacheDir)
     private val scans = app.filesDir.resolve("scans")
     private fun session(root: File) = root.resolve(UUID.randomUUID().toString())
     var draft by mutableStateOf<Book?>(null)

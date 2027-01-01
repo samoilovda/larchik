@@ -133,6 +133,7 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
                 if (search == null && carried == null) {
                     item(R.string.room, Icons.Outlined.DataUsage) { model.tools.room(folder) }
                     item(R.string.play_folder, Icons.Outlined.Headphones) { model.showing.playFolder(folder) }
+                    item(R.string.tidy, Icons.Outlined.CleaningServices) { model.tools.tidy(folder) }
                     item(R.string.twins_find, Icons.Outlined.FileCopy) { model.tools.twins(folder) }
                 }
                 if (carried == null) item(R.string.trash, Icons.Outlined.DeleteOutline) { actions.openTrash() }
@@ -511,6 +512,7 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
             if (single != null) item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { keys.naming = single.path }
             else item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { model.tools.rename((actions.search?.found ?: model.files).filter { it.path in picked }) }
             if (single != null) item(R.string.properties, Icons.Outlined.Info) { actions.properties = single }
+            if (single != null && files) item(R.string.xray, Icons.Outlined.Troubleshoot) { model.tools.look(single) }
             if (single != null && files && (!Storage.isArchive(single.name) || reads(single.name))) item(R.string.open_as_archive, Icons.Outlined.FolderZip) { model.openArchive(single) }
             Erase { erasing = true }
         }

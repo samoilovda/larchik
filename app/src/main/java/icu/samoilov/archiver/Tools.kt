@@ -1,6 +1,7 @@
 package icu.samoilov.archiver
 
 import android.app.Application
+import android.os.Build
 import android.os.Environment
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,6 +10,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.viewModelScope
 import icu.samoilov.archiver.engine.ArchiveError
 import icu.samoilov.archiver.engine.Step
+import icu.samoilov.archiver.install.Device
+import icu.samoilov.archiver.install.Invalid
+import icu.samoilov.archiver.install.inspect
+import icu.samoilov.archiver.install.installed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,6 +54,23 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         var done by mutableStateOf<Renames.Done?>(null)
         val changes get() = rows.orEmpty().count { !it.unchanged }
         val ready get() = changes > 0 && rows.orEmpty().none { it.problem != null }
+    }
+
+    internal class LookView(val file: File) : Tool() {
+        val size = file.length()
+        var report by mutableStateOf<Look.Report?>(null)
+        var sums by mutableStateOf<List<Pair<String, String>>?>(null)
+        /** How much of the file has been read for [sums], null before it has begun. */
+        var counted by mutableStateOf<Float?>(null)
+    }
+
+    internal class TidyView(val folder: File) : Tool() {
+        var finds by mutableStateOf<List<Tidy.Find>>(emptyList())
+        var marked by mutableStateOf<Set<Tidy.Find>>(emptySet())
+        var running by mutableStateOf(true)
+        var now by mutableStateOf<String?>(null)
+        var thrown by mutableStateOf<List<Trash.Thrown>>(emptyList())
+        val freed get() = marked.sumOf { it.size }
     }
 
     var open by mutableStateOf<Tool?>(null); private set
@@ -169,6 +191,104 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         model.actions.bringBack(tool.thrown) {
             tool.thrown = emptyList()
             if (open === tool && model.active === panel && same()) twins(tool.folder)
+        }
+    }
+
+    // --- what a file really is
+
+    fun look(file: File) {
+        val tool = LookView(file)
+        open = tool
+        tool.job = model.viewModelScope.launch {
+            try { tool.report = Look(app, model.documents.docs) { it, read -> model.archiver.inspect(it, null) { open -> read(open) } }.at(file) }
+            catch (e: IOException) { model.error = model.describe(e); if (open === tool) close() }
+        }
+    }
+
+    internal fun count(tool: LookView) {
+        if (tool.counted != null) return
+        tool.counted = 0f
+        val before = tool.job
+        tool.job = model.viewModelScope.launch {
+            before?.join()
+            try { tool.sums = Look.sums(tool.file) { tool.counted = it } } catch (e: IOException) { tool.counted = null; model.error = model.describe(e) }
+        }
+    }
+
+    internal fun copy(text: String) { model.actions.copy(text); model.message = app.getString(R.string.copied) }
+
+    // --- what a folder holds for nothing
+
+    fun tidy(folder: File) {
+        if (folder.inPrivateFolder()) return
+        val tool = TidyView(folder)
+        open = tool
+        tool.job = model.viewModelScope.launch {
+            var shown = 0L
+            try {
+                Tidy.find(folder, System.currentTimeMillis(), {
+                    if (System.nanoTime() - shown > 100_000_000) { shown = System.nanoTime(); tool.now = it.name }
+                }, { find ->
+                    withContext(Dispatchers.Main) {
+                        tool.finds += find
+                        // Parts may still be waiting for the missing one: these are for the person to choose.
+                        if (find.why == Tidy.Why.Unpacked || find.why == Tidy.Why.App) tool.marked += find
+                    }
+                }, { file, read ->
+                    try { model.archiver.inspect(file, null) { read(it) } }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { /* A password or damage: nobody can tell what is inside. */ }
+                }, ::needless)
+            } catch (e: IOException) { model.error = model.describe(e) }
+            tool.running = false
+        }
+    }
+
+    /** The version of the installed app, when it is this one or a newer one. */
+    private fun needless(file: File): String? {
+        val device = Device(Build.SUPPORTED_ABIS.toList(), app.resources.displayMetrics.densityDpi, model.phoneLanguages(), Build.VERSION.SDK_INT)
+        val data = try { inspect(file, device) } catch (_: Invalid) { null } ?: return null
+        // The big files of a game are not in the app, and the package may be the only copy.
+        if (data.obb.isNotEmpty()) return null
+        return app.installed(data.app.packageName)?.takeIf { it.longVersionCode >= data.app.code }?.let { it.versionName ?: it.longVersionCode.toString() }
+    }
+
+    internal fun stopTidy(tool: TidyView) { tool.job?.cancel(); tool.running = false }
+    internal fun markTidy(tool: TidyView, find: Tidy.Find) { tool.marked = if (find in tool.marked) tool.marked - find else tool.marked + find }
+
+    internal fun throwTidy(tool: TidyView) {
+        val marked = tool.marked
+        model.work(R.string.deleting) {
+            val gone = mutableListOf<Trash.Thrown>()
+            val out = mutableSetOf<Tidy.Find>()
+            val kept = mutableListOf<String>()
+            try {
+                withContext(Dispatchers.IO) {
+                    for ((i, find) in marked.withIndex()) {
+                        currentCoroutineContext().ensureActive()
+                        if (!Tidy.still(find) || find.why == Tidy.Why.App && needless(find.key) == null) { kept += find.key.name; continue }
+                        // Either all the parts go or none: one without the others is of no use to anybody.
+                        val parts = mutableListOf<Trash.Thrown>()
+                        try { for (file in find.files) parts += model.trash(file) } catch (_: IOException) { kept += find.key.name; parts.forEach(model::restore); continue }
+                        gone += parts
+                        out += find
+                        model.advance(Step((i + 1) * 100 / marked.size))
+                    }
+                }
+            } finally {
+                tool.thrown = gone
+                tool.finds -= out
+                tool.marked = emptySet()
+            }
+            if (kept.isNotEmpty()) model.error = app.getString(R.string.tidy_changed, model.extracting.listed(kept))
+        }
+    }
+
+    internal fun undoTidy(tool: TidyView) {
+        if (open !== tool) return
+        model.actions.bringBack(tool.thrown) {
+            tool.thrown = emptyList()
+            if (open === tool) tidy(tool.folder)
         }
     }
 

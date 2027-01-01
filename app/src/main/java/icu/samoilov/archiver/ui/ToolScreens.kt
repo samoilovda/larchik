@@ -37,6 +37,8 @@ internal fun ToolScreen(model: ArchiverModel, tool: Tools.Tool, snackbar: @Compo
     is Tools.RoomView -> RoomScreen(model, tool, snackbar)
     is Tools.TwinsView -> TwinsScreen(model, tool, snackbar)
     is Tools.RenameView -> RenameScreen(model, tool, snackbar)
+    is Tools.LookView -> LookScreen(model, tool, snackbar)
+    is Tools.TidyView -> TidyScreen(model, tool, snackbar)
 }
 
 @Composable

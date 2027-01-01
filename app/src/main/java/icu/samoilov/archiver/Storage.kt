@@ -42,6 +42,7 @@ object Storage {
     private val split = Regex("""\.(part\d+\.rar|001)$""", RegexOption.IGNORE_CASE)
 
     fun isArchive(name: String) = name.substringAfterLast('.', "").lowercase() in archives
+    internal fun later(name: String) = laterPart.containsMatchIn(name)
     fun isSplit(file: File) = split.containsMatchIn(file.name) || pieces(file).size > 1
 
     /** Pieces of a cut file are of one size, all but the last: when the last one here is as big as the first, there may be more. */
