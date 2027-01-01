@@ -88,7 +88,7 @@ Other apps can take a file straight out of an archive: the system window for cho
 
 ## Sending between devices
 
-Files go over Wi-Fi straight to another phone or computer with Larchik or [LocalSend](https://localsend.org) open. Start to drag a file in a list, and the devices come up at the bottom: drop it on one. The same is under Tools for what is picked.
+This takes the addon “Larchik Bridge”: Larchik itself has no way to the network. Files go over Wi-Fi straight to another phone or computer with Larchik or [LocalSend](https://localsend.org) open. Start to drag a file in a list, and the devices come up at the bottom: drop it on one. The same is under Tools for what is picked.
 
 - **Other people's devices** always ask first, and so does this phone. What comes is in `Download/Larchik`.
 - **Your own** can be paired once by six digits on both screens. After that they send without asking.
@@ -100,6 +100,7 @@ What is and is not protected is in [docs/link.md](docs/link.md).
 
 They are separate APKs. Larchik accepts only those signed with its own key.
 
+- **Larchik Bridge** (`bridge/`): sending over the local network. Only it has the internet permission, and it has no access to files: Larchik opens for it just what you send. It has no windows of its own.
 - **Larchik Safe** (`safe/`): an encrypted `.larchik` file and snapshots of folders. The addon has no permissions, it is a program that Larchik runs. A later snapshot takes room only for what is new. The format is in [docs/safe-format.md](docs/safe-format.md). The safe is on trial: an independent review found no way to break it, but do not keep an only copy of anything in it. A forgotten password cannot be recovered.
 
 ## Sound, video and smaller photos
@@ -145,8 +146,8 @@ With nothing selected, actions use the item under the cursor. Right-click for ac
 | Rust core | `core/` | reads 7z, ZIP and tar, creates 7z and ZIP |
 | 7-Zip 26.07 | `third_party/7zip`, changed by `native/patches` | reads everything else, RAR included |
 | PDF | `pdf/` | reads, combines and stamps pages |
-| Sending | `link/`, `Link.kt` | a program in Rust for the network, one for all systems |
-| Addon | `safe/`, `Addons.kt` | the engine of the safe, an APK of its own |
+| Sending | `link/` | the work with the network in Rust, one for all systems |
+| Addons | `bridge/`, `safe/`, `Addons.kt`, `Link.kt` | sending and the engine of the safe, each an APK of its own |
 | The app | `app/` | Kotlin and Jetpack Compose: screens, encodings, files, work in the background |
 
 Both cores are separate programs, so an archive that breaks one does not take the app down. The Rust core makes no links and writes nothing outside the target folder.

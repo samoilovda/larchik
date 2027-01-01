@@ -158,7 +158,7 @@ internal class Link(private val app: Application, private val model: ArchiverMod
     }
 
     /** The addon is here. Without it nothing of this is offered. */
-    var there by mutableStateOf(false); private set
+    var there by mutableStateOf(settings.getBoolean("linkThere", false)); private set
     /** One talk with the program in the addon, from binding to its service to letting it go. */
     private inner class Talk : ServiceConnection {
         private val writer = Executors.newSingleThreadExecutor()
@@ -239,7 +239,12 @@ internal class Link(private val app: Application, private val model: ArchiverMod
     fun visible(on: Boolean) {
         visible = on
         settle()
-        if (on) model.viewModelScope.launch { there = withContext(Dispatchers.IO) { Addons.bridge(app) != null }; settle() }
+        if (on) model.viewModelScope.launch { 
+            val now = withContext(Dispatchers.IO) { Addons.bridge(app) != null }
+            // Remembered, so that the button does not come up late at every start.
+            if (now != there) { there = now; settings.edit().putBoolean("linkThere", now).apply() }
+            settle()
+        }
     }
 
     private fun start() {
