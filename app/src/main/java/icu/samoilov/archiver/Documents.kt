@@ -19,10 +19,37 @@ internal class Book(val dir: File, val home: File, val name: String, pages: List
     var list by mutableStateOf(PageList(pages))
     val info = mutableMapOf<File, Docs.Info>()
     var editing by mutableStateOf<Int?>(null)
-    var shot by mutableStateOf(false)
+    var shot by mutableStateOf<DocPage?>(null)
+    var dropping by mutableStateOf(false)
+    var placing by mutableStateOf(false)
+    var hasInk = false
     var quality by mutableIntStateOf(80)
 
-    fun checkpoint(file: File, replace: Int, check: () -> Unit) {
+    fun page(index: Int): Docs.Page? {
+        val page = list.pages.getOrNull(index) ?: return null
+        return info[page.file]?.pages?.getOrNull(page.number - 1)
+    }
+
+    fun back(): Boolean {
+        when {
+            placing -> placing = false
+            editing != null -> { editing = null; shot = null }
+            list.canUndo || scan && list.pages.isNotEmpty() || hasInk -> dropping = true
+            else -> return true
+        }
+        return false
+    }
+
+    fun commit(part: File, next: PageList, check: () -> Unit) {
+        checkpoint(part, -1, next, check)
+        val old = latest(dir)
+        val number = (old?.nameWithoutExtension?.toLong() ?: 0) + 1
+        check()
+        Files.move(part.toPath(), dir.resolve("$number.pages").toPath())
+        old?.delete()
+    }
+
+    fun checkpoint(file: File, replace: Int, list: PageList = this.list, check: () -> Unit) {
         dir.mkdirs()
         DataOutputStream(file.outputStream().buffered()).use { out ->
             out.writeUTF(home.path)
@@ -41,6 +68,20 @@ internal class Book(val dir: File, val home: File, val name: String, pages: List
     }
 
     companion object {
+        private fun latest(dir: File) = dir.listFiles { file -> file.extension == "pages" }.orEmpty()
+            .maxByOrNull { it.nameWithoutExtension.toLong() }
+
+        fun draft(scans: File, check: () -> Unit): Book? {
+            for (dir in scans.listFiles().orEmpty()) {
+                check()
+                if (dir.extension == "part") continue
+                val file = latest(dir) ?: continue
+                val b = restore(file, check).first
+                if (b.list.pages.isNotEmpty()) return b
+            }
+            return null
+        }
+
         fun restore(file: File, check: () -> Unit) = DataInputStream(file.inputStream().buffered()).use { input ->
             val home = File(input.readUTF())
             val replace = input.readInt()
@@ -64,8 +105,9 @@ internal class Book(val dir: File, val home: File, val name: String, pages: List
 
 internal class Documents(private val app: Application, private val model: ArchiverModel) {
     private val docs = Docs(File(app.applicationInfo.nativeLibraryDir), app.cacheDir)
-    private val scans = app.cacheDir.resolve("scan")
-    private fun session() = scans.resolve(UUID.randomUUID().toString())
+    private val scans = app.filesDir.resolve("scans")
+    private fun session(root: File) = root.resolve(UUID.randomUUID().toString())
+    var draft by mutableStateOf<Book?>(null)
     var book by mutableStateOf<Book?>(null)
         private set
     var camera by mutableStateOf<Uri?>(null)
@@ -74,19 +116,53 @@ internal class Documents(private val app: Application, private val model: Archiv
 
     fun start(saved: String?) {
         pending = saved
-        model.viewModelScope.launch(Dispatchers.IO) {
-            for (dir in scans.listFiles().orEmpty()) {
-                ensureActive()
-                if (dir.name != saved?.substringBefore('/') && dir != book?.dir) dir.deleteRecursively()
-            }
+        model.viewModelScope.launch {
+            try {
+                val found = withContext(Dispatchers.IO) { Book.draft(scans) { ensureActive() } }
+                if (book == null) draft = found
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { model.error = model.words(R.string.no_picture) }
         }
     }
 
-    fun drop() {
-        val old = book ?: return
+    fun resume(b: Book) {
+        if (draft !== b || book != null) return
+        draft = null
+        pending = null
+        book = b
+    }
+
+    fun leave() {
+        val old = book
         book = null
         pending = null
-        model.viewModelScope.launch(Dispatchers.IO) { old.dir.deleteRecursively() }
+        camera = null
+        if (old != null && !old.scan) model.viewModelScope.launch(Dispatchers.IO) { old.dir.deleteRecursively() }
+    }
+
+    fun back() {
+        val b = book ?: return
+        if (model.busy == null && b.back()) {
+            if (b.scan) drop(b) else leave()
+        }
+    }
+
+    private suspend fun erase(b: Book) = withContext(Dispatchers.IO) {
+        if (!b.dir.exists()) return@withContext
+        val part = model.temporary(scans)
+        try { Files.move(b.dir.toPath(), part.toPath()) }
+        finally { model.discard(part, true) }
+    }
+
+    fun drop(b: Book) {
+        if (!b.scan) { leave(); return }
+        model.work(R.string.deleting) {
+            withContext(NonCancellable) {
+                erase(b)
+                if (book === b) leave()
+                if (draft === b) { draft = null; pending = null }
+            }
+        }
     }
 
     fun current(): () -> Boolean {
@@ -102,33 +178,75 @@ internal class Documents(private val app: Application, private val model: Archiv
 
     fun scan(files: List<File>) {
         val home = model.folder ?: return
-        book = Book(session(), home, "", files.map { DocPage(it) }, true)
-        if (files.isEmpty()) capture()
+        val still = current()
+        model.work(R.string.opening) {
+            val found = withContext(Dispatchers.IO) { Book.draft(scans) { ensureActive() } }
+            if (!still()) return@work
+            if (found != null) { draft = found; return@work }
+            val b = Book(session(scans), home, "", emptyList(), true)
+            if (files.isNotEmpty()) {
+                val pages = withContext(Dispatchers.Default) { files.map { ensureActive(); DocPage(it) } }
+                if (!still()) return@work
+                accept(b, PageList(pages))
+            }
+            if (!still()) return@work
+            book = b
+            if (files.isEmpty()) prepare(b, -1)
+        }
+    }
+
+    private suspend fun accept(b: Book, next: PageList) {
+        if (!b.scan) { b.list = next; return }
+        val still = current()
+        withContext(Dispatchers.IO) {
+            val part = model.temporary(b.dir)
+            try {
+                b.commit(part, next) { ensureActive() }
+                // A cancellation after the rename must not leave the grid one change behind.
+                withContext(NonCancellable + Dispatchers.Main) {
+                    if (still()) { b.list = next; b.editing = null; b.shot = null }
+                }
+            } finally { model.discard(part, true) }
+        }
+    }
+
+    fun change(next: PageList, another: Boolean = false) {
+        val b = book ?: return
+        if (!b.scan) { b.list = next; b.editing = null; return }
+        if (next.pages.isEmpty() && b.list.pages.isNotEmpty()) { b.dropping = true; return }
+        val still = current()
+        model.work(R.string.opening) {
+            accept(b, next)
+            if (another && still()) prepare(b, -1)
+        }
     }
 
     fun capture(replace: Int = -1) {
         val b = book ?: return
+        model.work(R.string.opening) { prepare(b, replace) }
+    }
+
+    private suspend fun prepare(b: Book, replace: Int) {
         val still = current()
-        val shot = b.dir.resolve(UUID.randomUUID().toString())
-        model.work(R.string.opening) {
-            val uri = withContext(Dispatchers.IO) {
-                val part = model.temporary(b.dir)
-                try {
-                    b.checkpoint(part, replace) { ensureActive() }
-                    ensureActive()
-                    Files.move(part.toPath(), shot.toPath())
-                } finally { model.discard(part, true) }
-                Storage.shareable(app, File("$shot.jpg"))
-            }
-            if (still()) {
-                pending = "${b.dir.name}/${shot.name}"
-                camera = uri
-            }
+        val shot = session(b.dir)
+        val uri = withContext(Dispatchers.IO) {
+            val part = model.temporary(b.dir)
+            try {
+                b.checkpoint(part, replace) { ensureActive() }
+                ensureActive()
+                Files.move(part.toPath(), shot.toPath())
+            } finally { model.discard(part, true) }
+            Storage.shareable(app, File("$shot.jpg"))
+        }
+        if (still()) {
+            pending = "${b.dir.name}/${shot.name}"
+            camera = uri
         }
     }
 
     fun captured(ok: Boolean) {
-        val file = scans.resolve(pending ?: return)
+        val request = pending ?: return
+        val file = scans.resolve(request)
         val still = current()
         model.viewModelScope.launch {
             val (restored, index) = try {
@@ -138,18 +256,18 @@ internal class Documents(private val app: Application, private val model: Archiv
                 if (still()) { pending = null; model.error = model.words(R.string.no_picture) }
                 return@launch
             }
-            if (!still() || restored.home != model.folder || model.archive != null) return@launch
+            if (!still() || pending != request) return@launch
             pending = null
+            if (!ok && book == null) return@launch
+            draft = null
             val b = book ?: restored.also { book = it }
             if (!ok) {
-                if (b.list.pages.isEmpty()) drop()
+                if (b.list.pages.isEmpty()) drop(b)
                 return@launch
             }
-            val page = DocPage(File("$file.jpg"), look = b.list.look)
-            val at = if (index < 0) b.list.pages.size else index
-            b.list = if (index < 0) b.list.add(at, listOf(page)) else b.list.change(b.list.pages.toMutableList().apply { set(at, page) })
-            b.shot = true
-            b.editing = at
+            if (index != -1 && index !in b.list.pages.indices) return@launch
+            b.shot = DocPage(File("$file.jpg"), look = b.list.look)
+            b.editing = if (index < 0) b.list.pages.size else index
         }
     }
 
@@ -171,15 +289,52 @@ internal class Documents(private val app: Application, private val model: Archiv
         return pages
     }
 
+    private fun checkSpace(home: File, need: Long) {
+        val free = home.usableSpace
+        if (free < need) throw ArchiveError(model.words(R.string.no_space, Storage.size(app, need), Storage.size(app, free)))
+    }
+
+    private suspend fun copies(files: List<File>, dir: File): List<File> {
+        val part = model.temporary(model.opened)
+        try {
+            val context = currentCoroutineContext()
+            val plan = Storage.Delivery(files.indices.map { context.ensureActive(); "$it.pdf" }, null, emptyList())
+            val sizes = files.map { context.ensureActive(); it.length() }
+            val need = Storage.copySize(sizes)
+            checkSpace(app.cacheDir, need)
+            val copies = Storage.copyFiles(part, plan, sizes, need, noSpace = { model.words(R.string.doc_changed) }) {
+                files[it].inputStream()
+            }
+            for ((i, file) in copies.withIndex()) {
+                context.ensureActive()
+                if (file.length() != sizes[i]) throw ArchiveError(model.words(R.string.doc_changed))
+            }
+            context.ensureActive()
+            Files.move(part.toPath(), dir.toPath())
+            return copies.map { context.ensureActive(); dir.resolve(it.name) }
+        } finally { model.discard(part, true) }
+    }
+
     fun open(files: List<File>, sign: Boolean = false) {
         val view = model.viewing as? ArchiverModel.Document
         val home = if (view != null) view.home else model.folder ?: return
         val name = view?.item?.name ?: files.first().name
-        val b = Book(session(), home, name.substringBeforeLast('.'), emptyList(), false, sign)
+        val b = Book(session(model.opened), home, name.substringBeforeLast('.'), emptyList(), false, sign)
         val still = current()
         model.work(R.string.opening) {
-            val pages = withContext(Dispatchers.IO) { load(b, files) }
-            if (still()) { b.list = PageList(pages); book = b }
+            val pages = withContext(Dispatchers.IO) {
+                val sources = if (view == null) copies(files, b.dir) else {
+                    // The person signs what the viewer shows, so the copy has to be of the same bytes.
+                    if (view.file.identity() != view.stamp) throw ArchiveError(model.words(R.string.doc_changed))
+                    copies(files, b.dir).also { if (view.file.identity() != view.stamp) throw ArchiveError(model.words(R.string.doc_changed)) }
+                }
+                load(b, sources)
+            }
+            if (!still()) return@work
+            b.list = PageList(pages)
+            if (view != null && (pages.size != view.pages.count || b.page(view.page) == null))
+                throw ArchiveError(model.words(R.string.doc_changed))
+            book = b
         }
     }
 
@@ -199,13 +354,15 @@ internal class Documents(private val app: Application, private val model: Archiv
                     if (pdf) load(b, ready) else ready.map { ensureActive(); DocPage(it, look = look) }
                 } finally { model.discard(part, true) }
             }
-            if (still()) b.list = b.list.add(at, pages)
+            if (still() && at in 0..b.list.pages.size) accept(b, b.list.add(at, pages))
         }
     }
 
     private val positions = app.getSharedPreferences("pdf", 0)
 
     suspend fun read(item: ArchiverModel.Shown, file: File, folder: File?, open: ArchiverModel.OpenArchive?): ArchiverModel.Document? {
+        // Looked at before the opening: a change after it shows when the editor takes its copy.
+        val stamp = withContext(Dispatchers.IO) { file.identity() }
         val pages = try { PdfPages.open(file) }
         catch (_: SecurityException) { throw ArchiveError(model.words(R.string.doc_locked)) }
         if (pages == null) {
@@ -225,7 +382,7 @@ internal class Documents(private val app: Application, private val model: Archiv
             }
         }
         val page = key?.let { positions.getInt(it, 0) } ?: 0
-        return ArchiverModel.Document(item, pages, folder, file, key, page.coerceIn(0, pages.count - 1))
+        return ArchiverModel.Document(item, pages, folder, file, key, stamp, page.coerceIn(0, pages.count - 1))
     }
 
     private val queue = Dispatchers.IO.limitedParallelism(1)
@@ -280,7 +437,7 @@ internal class Documents(private val app: Application, private val model: Archiv
             catch (_: PasswordNeeded) { throw ArchiveError(model.words(R.string.doc_locked)) }
             catch (_: Exception) { throw ArchiveError(model.words(R.string.doc_bad)) }
             try {
-                verifyPdf(target, pages.size, picks, marks.keys, { ensureActive() }) {
+                verifyPdf(target, pages.size, picks, marks, { ensureActive() }) {
                     model.advance(Step(80 + it * 20 / pages.size))
                 }
             } catch (e: CancellationException) { throw e }
@@ -293,9 +450,7 @@ internal class Documents(private val app: Application, private val model: Archiv
         model.work(R.string.saving, into = home) {
             model.checkPlace(home)
             withContext(Dispatchers.IO) {
-                val need = estimate()
-                val free = home.usableSpace
-                if (free < need) throw ArchiveError(model.words(R.string.no_space, Storage.size(app, need), Storage.size(app, free)))
+                checkSpace(home, estimate())
                 val part = model.temporary(home)
                 try {
                     check(part.mkdir()) { model.words(R.string.no_place) }
@@ -310,6 +465,7 @@ internal class Documents(private val app: Application, private val model: Archiv
                     Files.move(target.toPath(), made.toPath())
                     model.media.added(made)
                     withContext(NonCancellable + Dispatchers.Main) {
+                        book?.takeIf { it.scan }?.let { erase(it) }
                         if (still()) model.documentReady(made)
                     }
                 } finally { model.discard(part, false) }
@@ -317,3 +473,6 @@ internal class Documents(private val app: Application, private val model: Archiv
         }
     }
 }
+
+/** Tells a file from another one put in its place. */
+private fun File.identity(): List<Any> = Files.readAttributes(toPath(), java.nio.file.attribute.BasicFileAttributes::class.java).let { listOf(it.size(), it.lastModifiedTime()) }

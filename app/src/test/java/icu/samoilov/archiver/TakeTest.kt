@@ -38,6 +38,49 @@ class TakeTest {
         assertTrue(Trash.list(home).isEmpty())
     }
 
+    @Test fun anInPlaceEditWithRestoredTimeIsCaughtByItsContents() {
+        val left = folder.newFolder("left")
+        val right = folder.newFolder("right")
+        val a = left.resolve("x").apply { writeText("one") }
+        val b = right.resolve("x").apply { writeText("two") }
+        val change = runBlocking { Compare.compare(Folder(left), Folder(right)).rows.single() }
+        assertNotNull(change.left!!.crc)
+        assertNotNull(change.right!!.crc)
+        val before = b.stamp()
+        b.writeText("abc")
+        Files.setLastModifiedTime(b.toPath(), before.modified)
+        assertThrows(SourceChanged::class.java) {
+            runBlocking { takeRow(change, a, right, part, ByteArray(3), { Trash.put(it, home) }, Trash::restore) {} }
+        }
+        assertEquals("abc", b.readText())
+        assertTrue(Trash.list(home).isEmpty())
+    }
+
+    @Test fun encryptedSourcesStayInThePrivateFolder() {
+        val cache = folder.newFolder("cache")
+        assertEquals(part.resolve("source"), comparisonSource(part, null) { fail(); cache })
+        assertEquals(cache, comparisonSource(part, "password") { cache })
+    }
+
+    @Test fun replacementsWithTheSameSizeAndTimeOnEitherSide() {
+        val left = folder.newFolder("left")
+        val right = folder.newFolder("right")
+        val a = left.resolve("x").apply { writeText("one") }
+        val b = right.resolve("x").apply { writeText("two") }
+        for (file in listOf(b, a)) {
+            val change = runBlocking { Compare.compare(Folder(left), Folder(right)).rows.single() }
+            val next = home.resolve("next").apply { writeText("abc") }
+            Files.setLastModifiedTime(next.toPath(), Files.getLastModifiedTime(file.toPath()))
+            Files.move(next.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            assertThrows(SourceChanged::class.java) {
+                runBlocking { takeRow(change, a, right, part, ByteArray(3), { Trash.put(it, home) }, Trash::restore) {} }
+            }
+            assertTrue(Trash.list(home).isEmpty())
+            assertEquals("abc", file.readText())
+            part.delete()
+        }
+    }
+
     @Test fun copyVerifyTrashAndRename() {
         prepare()
         val gone = take(trash = {

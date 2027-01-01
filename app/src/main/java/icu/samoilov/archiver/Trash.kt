@@ -2,6 +2,8 @@ package icu.samoilov.archiver
 
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 /**
  * What people delete waits here for a month. Every storage has a trash of its own, so that
@@ -51,17 +53,30 @@ object Trash {
         val item = entry.resolve("item").listFiles()?.singleOrNull() ?: return@mapNotNull null
         val from = try { entry.resolve("from").readText() } catch (_: IOException) { "" }
         // The note may be damaged, or written by somebody else: it must not lead out of the storage.
-        val safe = from.takeIf { it.isNotEmpty() && !it.startsWith('/') && it.split('/').none { part -> part.isEmpty() || part == ".." || part == "." } } ?: item.name
+        val safe = from.takeIf(::safe) ?: item.name
         Thrown(item, storage, safe, time)
     }.sortedByDescending { it.time }
 
+    private fun safe(path: String) = path.split('/').none { it.isEmpty() || it == ".." || it == "." || it.startsWith(".larchik-", true) }
+
     /** Back where it was, next to whatever has taken its name meanwhile. */
     fun restore(thrown: Thrown): File {
-        val home = thrown.storage.resolve(thrown.from).parentFile!!
-        if (!home.isDirectory && !home.mkdirs()) throw IOException("${home.name}: cannot be written")
-        val target = Disk.free(home, thrown.storage.resolve(thrown.from).name, thrown.item.isDirectory)
-        if (!thrown.item.renameTo(target)) throw IOException("${thrown.item.name}: cannot be put back")
-        Disk.erase(thrown.entry)
+        if (!safe(thrown.from)) throw IOException(thrown.item.name)
+        var home = thrown.storage
+        for (part in thrown.from.split('/').dropLast(1)) {
+            home = home.resolve(part)
+            if (Files.notExists(home.toPath(), NOFOLLOW_LINKS)) Files.createDirectory(home.toPath())
+            if (!Files.isDirectory(home.toPath(), NOFOLLOW_LINKS)) throw IOException(home.name)
+        }
+        val target = Disk.free(home, thrown.from.substringAfterLast('/'), thrown.item.isDirectory)
+        val trash = thrown.storage.resolve(FOLDER)
+        if (Disk.within(home, trash)) throw IOException(target.name)
+        Files.move(thrown.item.toPath(), target.toPath())
+        if (!Files.exists(target.toPath(), NOFOLLOW_LINKS) || Disk.within(home, trash)) throw IOException(target.name)
+        // A damaged entry may hold more than the note and the empty holder.
+        thrown.entry.resolve("from").delete()
+        thrown.item.parentFile!!.delete()
+        thrown.entry.delete()
         return target
     }
 

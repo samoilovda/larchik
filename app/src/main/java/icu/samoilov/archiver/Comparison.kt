@@ -19,7 +19,8 @@ internal class Comparison(model: ArchiverModel) {
     class Side(val panel: Panel, root: File) {
         val open = panel.archive
         val folder = panel.folder
-        val current get() = panel.archive === open && panel.folder == folder
+        private val same = panel.sameList()
+        val current get() = panel.revision == null && same()
         val tree = if (open != null) Compare.Inside(open.content.entries, open.path) else Compare.Folder(checkNotNull(folder))
         val path = if (open == null) folder!!.path else
             (generateSequence(open) { it.outer }.toList().asReversed().mapIndexed { i, a ->
@@ -53,7 +54,8 @@ internal class Comparison(model: ArchiverModel) {
                 if (model.comparison !== this@Comparison) return@withContext
                 if (sides.all { it.current }) { partial = true; result = done } else model.comparison = null
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            if (e !is Exception && e !is OutOfMemoryError) throw e
             if (model.comparison !== this@Comparison) return@launch
             model.comparison = null
             model.error = model.describe(e)
@@ -61,6 +63,9 @@ internal class Comparison(model: ArchiverModel) {
     }
     fun stop() = scan.cancel()
 }
+
+internal fun comparisonSource(part: File, password: String?, privateFolder: () -> File) =
+    if (password == null) part.resolve("source") else privateFolder()
 
 internal fun ArchiverModel.takeChecked(compare: Comparison, rows: List<Compare.Row>, password: String? = compare.from.open?.content?.password) {
     val from = compare.from
@@ -73,10 +78,10 @@ internal fun ArchiverModel.takeChecked(compare: Comparison, rows: List<Compare.R
         try {
             withContext(Dispatchers.IO) {
                 val part = temporary(home)
+                val source = comparisonSource(part, password) { temporary() }
                 try {
                     if (!part.mkdir()) throw ArchiveError(words(R.string.no_place))
                     val open = from.open
-                    val source = part.resolve("source")
                     if (open != null) {
                         val paths = rows.map { ensureActive(); listOf(open.path, it.left!!.path).filter(String::isNotEmpty).joinToString("/") }
                         paths.forEach { ensureActive(); if (it.split('/').any { name -> !Disk.allowed(name) }) throw ArchiveError(words(R.string.no_file)) }
@@ -99,7 +104,10 @@ internal fun ArchiverModel.takeChecked(compare: Comparison, rows: List<Compare.R
                         if (old != null) gone += old
                         media.added(home.resolve(row.right?.path ?: item.path))
                     }
-                } finally { discard(part, false) }
+                } finally {
+                    if (source.parentFile != part) discard(source, false)
+                    discard(part, false)
+                }
             }
         } finally {
             if (gone.isNotEmpty()) actions.thrown = gone

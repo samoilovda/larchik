@@ -29,7 +29,7 @@ private fun PdfRenderer.Page.sample(size: SheetSize): IntArray {
     return pixels
 }
 
-internal fun verifyPdf(file: File, count: Int, picks: List<Docs.Pick>, stamped: Set<Int>, check: () -> Unit, progress: (Int) -> Unit) {
+internal fun verifyPdf(file: File, count: Int, picks: List<Docs.Pick>, marks: Map<Int, Mark>, check: () -> Unit, progress: (Int) -> Unit) {
     file.renderer().use { output ->
         check(output.pageCount == count)
         val sample = renderIndices(count)
@@ -48,14 +48,16 @@ internal fun verifyPdf(file: File, count: Int, picks: List<Docs.Pick>, stamped: 
                     output.openPage(i).use { new ->
                         val swap = pick.turn % 180 != 0
                         check(old.width == (if (swap) new.height else new.width) && old.height == (if (swap) new.width else new.height))
-                        if (i in sample && i + 1 !in stamped) {
-                            val ratio = 64.0 / maxOf(old.width, old.height)
+                        val mark = marks[i + 1]
+                        if (mark != null || i in sample) {
+                            val ratio = (if (mark == null) 64.0 else 1536.0) / maxOf(old.width, old.height)
                             fun side(n: Int) = (n * ratio).roundToInt().coerceAtLeast(1)
                             val w = side(old.width)
                             val h = side(old.height)
                             val before = old.sample(SheetSize(w, h))
                             val after = new.sample(if (swap) SheetSize(h, w) else SheetSize(w, h))
-                            check(sameRender(before, after, w, pick.turn))
+                            if (mark == null) check(sameRender(before, after, w, pick.turn))
+                            else check(sameStamp(before, after, w, mark, check))
                         }
                     }
                 }

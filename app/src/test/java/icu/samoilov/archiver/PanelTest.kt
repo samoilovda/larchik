@@ -18,6 +18,32 @@ class PanelTest {
         return ArchiverModel.OpenArchive(source, File("/phone"), content, guessed = true)
     }
 
+    @Test fun eitherEditingPaneBlocksComparison() {
+        val pair = Panels()
+        for (panel in pair.both) panel.archive = open("test.zip")
+        for (panel in pair.both) {
+            panel.revision = Revision(panel.archive!!.content)
+            for (active in pair.both) {
+                pair.active = active
+                assertFalse(pair.canCompare)
+            }
+            panel.revision = null
+            assertTrue(pair.canCompare)
+        }
+    }
+
+    @Test fun aClosedOrRestartedSearchCannotOpenALatePicture() {
+        val panel = Panel()
+        panel.folder = File("/phone")
+        panel.search = FileActions.Search("jpg")
+        val current = panel.sameList()
+        assertTrue(current())
+        panel.endSearch()
+        assertFalse(current())
+        panel.search = FileActions.Search("jpg")
+        assertFalse(current())
+    }
+
     @Test fun openingAndLeavingARecentKeepsBothLists() {
         val pair = Panels()
         val (left, right) = pair.both

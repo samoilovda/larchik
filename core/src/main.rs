@@ -4,7 +4,7 @@
 //! archiver-core list FILE              stdin: password
 //! archiver-core extract FILE DIR       stdin: password, then "index TAB path" for each entry
 //! archiver-core test FILE              the same, and nothing is written
-//! archiver-core revise SOURCE TARGET   stdin: empty password, then "keep TAB index" or "add TAB path TAB name"
+//! archiver-core revise SOURCE TARGET   stdin: empty password, "version TAB version", then "keep TAB index TAB key" or "add TAB path TAB name"
 //! archiver-core create TARGET LEVEL SIZE   stdin: password, then a path on each line
 //!     Level 0 only stores. SIZE cuts the archive into TARGET.001, TARGET.002 and so on, 0 does not.
 //!

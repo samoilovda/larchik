@@ -38,6 +38,14 @@ internal class Panel {
 
     val listKey get() = archive?.listKey ?: inside?.let { "inside/${it.text}" }
         ?: search?.let { "search/$folder/${it.chips}/${it.text}" } ?: folder?.path.orEmpty()
+    fun sameList(): () -> Boolean {
+        val at = folder
+        val open = archive
+        val query = search
+        val key = listKey
+        return { at == folder && open === archive && query === search && key == listKey }
+    }
+
     val cursors = HashMap<String, Cursor>()
     val grids = HashMap<String, LazyGridState>()
     val lists = HashMap<String, LazyListState>()
@@ -88,6 +96,8 @@ internal class Panels {
     val both = listOf(Panel(), Panel())
     var active by mutableStateOf(both.first())
     val other get() = if (active === both.first()) both.last() else both.first()
+
+    val canCompare get() = both.none { it.start || it.choosing || it.revision != null }
 
     private val needsFolder get() = other.start && (active.start || other === both.last() && !other.home)
     fun visible(split: Boolean) = if (split && !needsFolder) both else listOf(active)

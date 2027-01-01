@@ -69,7 +69,7 @@ internal fun Camera(model: ArchiverModel) {
 
 @Composable
 internal fun ColumnScope.PhotoEditor(model: ArchiverModel, b: Book, at: Int, back: () -> Unit) {
-    val initial = b.list.pages[at]
+    val initial = b.shot ?: b.list.pages[at]
     var page by remember { mutableStateOf(initial) }
     var all by remember { mutableStateOf(false) }
     var flat by remember { mutableStateOf(false) }
@@ -77,7 +77,7 @@ internal fun ColumnScope.PhotoEditor(model: ArchiverModel, b: Book, at: Int, bac
         try {
             val (image, hint) = withContext(Dispatchers.IO) {
                 val image = smallPhoto(initial.file, 1200)
-                image to if (b.shot) image.sheet { ensureActive() } else initial.frame
+                image to if (b.shot != null) image.sheet { ensureActive() } else initial.frame
             }
             page = initial.copy(frame = hint)
             value = image
@@ -85,14 +85,9 @@ internal fun ColumnScope.PhotoEditor(model: ArchiverModel, b: Book, at: Int, bac
         catch (_: Exception) { model.error = model.words(R.string.no_picture); back() }
     }
     fun finish(another: Boolean) {
-        b.list = b.list.edit(at, page, all)
-        b.editing = null
-        b.shot = false
-        if (another) model.documents.capture()
+        model.documents.change(b.list.edit(at, page, all), another)
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        BackButton(back)
-        Text(stringResource(R.string.page, at + 1), Modifier.weight(1f))
+    Bar(stringResource(R.string.page, at + 1), back) {
         if (source != null) {
             Tool(Icons.Outlined.CropFree, stringResource(R.string.doc_whole)) { flat = false; page = page.copy(frame = whole) }
             Tool(Icons.Outlined.RotateRight, stringResource(R.string.doc_right)) { page = page.rotate(90) }
@@ -118,13 +113,15 @@ internal fun ColumnScope.PhotoEditor(model: ArchiverModel, b: Book, at: Int, bac
             FilterChip(page.look == look, { page = page.copy(look = look) }, { Text(stringResource(label)) }, Modifier.padding(horizontal = 3.dp).heightIn(min = 48.dp))
         }
     }
-    Strip {
-        Button({ finish(false) }, enabled = source != null) { Text(stringResource(R.string.install_done)) }
-        if (b.scan && hasCamera()) Action(R.string.doc_more, source != null) { finish(true) }
-        Row(Modifier.heightIn(min = 48.dp).clickable { all = !all }.semantics { selected = all }, verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(all, null, Modifier.padding(8.dp))
-            Text(stringResource(R.string.doc_all))
+    Bottom {
+        Strip {
+            if (b.scan && hasCamera()) Action(R.string.doc_more, source != null) { finish(true) }
+            Row(Modifier.heightIn(min = 48.dp).clickable { all = !all }.semantics { selected = all }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(all, null, Modifier.padding(8.dp))
+                Text(stringResource(R.string.doc_all))
+            }
         }
+        Button({ finish(false) }, Modifier.fillMaxWidth(), enabled = source != null) { Text(stringResource(R.string.install_done)) }
     }
 }
 

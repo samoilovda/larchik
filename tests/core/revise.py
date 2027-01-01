@@ -58,6 +58,12 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         z.writestr(link, "inside")
         z.writestr("AndroidManifest.xml", "<manifest/>")
     source.write_bytes(stream.getvalue())
+    listing = subprocess.run([core, "list", source], input=b"\n", capture_output=True, check=True).stdout.decode().splitlines()
+    version = next(line[2:] for line in listing if line.startswith("V\t"))
+    keys = [line[2:] for line in listing if line.startswith("K\t")]
+    run(source, root / "stale", f"version\t{version}0\nkeep\t0\t{keys[0]}\n", 11)
+    run(source, root / "wrong-name", f"version\t{version}\nkeep\t0\t{keys[0][:-1]}x\n", 11)
+    check(run(source, root / "checked", f"version\t{version}\nkeep\t1\t{keys[1]}\n"))
     text, small = root / "text", root / "small"
     text.write_bytes(b"plain" * 1000)
     small.write_bytes(b"1")
@@ -85,6 +91,11 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
                              (next_c + 42, bytes(4), 9)]:
         source.write_bytes(original[:at] + change + original[at + len(change):])
         run(source, root / "bad", "", code)
+    data = bytearray(original)
+    data[34] ^= 1
+    source.write_bytes(data)
+    run(source, root / "damaged", "keep\t0\n", 12)
+    check(run(source, root / "without-damage", "keep\t1\n"))
     data = bytearray(original)
     data[8] = data[c + 10] = 123
     source.write_bytes(data)

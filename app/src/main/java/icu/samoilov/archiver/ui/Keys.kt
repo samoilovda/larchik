@@ -29,7 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-internal enum class Screen { Files, Recent, Archive, Hits, Pictures, Pdf, Text, Blocked }
+internal enum class Screen { Files, Recent, Archive, Hits, Pictures, Pdf, Text, Editor, Blocked }
 internal enum class Command {
     Left, Right, Up, Down, Home, End, PageUp, PageDown, Open, Toggle, All, Switch, Parent, CopyAcross, MoveAcross,
     Copy, Cut, Paste, Rename, Delete, Find, ComparePanels, NextMatch, PreviousMatch, NewFolder, Escape, List, Ignore;
@@ -47,9 +47,10 @@ internal fun command(
     val archive = screen == Screen.Archive
     val action = when {
         plain && code == KEYCODE_ESCAPE -> Command.Escape
+        screen == Screen.Editor -> null
         screen == Screen.Text && ctrl && !shift && !alt && code == KEYCODE_F -> Command.Find
         screen == Screen.Text && field && enter && !ctrl && !alt -> if (shift) Command.PreviousMatch else Command.NextMatch
-        ctrl && !shift && !alt && both && (files || archive) && code == KEYCODE_D -> Command.ComparePanels
+        ctrl && !shift && !alt && both && !revising && (files || archive) && code == KEYCODE_D -> Command.ComparePanels
         field -> if (plain && (enter || code == KEYCODE_DPAD_DOWN)) Command.List else null
         button && plain && (enter || code == KEYCODE_SPACE || code in KEYCODE_DPAD_UP..KEYCODE_DPAD_RIGHT) -> null
         screen == Screen.Pictures -> when {
@@ -384,6 +385,7 @@ internal fun Modifier.keyboard(model: ArchiverModel, keys: Keys, both: Boolean, 
 }
 
 private fun Keys.execute(model: ArchiverModel, action: Command, shift: Boolean, both: Boolean, screen: Screen) = with(model) {
+    if (screen == Screen.Editor) { back(); return }
     if (viewing != null) {
         if (screen == Screen.Text) text?.invoke(action)
         else if (action == Command.Escape) back()

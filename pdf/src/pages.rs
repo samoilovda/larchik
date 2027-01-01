@@ -95,13 +95,15 @@ fn pages(doc: &mut Document) -> Result<Vec<Page>> {
     Ok(pages)
 }
 
-pub fn load(path: &str, left: &mut usize) -> Result<(Document, Vec<Page>)> {
+pub fn load(path: &str, left: &mut usize) -> Result<(Document, Vec<Page>, bool)> {
     let file = File::open(path)?;
     let len = file.metadata()?.len();
     if len > *left as u64 { return Err(LARGE); }
     let mut bytes = Vec::with_capacity(len as usize);
     file.take(*left as u64 + 1).read_to_end(&mut bytes)?;
     *left = left.checked_sub(bytes.len()).ok_or(LARGE)?;
+    // The lenient parser can rebuild a page tree even from half a file.
+    if !bytes.windows(5).rev().any(|s| s == b"%%EOF") { return Err(Fail::Pdf); }
     let options = LoadOptions { strict: false, ..LoadOptions::with_max_decompressed_size(STREAM) };
     let mut doc = Document::load_mem_with_options(&bytes, options)?;
     drop(bytes);
@@ -127,21 +129,69 @@ pub fn load(path: &str, left: &mut usize) -> Result<(Document, Vec<Page>)> {
         *left = left.checked_sub(size).ok_or(LARGE)?;
     }
     let pages = pages(&mut doc)?;
-    Ok((doc, pages))
+    let signed = prepare(&mut doc)?;
+    Ok((doc, pages, signed))
+}
+
+fn signature<'a>(doc: &'a Document, mut field: &'a Dictionary) -> Result<bool> {
+    let mut seen = HashSet::new();
+    loop {
+        if field.has(b"FT") {
+            return Ok(field.get_deref(b"FT", doc)?.as_name()? == b"Sig");
+        }
+        let Ok(parent) = field.get(b"Parent") else { return Ok(false) };
+        let id = parent.as_reference()?;
+        if !seen.insert(id) { return Err(Fail::Pdf); }
+        field = doc.get_dictionary(id)?;
+    }
+}
+
+// Fields and actions may be inline, indirect or shared by several widgets.
+fn prepare(doc: &mut Document) -> Result<bool> {
+    let base = doc.catalog()?.get_deref(b"URI", doc).and_then(Object::as_dict)
+        .and_then(|d| d.get_deref(b"Base", doc)).and_then(Object::as_str)
+        .ok().and_then(|s| std::str::from_utf8(s).ok()).map(str::to_owned);
+    let mut signed = doc.catalog_mut()?.remove(b"Perms").is_some();
+    let ids: Vec<_> = doc.objects.iter().filter_map(|(&id, obj)|
+        matches!(obj, Object::Dictionary(_) | Object::Array(_)).then_some(id)).collect();
+    for id in ids {
+        let mut object = doc.objects.remove(&id).ok_or(Fail::Pdf)?;
+        let mut stack = vec![&mut object];
+        while let Some(value) = stack.pop() {
+            let dict = match value {
+                Object::Array(values) => { stack.extend(values); continue; }
+                Object::Dictionary(dict) => dict,
+                _ => continue,
+            };
+            signed |= dict.has_type(b"Sig") || dict.get_deref(b"FT", doc).and_then(Object::as_name).is_ok_and(|s| s == b"Sig");
+            if dict.has(b"V") && signature(doc, dict)? {
+                dict.remove(b"V");
+            }
+            if let Some(base) = &base
+                && dict.get_deref(b"S", doc).and_then(Object::as_name).is_ok_and(|s| s == b"URI")
+                && let Ok(bytes) = dict.get_deref(b"URI", doc).and_then(Object::as_str)
+                && let Ok(link) = std::str::from_utf8(bytes)
+                && let Some(url) = crate::uri::resolve(base, link)
+            {
+                dict.set("URI", Object::string_literal(url));
+            }
+            stack.extend(dict.iter_mut().map(|(_, v)| v));
+        }
+        doc.set_object(id, object);
+    }
+    Ok(signed)
 }
 
 pub fn info(path: &str) -> Result<()> {
     let mut left = TOTAL;
-    let (doc, pages) = load(path, &mut left)?;
+    let (doc, pages, signed) = load(path, &mut left)?;
     let catalog = doc.catalog()?;
     let form = catalog.has(b"AcroForm");
     let outline = catalog.has(b"Outlines");
-    let mut signed = catalog.has(b"Perms");
     let mut files = catalog.has(b"AF") || catalog.get_deref(b"Names", &doc).and_then(Object::as_dict)
         .is_ok_and(|names| names.has(b"EmbeddedFiles"));
     for object in doc.objects.values() {
         if let Ok(dict) = object.as_dict() {
-            signed |= dict.has_type(b"Sig") || dict.get(b"FT").and_then(Object::as_name).is_ok_and(|s| s == b"Sig");
             files |= dict.get(b"Subtype").and_then(Object::as_name).is_ok_and(|s| s == b"FileAttachment");
         } else if let Object::Stream(stream) = object {
             files |= stream.dict.has_type(b"EmbeddedFile");

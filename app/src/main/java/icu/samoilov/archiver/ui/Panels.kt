@@ -66,7 +66,7 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
         if (both) item(R.string.one_panel, Icons.Outlined.CropSquare) { model.split(false) }
     })
     val menu: @Composable MoreScope.() -> Unit = {
-        if (both && panels.none { it.start }) item(R.string.compare_panels, Icons.Outlined.CompareArrows, model::compare)
+        if (both && model.adding == null && model.panels.canCompare) item(R.string.compare_panels, Icons.Outlined.CompareArrows, model::compare)
     }
     val switch = @Composable {
         if (both && active.selected.isNotEmpty() && model.actions.carried == null) {

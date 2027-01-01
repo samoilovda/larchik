@@ -5,15 +5,27 @@ import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.SecureDirectoryStream
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 import java.util.zip.CRC32
+
+/** Neither the number of a file nor its ctime: on shared storage Android hands out new ones when memory runs low. */
+data class FileStamp(val size: Long, val modified: FileTime)
+
+internal fun File.stamp(info: BasicFileAttributes = Files.readAttributes(toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)) =
+    FileStamp(info.size(), info.lastModifiedTime())
 
 /**
  * Moves, copies and renames what people keep on the phone. An archive can be made again, these
@@ -57,24 +69,30 @@ object Disk {
         true
     } catch (_: AtomicMoveNotSupportedException) { false }
 
-    private class Item(val source: File, val path: String, val folder: Boolean, val size: Long, val modified: Long)
-
-    /** Folders before what is in them. A folder that cannot be read is an error: taken for an empty one, it would be lost. */
-    private fun scan(file: File, path: String = ""): List<Item> {
-        val about = attributes(file)
-        if (!about.isDirectory && !about.isRegularFile) throw IOException("${file.name}: not a file")
-        val item = Item(file, path, about.isDirectory, if (about.isDirectory) 0 else about.size(), about.lastModifiedTime().toMillis())
-        if (!item.folder) return listOf(item)
-        val inside = file.listFiles() ?: throw IOException("${file.name}: cannot be read")
-        return listOf(item) + inside.sorted().flatMap { scan(it, if (path.isEmpty()) it.name else "$path/${it.name}") }
+    private class Item(val source: File, val path: String, info: BasicFileAttributes) {
+        val folder = info.isDirectory
+        val stamp = source.stamp(info)
+        val modified get() = stamp.modified.toMillis()
+        var copied = 0L
     }
 
-    fun size(sources: List<File>): Long = sources.sumOf { source -> scan(source).sumOf { it.size } }
+    /** Folders before what is in them. A folder that cannot be read is an error: taken for an empty one, it would be lost. */
+    private suspend fun scan(file: File, items: MutableList<Item>? = null, path: String = ""): Long {
+        currentCoroutineContext().ensureActive()
+        val about = attributes(file)
+        if (!about.isDirectory && !about.isRegularFile) throw IOException("${file.name}: not a file")
+        items?.add(Item(file, path, about))
+        if (!about.isDirectory) return about.size()
+        val inside = file.listFiles() ?: throw IOException("${file.name}: cannot be read")
+        return inside.sorted().sumOf { scan(it, items, if (path.isEmpty()) it.name else "$path/${it.name}") }
+    }
+
+    suspend fun size(sources: List<File>): Long = sources.sumOf { scan(it) }
 
     /** Folders of [sources] that have a namesake in [into]: they can become one, or stay two. */
     fun namesakes(sources: List<File>, into: File): List<String> = sources.filter { merges(it, into.resolve(it.name)) }.map { it.name }
 
-    private fun merges(source: File, target: File) = there(target) && attributes(source).isDirectory && attributes(target).isDirectory && !Files.isSameFile(source.toPath(), target.toPath())
+    private fun merges(source: File, target: File, info: BasicFileAttributes = attributes(source)) = there(target) && info.isDirectory && attributes(target).isDirectory && !Files.isSameFile(source.toPath(), target.toPath())
 
     /** What goes where when folders become one. Nothing gives way: of two different files with one name both stay. */
     private class Plan {
@@ -82,20 +100,21 @@ object Disk {
         /** Files that are there already, to the last byte. */
         val same = mutableListOf<Pair<Item, File>>()
         /** Folders whose contents went on their own, the outer ones first. */
-        val folders = mutableListOf<Pair<File, File>>()
+        val folders = mutableListOf<Pair<Item, File>>()
     }
 
     private suspend fun plan(source: File, into: File, merge: Boolean, plan: Plan) {
         currentCoroutineContext().ensureActive()
         val target = into.resolve(source.name)
+        val info = if (merge) attributes(source) else null
         when {
-            merge && merges(source, target) -> {
-                plan.folders += source to target
+            info != null && merges(source, target, info) -> {
+                plan.folders += Item(source, "", info) to target
                 (source.listFiles() ?: throw IOException("${source.name}: cannot be read")).sorted().forEach { plan(it, target, true, plan) }
             }
             else -> {
                 // Looked at before the comparison: a change after it shows.
-                val item = if (merge && attributes(source).isRegularFile && there(target)) scan(source).single() else null
+                val item = if (info?.isRegularFile == true && there(target)) Item(source, "", info) else null
                 if (item != null && same(source, target)) plan.same += item to target else plan.moves += source to into
             }
         }
@@ -108,7 +127,7 @@ object Disk {
         return at
     }
 
-    private suspend fun same(a: File, b: File): Boolean {
+    internal suspend fun same(a: File, b: File): Boolean {
         val (one, two) = attributes(a) to attributes(b)
         if (!one.isRegularFile || !two.isRegularFile || one.size() != two.size() || Files.isSameFile(a.toPath(), b.toPath())) return false
         a.inputStream().use { first -> b.inputStream().use { second ->
@@ -161,17 +180,27 @@ object Disk {
                 if (moveAtOnce(source, target)) { if (folder) movedFolder(source, target); changed(source, target); if (source in sources) done += target; continue }
             }
             // One by one: after a cancel each is either here or there, whole.
-            val items = scan(source)
+            val items = mutableListOf<Item>()
+            scan(source, items)
             val place = part.resolve("$number")
             if (!place.mkdirs()) throw IOException("${into.name}: cannot be written")
             val made = place.resolve(source.name)
+            fun staged(item: Item) = if (item.path.isEmpty()) made else made.resolve(item.path)
             for (item in items) {
-                val target = if (item.path.isEmpty()) made else made.resolve(item.path)
+                currentCoroutineContext().ensureActive()
+                val target = staged(item)
                 if (item.folder) { if (!target.mkdir()) throw IOException("${item.source.name}: cannot be written") }
                 else copyFile(item, target, check = !keep) { copied += it; progress(copied) }
             }
             // A folder changes its date with every file put into it.
-            items.asReversed().filter { it.folder }.forEach { (if (it.path.isEmpty()) made else made.resolve(it.path)).setLastModified(it.modified) }
+            for (item in items.asReversed()) {
+                currentCoroutineContext().ensureActive()
+                val file = staged(item)
+                if (item.folder) {
+                    if (!attributes(file).isDirectory) throw IOException(item.path)
+                    file.setLastModified(item.modified)
+                } else if (!keep && (!attributes(file).isRegularFile || file.length() != item.copied)) throw IOException(item.path)
+            }
             val target = free(into, source.name, folder)
             if (!moveAtOnce(made, target)) throw IOException("${into.name}: cannot be written")
             if (source in sources) done += target
@@ -187,9 +216,10 @@ object Disk {
                 if (!stillThere || !remove(listOf(item))) left += item.source.name else changed(item.source, target)
             }
             // Only empty ones go: whatever came meanwhile keeps its folder.
-            for ((source, target) in plan.folders.asReversed()) {
+            for ((item, target) in plan.folders.asReversed()) {
+                val source = item.source
                 currentCoroutineContext().ensureActive()
-                if (source.delete()) movedFolder(source, target) else if (source.name !in left) left += source.name
+                if (removeFolder(item)) movedFolder(source, target) else if (source.name !in left) left += source.name
             }
         }
         return Done(done, left)
@@ -199,22 +229,26 @@ object Disk {
         val buffer = ByteArray(1 shl 20)
         val sum = CRC32()
         var size = 0L
-        item.source.inputStream().use { input ->
-            target.outputStream().use { output ->
+        Files.newInputStream(item.source.toPath(), LinkOption.NOFOLLOW_LINKS).use { input ->
+            FileChannel.open(target.toPath(), CREATE_NEW, WRITE).use { output ->
+                val block = ByteBuffer.wrap(buffer)
                 while (true) {
                     currentCoroutineContext().ensureActive()
                     val count = input.read(buffer)
                     if (count < 0) break
-                    output.write(buffer, 0, count)
+                    block.clear().limit(count)
+                    while (block.hasRemaining()) { currentCoroutineContext().ensureActive(); output.write(block) }
                     sum.update(buffer, 0, count)
                     size += count
                     progress(count.toLong())
                 }
                 // The original goes next, so the copy has to be on the card and not on its way there.
-                if (check) output.fd.sync()
+                if (check) output.force(true)
             }
         }
+        target.setLastModified(item.modified)
         if (check) {
+            item.copied = target.length()
             val copy = CRC32()
             target.inputStream().use { input ->
                 while (true) {
@@ -224,17 +258,30 @@ object Disk {
                     copy.update(buffer, 0, count)
                 }
             }
-            if (target.length() != size || copy.value != sum.value) throw IOException("${item.source.name}: the copy differs")
+            if (item.copied != size || copy.value != sum.value) throw IOException("${item.source.name}: the copy differs")
         }
-        target.setLastModified(item.modified)
     }
 
+    // deleteDirectory refuses a file even if it appeared after the last stat.
+    private fun removeFolder(item: Item): Boolean = try {
+        val path = item.source.toPath()
+        Files.newDirectoryStream(path.parent).use { parent ->
+            if (parent !is SecureDirectoryStream<Path> || !item.folder) return@use false
+            parent.deleteDirectory(path.fileName)
+            true
+        }
+    } catch (_: IOException) { false }
+
     /** Only what has been copied, and only if it is still the same: files that came meanwhile stay, and so do their folders. */
-    private fun remove(items: List<Item>): Boolean {
+    private suspend fun remove(items: List<Item>): Boolean {
         var all = true
         for (item in items.asReversed()) {
-            val same = item.folder || try { attributes(item.source).let { it.size() == item.size && it.lastModifiedTime().toMillis() == item.modified } } catch (_: IOException) { false }
-            if (!same || !item.source.delete()) all = false
+            currentCoroutineContext().ensureActive()
+            val gone = if (item.folder) removeFolder(item) else try {
+                val now = attributes(item.source)
+                now.isRegularFile && item.source.stamp(now) == item.stamp && item.source.delete()
+            } catch (_: IOException) { false }
+            if (!gone) all = false
         }
         return all
     }

@@ -15,7 +15,6 @@
     <string name="doc_scan_name">Скан %1$s.pdf</string>
     <string name="doc_loss">В новом файле могут пропасть %1$s.</string>
     <string name="doc_forms">формы</string>
-    <string name="doc_signatures">электронные подписи</string>
     <string name="doc_outline">закладки</string>
     <string name="doc_attachments">вложения</string>
     <string name="doc_small">Меньше размер</string>
@@ -58,7 +57,7 @@
     <string name="doc_sign">Подписать</string>
     <string name="doc_ink">Это картинка с подписью, а не электронная подпись.</string>
     <string name="doc_draw">Нарисовать</string>
-    <string name="doc_field">Нарисуйте подпись</string>
+    <string name="doc_field">Нарисуй подпись</string>
     <string name="doc_import">Из картинки</string>
     <string name="doc_type">Текст</string>
     <string name="doc_clear">Очистить</string>
@@ -69,7 +68,7 @@
     <string name="doc_saved">Сохранённая подпись</string>
     <string name="doc_place">Поставить подпись</string>
     <string name="doc_delete_ink">Убрать подпись</string>
-    <string name="doc_resize">Тяните за угол, чтобы изменить размер</string>
+    <string name="doc_resize">Тяни за угол, чтобы изменить размер</string>
     <string name="doc_bigger">Увеличить</string>
     <string name="doc_smaller">Уменьшить</string>
     <string name="doc_previous_page">Предыдущая страница</string>

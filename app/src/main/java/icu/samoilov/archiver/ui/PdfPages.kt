@@ -2,7 +2,6 @@ package icu.samoilov.archiver.ui
 
 import android.graphics.pdf.PdfRenderer
 import android.util.LruCache
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -12,6 +11,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.*
@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -31,6 +32,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.window.Dialog
 import icu.samoilov.archiver.*
@@ -70,21 +72,17 @@ internal fun MoreScope.DocumentActions(model: ArchiverModel) {
 internal fun DocumentEditor(model: ArchiverModel, b: Book) {
     val docs = model.documents
     val at = b.editing
-    fun back() {
-        if (at == null) docs.drop()
-        else {
-            if (b.shot) b.list = b.list.undo()
-            b.shot = false
-            b.editing = null
-            if (b.list.pages.isEmpty()) docs.drop()
-        }
-    }
-    BackHandler(model.busy == null, ::back)
+    if (b.dropping) AlertDialog(
+        onDismissRequest = { b.dropping = false },
+        title = { Text(stringResource(R.string.drop_question)) },
+        confirmButton = { TextButton({ docs.drop(b) }) { Text(stringResource(R.string.drop_changes)) } },
+        dismissButton = { TextButton({ b.dropping = false }) { Text(stringResource(R.string.cancel)) } },
+    )
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.safeDrawingPadding().imePadding()) {
+        Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).imePadding()) {
             when {
                 b.sign -> Signing(model, b)
-                at != null -> key(at, b.list.pages[at].file) { PhotoEditor(model, b, at, ::back) }
+                at != null -> key(at, b.shot) { PhotoEditor(model, b, at, docs::back) }
                 else -> PageGrid(model, b)
             }
         }
@@ -92,9 +90,23 @@ internal fun DocumentEditor(model: ArchiverModel, b: Book) {
 }
 
 @Composable
+internal fun Draft(model: ArchiverModel) {
+    val docs = model.documents
+    val b = docs.draft ?: return
+    if (model.busy != null || docs.book != null) return
+    val count = b.list.pages.size
+    AlertDialog(
+        onDismissRequest = { docs.draft = null },
+        title = { Text(pluralStringResource(R.plurals.doc_draft, count, count)) },
+        confirmButton = { TextButton({ docs.resume(b) }) { Text(stringResource(R.string.doc_continue)) } },
+        dismissButton = { TextButton({ docs.drop(b) }) { Text(stringResource(R.string.doc_delete)) } },
+    )
+}
+
+@Composable
 internal fun Strip(content: @Composable RowScope.() -> Unit) {
     val tall = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() >= 560.dp }
-    if (tall) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp), itemVerticalAlignment = Alignment.CenterVertically, content = content)
+    if (tall && !largeText()) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp), itemVerticalAlignment = Alignment.CenterVertically, content = content)
     else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically, content = content)
 }
@@ -124,7 +136,6 @@ internal fun SaveBook(b: Book, pages: List<DocPage>, close: () -> Unit, save: (S
     var name by remember { mutableStateOf(initial) }
     val info = remember(pages) { pages.map { it.file }.distinct().mapNotNull { b.info[it] } }
     val risks = listOfNotNull(
-        if (info.any { it.signed }) stringResource(R.string.doc_signatures) else null,
         if (info.any { it.form }) stringResource(R.string.doc_forms) else null,
         if (info.any { it.outline }) stringResource(R.string.doc_outline) else null,
         if (info.any { it.attachments }) stringResource(R.string.doc_attachments) else null,
@@ -141,6 +152,7 @@ internal fun SaveBook(b: Book, pages: List<DocPage>, close: () -> Unit, save: (S
                 }
             }
         }
+        if (info.any { it.signed }) Text(stringResource(R.string.doc_signatures), color = MaterialTheme.colorScheme.error)
         if (risks.isNotEmpty()) Text(stringResource(R.string.doc_loss, risks.joinToString(", ")), color = MaterialTheme.colorScheme.error)
         val base = name.trim().let { if (it.endsWith(".pdf", true)) it.dropLast(4) else it }
         Button({ close(); save(base + ".pdf") }, Modifier.fillMaxWidth(), enabled = Storage.goodName(base) && Storage.safe(base) == base) { Text(stringResource(R.string.save)) }
@@ -202,11 +214,9 @@ private fun ColumnScope.PageGrid(model: ArchiverModel, b: Book) {
         picker.launch(arrayOf(if (document) "application/pdf" else "image/*"))
     }
     val camera = b.scan && hasCamera()
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        BackButton { docs.drop() }
-        Text(if (selected.isEmpty()) stringResource(R.string.doc_pages) else stringResource(R.string.picked, selected.size),
-            Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased())
-        if (list.canUndo) Tool(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.doc_undo)) { b.list = list.undo() }
+    val title = if (selected.isEmpty()) stringResource(R.string.doc_pages) else stringResource(R.string.picked, selected.size)
+    Bar(title, docs::back) {
+        if (list.canUndo) Tool(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.doc_undo)) { docs.change(list.undo()) }
         if (!b.scan) Tool(Icons.Outlined.SelectAll, stringResource(if (selected.size == count) R.string.drop_picked else R.string.pick_all)) {
             selected = if (selected.size == count) emptySet() else pages.indices.toSet()
         }
@@ -221,9 +231,9 @@ private fun ColumnScope.PageGrid(model: ArchiverModel, b: Book) {
         }
     }
     if (selected.isNotEmpty()) Strip {
-        Tool(Icons.Outlined.RotateLeft, stringResource(R.string.doc_left)) { b.list = list.rotate(selected, -90) }
-        Tool(Icons.Outlined.RotateRight, stringResource(R.string.doc_right)) { b.list = list.rotate(selected, 90) }
-        Tool(Icons.Outlined.DeleteOutline, stringResource(R.string.doc_remove)) { b.list = list.remove(selected) }
+        Tool(Icons.Outlined.RotateLeft, stringResource(R.string.doc_left)) { docs.change(list.rotate(selected, -90)) }
+        Tool(Icons.Outlined.RotateRight, stringResource(R.string.doc_right)) { docs.change(list.rotate(selected, 90)) }
+        Tool(Icons.Outlined.DeleteOutline, stringResource(R.string.doc_remove)) { docs.change(list.remove(selected)) }
         Action(R.string.doc_move) { position = true }
     }
     val thumbnails = remember { Thumbnails() }
@@ -261,7 +271,7 @@ private fun ColumnScope.PageGrid(model: ArchiverModel, b: Book) {
                     change.consume()
                     if (!change.pressed) {
                         val i = item.index
-                        dest?.takeIf { it != i }?.let { b.list = list.move(if (i in selected) selected else setOf(i), it) }
+                        dest?.takeIf { it != i }?.let { docs.change(list.move(if (i in selected) selected else setOf(i), it)) }
                         break
                     }
                     drag = change.position - Offset(0f, pad.toFloat())
@@ -298,21 +308,31 @@ private fun ColumnScope.PageGrid(model: ArchiverModel, b: Book) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.DragIndicator, stringResource(R.string.doc_drag), Modifier.size(48.dp).padding(12.dp))
                     Text((i + 1).toString(), Modifier.weight(1f), maxLines = 1,
-                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased())
+                        style = MaterialTheme.typography.bodyLarge, autoSize = TextAutoSize.StepBased(10.sp, 16.sp))
                     More {
-                        if (i > 0) item(R.string.doc_earlier, Icons.Outlined.ArrowUpward) { b.list = list.move(setOf(i), i - 1) }
-                        if (i < pages.lastIndex) item(R.string.doc_later, Icons.Outlined.ArrowDownward) { b.list = list.move(setOf(i), i + 1) }
+                        if (i > 0) item(R.string.doc_earlier, Icons.Outlined.ArrowUpward) { docs.change(list.move(setOf(i), i - 1)) }
+                        if (i < pages.lastIndex) item(R.string.doc_later, Icons.Outlined.ArrowDownward) { docs.change(list.move(setOf(i), i + 1)) }
                         if (page.number == 0) item(R.string.doc_edit, Icons.Outlined.Crop) { b.editing = i }
                         if (camera) item(R.string.doc_retake, Icons.Outlined.PhotoCamera) { docs.capture(i) }
-                        item(R.string.doc_remove, Icons.Outlined.DeleteOutline) { b.list = list.remove(setOf(i)) }
+                        item(R.string.doc_remove, Icons.Outlined.DeleteOutline) { docs.change(list.remove(setOf(i))) }
                     }
                 }
             }
         }
     }
-    Strip {
-        if (camera) Action(R.string.doc_more) { docs.capture() }
-        Button({ saving = pages }, enabled = pages.isNotEmpty()) { Text(stringResource(if (b.scan) R.string.install_done else R.string.doc_save)) }
+    Bottom {
+        val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 700.dp }
+        val more = @Composable { m: Modifier -> OutlinedButton({ docs.capture() }, m) { Text(stringResource(R.string.doc_more)) } }
+        val save = @Composable { m: Modifier ->
+            Button({ saving = pages }, m, enabled = pages.isNotEmpty()) {
+                Text(stringResource(if (b.scan) R.string.install_done else R.string.doc_save))
+            }
+        }
+        if (wide && camera) Buttons(more, save)
+        else {
+            if (camera) more(Modifier.fillMaxWidth())
+            save(Modifier.fillMaxWidth())
+        }
     }
     saving?.let { output -> SaveBook(b, output, { saving = null }) { docs.write(it, output) } }
     if (position) SheetDialog({ position = false }) {
@@ -321,7 +341,7 @@ private fun ColumnScope.PageGrid(model: ArchiverModel, b: Book) {
         OutlinedTextField(text, { text = it.filter(Char::isDigit).take(6) }, singleLine = true,
             label = { Text(stringResource(R.string.page_number, max)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
         val n = text.toIntOrNull()?.takeIf { it in 1..max }
-        Action(R.string.ok, n != null) { position = false; b.list = list.move(selected, n!! - 1) }
+        Action(R.string.ok, n != null) { position = false; docs.change(list.move(selected, n!! - 1)) }
         Action(R.string.cancel) { position = false }
     }
 }
