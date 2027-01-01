@@ -26,23 +26,23 @@ impl Read for Counted {
 type Source = BufReader<Counted>;
 
 /// Zstandard files may be several frames in a row.
-struct Zstd {
-    frame: Option<StreamingDecoder<Source, ruzstd::decoding::FrameDecoder>>,
+struct Zstd<S: BufRead> {
+    frame: Option<StreamingDecoder<S, ruzstd::decoding::FrameDecoder>>,
     limit: u64,
 }
 
-impl Zstd {
-    fn new(source: Source) -> io::Result<Self> {
+impl<S: BufRead> Zstd<S> {
+    fn new(source: S) -> io::Result<Self> {
         let limit = memory_limit_kb() as u64 * 1024;
         Ok(Self { frame: Some(Self::frame(source, limit)?), limit })
     }
 
-    fn frame(source: Source, limit: u64) -> io::Result<StreamingDecoder<Source, ruzstd::decoding::FrameDecoder>> {
+    fn frame(source: S, limit: u64) -> io::Result<StreamingDecoder<S, ruzstd::decoding::FrameDecoder>> {
         StreamingDecoder::new_with_max_window_size(source, limit).map_err(io::Error::other)
     }
 }
 
-impl Read for Zstd {
+impl<S: BufRead> Read for Zstd<S> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         while let Some(frame) = &mut self.frame {
             let count = frame.read(buf)?;
@@ -87,11 +87,29 @@ type Unpacked = (Box<dyn Read>, Rc<Cell<u64>>);
 
 fn unpacked(file: File) -> Result<Unpacked, Fail> {
     let count = Rc::new(Cell::new(0));
-    let mut source = BufReader::with_capacity(256 * 1024, Counted { file, count: count.clone() });
+    let source: Source = BufReader::with_capacity(256 * 1024, Counted { file, count: count.clone() });
+    let data = decoder(source)?;
+    // The tar reader asks for small pieces, and a decoder call for each is slow.
+    Ok((Box::new(BufReader::with_capacity(64 * 1024, data)), count))
+}
+
+/// How a stream is compressed, by its first bytes; gzip and bzip2 need little memory, the others much.
+pub fn compression(head: &[u8]) -> Option<bool> {
+    if head.starts_with(&[0x1F, 0x8B]) || head.starts_with(b"BZh") {
+        Some(false)
+    } else if [&b"\xFD7zXZ\0"[..], &[0x28, 0xB5, 0x2F, 0xFD], &[0x5D, 0, 0]].iter().any(|magic| head.starts_with(magic)) {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// Unpacks what is compressed and passes the rest as it is.
+pub fn decoder<'a>(mut source: impl BufRead + 'a) -> Result<Box<dyn Read + 'a>, Fail> {
     let head = source.fill_buf()?;
     let limit = memory_limit_kb().min(u32::MAX as usize - 1) as u32;
     let foreign = |error: io::Error| Fail::Foreign(error.to_string());
-    let data: Box<dyn Read> = if head.starts_with(&[0x1F, 0x8B]) {
+    Ok(if head.starts_with(&[0x1F, 0x8B]) {
         Box::new(flate2::bufread::MultiGzDecoder::new(source))
     } else if head.starts_with(b"BZh") {
         Box::new(bzip2::bufread::MultiBzDecoder::new(source))
@@ -103,13 +121,11 @@ fn unpacked(file: File) -> Result<Unpacked, Fail> {
         Box::new(LzmaReader::new_mem_limit(source, limit, None).map_err(foreign)?)
     } else {
         Box::new(source)
-    };
-    // The tar reader asks for small pieces, and a decoder call for each is slow.
-    Ok((Box::new(BufReader::with_capacity(64 * 1024, data)), count))
+    })
 }
 
 /// Old tars have no signature, but every header has a sum.
-fn is_tar(head: &[u8]) -> bool {
+pub fn is_tar(head: &[u8]) -> bool {
     if head.len() < 512 || head[0] == 0 {
         return false;
     }
@@ -118,7 +134,7 @@ fn is_tar(head: &[u8]) -> bool {
     u32::from_str_radix(&digits, 8) == Ok(sum)
 }
 
-fn kind(entry: &tar::Entry<Box<dyn Read>>) -> Kind {
+pub fn kind<R: Read>(entry: &tar::Entry<R>) -> Kind {
     match entry.header().entry_type() {
         EntryType::Directory => Kind::Folder,
         EntryType::Regular | EntryType::Continuous | EntryType::GNUSparse if entry.path_bytes().ends_with(b"/") => Kind::Folder,
@@ -127,7 +143,7 @@ fn kind(entry: &tar::Entry<Box<dyn Read>>) -> Kind {
     }
 }
 
-fn declared(entry: &mut tar::Entry<Box<dyn Read>>, name: &[u8]) -> bool {
+pub fn declared<R: Read>(entry: &mut tar::Entry<R>, name: &[u8]) -> bool {
     match entry.pax_extensions() {
         Ok(Some(mut fields)) => fields.any(|field| field.is_ok_and(|f| f.key_bytes() == b"path" && f.value_bytes() == name)),
         _ => false,
