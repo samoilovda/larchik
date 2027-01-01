@@ -4,6 +4,15 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+# The same code twice: a program, and for the addon on Android a library, liblink.so. See native/build-link.sh.
+[lib]
+name = "link"
+doctest = false
+
+[[bin]]
+name = "larchik-link"
+path = "src/main.rs"
+
 # No async runtime, no JSON and no HTTP crate: what the protocol needs of them is small, and here every length has a bound.
 [dependencies]
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

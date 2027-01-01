@@ -3,7 +3,7 @@
 The stranger is written from the text of the protocol (github.com/localsend/protocol) and docs/link.md, and shares no code
 with the program. Its certificate is one the program made, since the standard library of Python cannot make any.
 """
-import base64, hashlib, json, os, queue, random, re, shutil, socket, ssl, struct, subprocess, threading, time
+import base64, hashlib, json, os, queue, random, re, shutil, socket, ssl, struct, subprocess, sys, threading, time
 
 GROUP = "224.0.0.167"
 API = "/api/localsend/v2"
@@ -33,8 +33,8 @@ class Rig:
         os.makedirs(folder)
         self.group = random.randint(20000, 50000)
 
-    def link(self, name, start=True, home=None, folder=None, kind="desktop", **limits):
-        one = Link(self, name, home or f"{self.folder}/{name}.home", folder or f"{self.folder}/at {name}", kind, {**LIMITS, "group": self.group, **limits})
+    def link(self, name, start=True, home=None, folder=None, kind="desktop", library=False, **limits):
+        one = Link(self, name, home or f"{self.folder}/{name}.home", folder or f"{self.folder}/at {name}", kind, library, {**LIMITS, "group": self.group, **limits})
         self.all.append(one)
         if start:
             one.start()
@@ -62,10 +62,12 @@ class Rig:
 class Link:
     """One program and what it said."""
 
-    def __init__(self, rig, name, home, folder, kind, limits):
+    def __init__(self, rig, name, home, folder, kind, library, limits):
         self.name, self.home, self.folder, self.kind = name, home, folder, kind
         env = {**os.environ, "LARCHIK_LINK_TEST": ",".join(f"{k}={v}" for k, v in limits.items())}
-        self.process = subprocess.Popen([rig.program, "run", home, folder], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        here = os.path.dirname(os.path.abspath(__file__))
+        program = [sys.executable, "-B", f"{here}/host.py", f"{os.path.dirname(rig.program)}/liblink.dylib"] if library else [rig.program]
+        self.process = subprocess.Popen([*program, "run", home, folder], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         self.lines, self.said, self.more = [], 0, threading.Condition()
         threading.Thread(target=self._read, daemon=True).start()
 
@@ -163,6 +165,14 @@ class Link:
                 path = f"{base}/{name}"
                 found[os.path.relpath(path, self.folder)] = open(path, "rb").read() if os.path.isfile(path) else None
         return found
+
+    def give(self, token, path=None):
+        """The app opens a file, or says that it cannot."""
+        self.say("given", token, *([path] if path else []))
+
+    def files(self):
+        """How many it has open, sockets and all else."""
+        return len(re.findall(r"^f", subprocess.run(["lsof", "-nP", "-a", "-p", str(self.process.pid), "-d", "0-9999", "-Ff"], capture_output=True, text=True).stdout, flags=re.M))
 
     def memory(self):
         return int(subprocess.run(["ps", "-o", "rss=", "-p", str(self.process.pid)], capture_output=True, text=True).stdout) * 1024

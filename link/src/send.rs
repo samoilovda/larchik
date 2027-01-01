@@ -9,10 +9,11 @@ use crate::net::is_local;
 use crate::say;
 use crate::time;
 use crate::tls::{Print, is_stranger};
+use crate::wanted::Ticket;
 use crate::wire::{Line, is_late};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, ErrorKind, Read, Write};
+use std::io::{self, BufRead, ErrorKind, Read, Seek, Write};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -92,8 +93,21 @@ pub fn tell_cancel(app: &App, to: &Target, session: &str) {
     drop(said);
 }
 
+/// What the person chose, as the app says it.
+pub enum Chosen {
+    /// A file or a folder we look at ourselves.
+    Path(PathBuf),
+    /// A file the app opens for us when we come to it. Only the app knows what the path means. None for a number that was none.
+    Apps { bytes: Option<u64>, time: Option<i64>, name: String, path: String },
+}
+
+enum Source {
+    Ours(PathBuf),
+    Apps(String),
+}
+
 struct Item {
-    path: PathBuf,
+    source: Source,
     name: String,
     size: u64,
     modified: Option<SystemTime>,
@@ -114,6 +128,12 @@ fn is_litter(name: &str) -> bool {
     name == ".DS_Store" || name.starts_with("._") || name.starts_with(".larchik-")
 }
 
+/// A name from the app gets what the names of our own listing get, or None for a file nobody means to send.
+fn apps_name(name: &str) -> Option<String> {
+    let parts: Vec<String> = name.split('/').filter(|part| !matches!(*part, "" | "." | "..")).map(sent_name).collect();
+    (!parts.is_empty() && !parts.iter().skip(1).any(|part| is_litter(part))).then(|| parts.join("/"))
+}
+
 impl Walk<'_> {
     fn add(&mut self, path: &Path, name: String, depth: usize) {
         let Ok(meta) = fs::symlink_metadata(path) else {
@@ -124,7 +144,7 @@ impl Walk<'_> {
             // Our own key is nobody's business.
             self.skipped += 1;
         } else if meta.is_file() {
-            self.items.push(Item { path: path.into(), name, size: meta.len(), modified: meta.modified().ok() });
+            self.items.push(Item { source: Source::Ours(path.into()), name, size: meta.len(), modified: meta.modified().ok() });
         } else if meta.is_dir() && depth < 100 {
             let Ok(inside) = fs::read_dir(path) else {
                 self.skipped += 1;
@@ -234,7 +254,7 @@ impl Outgoing {
 }
 
 /// Sends what the person chose. One parcel at a time for a peer: LocalSend takes no more.
-pub fn send(app: &'static App, peer: u32, paths: Vec<PathBuf>) {
+pub fn send(app: &'static App, peer: u32, chosen: Vec<Chosen>) {
     let parcel = {
         let mut state = lock(&app.state);
         let Some(found) = state.peers.iter().find(|one| one.id == peer) else {
@@ -272,7 +292,24 @@ pub fn send(app: &'static App, peer: u32, paths: Vec<PathBuf>) {
         let mut walk = Walk { app, parcel: &parcel, items: Vec::new(), skipped: 0 };
         let mut taken = HashSet::new();
         let mut there = false;
-        for path in &paths {
+        let mut given = HashSet::new();
+        for one in &chosen {
+            let path = match one {
+                Chosen::Path(path) => path,
+                Chosen::Apps { bytes, time, name, path } => {
+                    there = true;
+                    match (bytes, apps_name(name)) {
+                        (Some(size), Some(name)) => {
+                            let name = (0..).map(|number| numbered(&name, number)).find(|name| given.insert(name.to_lowercase())).unwrap_or(name);
+                            let modified = time.and_then(|time| u64::try_from(time).ok()).and_then(|time| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(time)));
+                            walk.items.push(Item { source: Source::Apps(path.clone()), name, size: *size, modified });
+                        }
+                        (None, _) => walk.skipped += 1,
+                        (_, None) => {}
+                    }
+                    continue;
+                }
+            };
             // The person may have chosen a link. What it leads to is meant, under the name that was seen.
             let Ok(real) = fs::canonicalize(path) else {
                 walk.skipped += 1;
@@ -312,20 +349,27 @@ pub fn send(app: &'static App, peer: u32, paths: Vec<PathBuf>) {
 /// leave, that comes first, and the other person does not wait for it. An error when nothing at all can be read.
 fn first_look(app: &App, parcel: &Outgoing, items: &[Item]) -> Result<(), &'static str> {
     let mut places = HashSet::new();
-    let (one_of_each, rest): (Vec<&Item>, Vec<&Item>) = items.iter().partition(|item| places.insert(item.path.parent()));
+    let (one_of_each, rest): (Vec<&Item>, Vec<&Item>) = items.iter().partition(|item| {
+        places.insert(match &item.source {
+            Source::Ours(path) => path.parent(),
+            // The app needs nobody's leave, and is asked for one file only.
+            Source::Apps(_) => None,
+        })
+    });
+    let begun = Instant::now();
     let mut good = false;
     let mut how = "changed";
     for item in one_of_each.into_iter().take(1000) {
         if parcel.is_over() {
             return Ok(());
         }
-        match open_file(app, item) {
+        match open_file(app, parcel, item, None) {
             Ok(_) => good = true,
             Err(why) if is_unreadable(&why) => how = "unreadable",
             Err(_) => {}
         }
     }
-    if good || rest.into_iter().any(|item| open_file(app, item).is_ok()) { Ok(()) } else { Err(how) }
+    if good || rest.into_iter().take_while(|_| !parcel.is_over() && begun.elapsed() < app.limits.given).any(|item| open_file(app, parcel, item, None).is_ok()) { Ok(()) } else { Err(how) }
 }
 
 fn finish(app: &App, parcel: &Outgoing, mut how: &'static str, mut text: String) {
@@ -443,6 +487,9 @@ const SENDING: Times = Times { connect: Duration::from_secs(5), idle: Duration::
 /// The person on the other side may take a while, and LocalSend puts no end to it.
 const PATIENCE: Duration = Duration::from_secs(180);
 
+/// Files of the app asked for in each parcel: the one that goes, and the next ones.
+const AHEAD: usize = 4;
+
 fn transfer(app: &App, parcel: &Outgoing, items: &[Item]) -> (&'static str, String) {
     let to = &parcel.to;
     let of = |how| (how, String::new());
@@ -490,14 +537,29 @@ fn transfer(app: &App, parcel: &Outgoing, items: &[Item]) -> (&'static str, Stri
     // The certificate stays the one that took the offer.
     let to = Target { print: shown, ..to.clone() };
     let mut road = Road { app, to: &to, parcel, talk: reply.stays.then_some(first), used: Instant::now() };
+    let mut ahead = VecDeque::new();
+    let mut asked = 0;
     // The first thing that went wrong with a file but not with the whole. Access refused here explains more than the rest.
     let mut end = "whole";
     let mut buffer = vec![0; 128 * 1024];
-    for (i, token) in &chosen {
+    for (at, (i, token)) in chosen.iter().enumerate() {
         let item = &items[*i];
+        // The app needs a moment for each file, so it is asked for the next ones while this one goes.
+        while asked < chosen.len().min(at + AHEAD) {
+            let ticket = match &items[chosen[asked].0].source {
+                Source::Ours(_) => None,
+                Source::Apps(path) => match app.wanted.want(app, path, asked == at) {
+                    None => break,
+                    ticket => ticket,
+                },
+            };
+            ahead.push_back(ticket);
+            asked += 1;
+        }
+        let ticket = ahead.pop_front().flatten();
         let path = format!("{API}/upload?sessionId={}&fileId={i}&token={}", encode(&session), encode(token));
         let mut count = 0;
-        let sent = road.upload(item, &path, &mut buffer, &mut count);
+        let sent = road.upload(item, ticket, &path, &mut buffer, &mut count);
         if !matches!(sent, Ok(200..300)) {
             parcel.meter.bytes.fetch_sub(count, Ordering::Relaxed);
         }
@@ -556,8 +618,11 @@ fn changed<T>() -> io::Result<T> {
     Err(io::Error::other(Lost::Changed))
 }
 
-fn same(file: &File, item: &Item) -> bool {
-    file.metadata().is_ok_and(|meta| meta.is_file() && meta.len() == item.size && meta.modified().ok() == item.modified)
+/// An open file, and its date at the time it was opened.
+type Opened = (File, Option<SystemTime>);
+
+fn same((file, modified): &Opened, item: &Item) -> bool {
+    file.metadata().is_ok_and(|meta| meta.is_file() && meta.len() == item.size && meta.modified().ok() == *modified)
 }
 
 fn is_link(error: &io::Error) -> bool {
@@ -570,7 +635,28 @@ fn is_link(error: &io::Error) -> bool {
     }
 }
 
-fn open_file(app: &App, item: &Item) -> io::Result<File> {
+/// From the app by this ticket, or by a new one.
+fn handed(app: &App, parcel: &Outgoing, path: &str, ticket: Option<Ticket>) -> io::Result<File> {
+    let unreadable = || io::Error::other(Lost::Unreadable);
+    let ticket = ticket.or_else(|| app.wanted.want(app, path, true)).ok_or_else(unreadable)?;
+    let mut file = ticket.wait(app.limits.given, || parcel.is_over() || parcel.line.is_closed()).ok_or_else(unreadable)?;
+    // A pipe would never end, and the kind is looked at before anything is read. Somebody may have read some of it.
+    if !file.metadata().is_ok_and(|meta| meta.is_file()) || file.rewind().is_err() {
+        return Err(unreadable());
+    }
+    Ok(file)
+}
+
+fn open_file(app: &App, parcel: &Outgoing, item: &Item, ticket: Option<Ticket>) -> io::Result<Opened> {
+    let path = match &item.source {
+        Source::Ours(path) => path,
+        Source::Apps(path) => {
+            let file = handed(app, parcel, path, ticket)?;
+            let modified = file.metadata().and_then(|meta| meta.modified()).ok();
+            let opened = (file, modified);
+            return if same(&opened, item) { Ok(opened) } else { changed() };
+        }
+    };
     if !app.limits.opening.is_zero() {
         std::thread::sleep(app.limits.opening);
     }
@@ -579,8 +665,8 @@ fn open_file(app: &App, item: &Item) -> io::Result<File> {
     // A link in place of the file is not the file, and a pipe would never open.
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    match options.open(&item.path) {
-        Ok(file) if same(&file, item) => Ok(file),
+    match options.open(path).map(|file| (file, item.modified)) {
+        Ok(opened) if same(&opened, item) => Ok(opened),
         // Gone, or a link now.
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) || is_link(&error) => changed(),
         Err(_) => Err(io::Error::other(Lost::Unreadable)),
@@ -598,44 +684,51 @@ struct Road<'a> {
 }
 
 impl Road<'_> {
-    fn upload(&mut self, item: &Item, path: &str, buffer: &mut [u8], count: &mut u64) -> io::Result<u16> {
+    fn upload(&mut self, item: &Item, ticket: Option<Ticket>, path: &str, buffer: &mut [u8], count: &mut u64) -> io::Result<u16> {
+        // Before the connection is looked at: it may take a while, and the other side closes one that is quiet.
+        let mut file = open_file(self.app, self.parcel, item, ticket);
+        if self.parcel.line.is_closed() {
+            return Err(ErrorKind::ConnectionAborted.into());
+        }
         if let Some(talk) = self.talk.take().filter(|_| self.used.elapsed() < Duration::from_secs(5)) {
-            match self.upload_on(talk, item, path, buffer, count) {
+            match self.upload_on(talk, item, &mut file, path, buffer, count) {
                 // The other side had closed it meanwhile. If it did take the file it will refuse a second one, so nothing is lost by asking.
                 Err(error) if lost(&error).is_none() && !is_late(&error) && !self.parcel.line.is_closed() => {
                     self.parcel.meter.bytes.fetch_sub(std::mem::take(count), Ordering::Relaxed);
+                    if let Ok((file, _)) = &mut file {
+                        file.rewind()?;
+                    }
                 }
                 done => return done,
             }
         }
         let (talk, _) = open(self.app, self.to, &self.parcel.line, &SENDING, false)?;
-        self.upload_on(talk, item, path, buffer, count)
+        self.upload_on(talk, item, &mut file, path, buffer, count)
     }
 
-    fn upload_on(&mut self, mut talk: Talk, item: &Item, path: &str, buffer: &mut [u8], count: &mut u64) -> io::Result<u16> {
-        let file = open_file(self.app, item);
+    fn upload_on(&mut self, mut talk: Talk, item: &Item, file: &mut io::Result<Opened>, path: &str, buffer: &mut [u8], count: &mut u64) -> io::Result<u16> {
         talk.get_mut().wire().idle = SENDING.idle;
         // A file that does not go is begun all the same and cut off: so the other side knows at once that it will not come.
         let length = if file.is_ok() { item.size } else { item.size.max(1) };
         talk.get_mut().write_all(head(self.to, path, "application/octet-stream", length).as_bytes())?;
-        let mut file = match file {
-            Ok(file) => file,
+        let opened = match file {
+            Ok(opened) => opened,
             Err(error) => {
                 let _ = talk.get_mut().flush();
-                return Err(error);
+                return Err(std::mem::replace(error, ErrorKind::Other.into()));
             }
         };
         let mut sent = Ok(());
         while *count < item.size {
             let most = buffer.len().min(usize::try_from(item.size - *count).unwrap_or(usize::MAX));
-            let got = match file.read(&mut buffer[..most]) {
+            let got = match opened.0.read(&mut buffer[..most]) {
                 Ok(0) => return changed(),
                 Ok(got) => got,
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                 Err(_) => return Err(io::Error::other(Lost::Unreadable)),
             };
             // Found out before the last bytes leave: a file that grew must not arrive as a whole one.
-            if *count + got as u64 == item.size && !same(&file, item) {
+            if *count + got as u64 == item.size && !same(opened, item) {
                 return changed();
             }
             sent = talk.get_mut().write_all(&buffer[..got]);
@@ -671,5 +764,8 @@ mod tests {
             assert!(read_session(bad, 3).is_err(), "{bad}");
         }
         assert_eq!(sent_name("и\u{306}\\a"), "й_a");
+        assert_eq!(apps_name("/../d//и\u{306}\\/./a").as_deref(), Some("d/й_/a"));
+        assert_eq!((apps_name("d/.DS_Store"), apps_name("d/._x/a"), apps_name("../."), apps_name("")), (None, None, None, None));
+        assert_eq!(apps_name(".DS_Store").as_deref(), Some(".DS_Store"), "chosen by itself");
     }
 }

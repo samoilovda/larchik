@@ -3,13 +3,51 @@
 #![allow(unsafe_code)]
 #![cfg_attr(feature = "plain", allow(dead_code))]
 
-use std::ffi::{CStr, CString};
+use std::ffi::{CStr, CString, c_void};
 use std::fs::File;
 use std::io;
 use std::net::Ipv4Addr;
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+
+/// `Program.run(in, out)` of the addon on Android. Both files are ours from here on. They take the places of stdin and stdout,
+/// which lead nowhere in an app, and so nothing else differs from the program on a Mac. It does not come back: the process
+/// is there for this alone, and ends with it.
+// SAFETY: nothing else in the process has a function of this name.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_icu_samoilov_archiver_bridge_Program_run(_env: *mut c_void, _class: *mut c_void, input: libc::c_int, out: libc::c_int) {
+    // SAFETY: numbers only. Rust does this for a program and not for a library: writing to who is gone must be an error, not the end.
+    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
+    // First both out of the way: one of them may be 0 or 1 already.
+    // SAFETY: numbers only, and the caller has given both files away.
+    let moved = [input, out].map(|fd| {
+        let new = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
+        unsafe { libc::close(fd) };
+        new
+    });
+    for (to, from) in moved.into_iter().enumerate() {
+        // SAFETY: as above, and `from` is known to nobody else.
+        let result = unsafe { libc::dup2(from, to as libc::c_int) };
+        if result < 0 {
+            stop(4);
+        }
+        // SAFETY: as above.
+        unsafe { libc::close(from) };
+    }
+    crate::work(None, None)
+}
+
+/// A file somebody else has opened for us and given away by its number. None for a number that is no open file, and for
+/// those of stdin, stdout and stderr.
+pub fn take(fd: RawFd) -> Option<File> {
+    // SAFETY: a number, and the call touches no memory. Files we open ourselves are not inherited either.
+    if fd <= 2 || unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+        return None;
+    }
+    // SAFETY: it is open, and the line that named it says that it is ours now.
+    Some(unsafe { File::from_raw_fd(fd) })
+}
 
 pub struct Card {
     pub name: String,
@@ -120,7 +158,7 @@ pub fn rename_new(from: &File, old: &str, to: &File, new: &str) -> io::Result<()
     let result = unsafe { libc::renameatx_np(from, old.as_ptr(), to, new.as_ptr(), libc::RENAME_EXCL) };
     // SAFETY: as in `open`. Bionic has it since Android 11, and there apps are allowed to call it.
     #[cfg(any(target_os = "android", target_os = "linux"))]
-    let result = unsafe { libc::renameat2(from, old.as_ptr(), to, new.as_ptr(), libc::RENAME_NOREPLACE) };
+    let result = unsafe { libc::renameat2(from, old.as_ptr(), to, new.as_ptr(), libc::RENAME_NOREPLACE as libc::c_uint) };
     #[cfg(not(any(target_vendor = "apple", target_os = "android", target_os = "linux")))]
     return Err(io::ErrorKind::Unsupported.into());
     done(result).map_err(|error| match error.raw_os_error() {

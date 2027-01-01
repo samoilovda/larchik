@@ -58,6 +58,8 @@ pub struct Limits {
     pub group_port: u16,
     /// How many devices we go and see in ten seconds because an address announced them.
     pub visits: usize,
+    /// For the app to open a file we want. Some come from far away.
+    pub given: Duration,
     /// Opening a file to send takes so long. Only for tests.
     pub opening: Duration,
 }
@@ -83,6 +85,7 @@ impl Limits {
             port: crate::net::PORT,
             group_port: crate::net::PORT,
             visits: 3,
+            given: seconds(60),
             opening: Duration::ZERO,
         };
         #[cfg(feature = "test")]
@@ -94,6 +97,7 @@ impl Limits {
                 "answer" => limits.answer = Duration::from_millis(number),
                 "idle" => limits.idle = Duration::from_millis(number),
                 "pair" => limits.pair = Duration::from_millis(number),
+                "given" => limits.given = Duration::from_millis(number),
                 "rest" => limits.rest = Duration::from_millis(number),
                 "tries" => limits.tries = number as u32,
                 "visits" => limits.visits = number as usize,
@@ -164,6 +168,7 @@ pub struct App {
     /// One long request at a time: many of them together would take all memory.
     pub long: Mutex<()>,
     pub meters: Meters,
+    pub wanted: crate::wanted::Wanted,
     pub answers: crate::discover::Answers,
     pub ticks: crate::discover::Ticks,
     next: AtomicU32,
@@ -188,6 +193,7 @@ impl App {
             each: Mutex::new(HashMap::new()),
             long: Mutex::new(()),
             meters: Meters::default(),
+            wanted: Default::default(),
             answers: Default::default(),
             ticks: Default::default(),
             next: AtomicU32::new(1),

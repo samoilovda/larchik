@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds the program that sends files between devices: for Android as liblink.so, and for this Mac in build/rust-link/release.
+# Builds what sends files between devices: for Android the library liblink.so, which goes into the addon Bridge and not into
+# Larchik, and for this Mac a program in build/rust-link/release.
 # What it does is in docs/link.md.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,8 +20,9 @@ export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="$paths"
 # ring has parts in C and assembler.
 export CC_aarch64_linux_android="$bin/aarch64-linux-android30-clang" AR_aarch64_linux_android="$bin/llvm-ar"
 cd "$root/link"
-cargo build --release --locked --target aarch64-linux-android
+cargo rustc --release --locked --target aarch64-linux-android --lib --crate-type cdylib
 cargo build --release --locked
-mkdir -p "$root/app/src/main/jniLibs/arm64-v8a"
-cp "$CARGO_TARGET_DIR/aarch64-linux-android/release/larchik-link" "$root/app/src/main/jniLibs/arm64-v8a/liblink.so"
-ls -l "$root/app/src/main/jniLibs/arm64-v8a/liblink.so" "$CARGO_TARGET_DIR/release/larchik-link"
+to="$root/bridge/src/main/jniLibs/arm64-v8a"
+mkdir -p "$to"
+cp "$CARGO_TARGET_DIR/aarch64-linux-android/release/liblink.so" "$to/liblink.so"
+ls -l "$to/liblink.so" "$CARGO_TARGET_DIR/release/larchik-link"

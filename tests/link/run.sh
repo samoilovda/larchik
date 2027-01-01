@@ -11,4 +11,6 @@ cargo test -q --locked --features test
 # As on Windows, where files are found by their paths each time.
 cargo test -q --locked --features test,plain store::
 cargo build --release -q --locked --features test
+# As the addon on Android has it. tests/link/host.py loads it.
+cargo rustc --release -q --locked --features test --lib --crate-type cdylib
 exec python3 -B "$root/tests/link/run.py" "$CARGO_TARGET_DIR/release/larchik-link" "$root/build/link-test" "$@"

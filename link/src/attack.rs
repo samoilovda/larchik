@@ -269,11 +269,11 @@ fn fuzz() {
         let mut i = &m[..];
         let _ = http::Reply::read(&mut i, 1000);
         let d = mutate(&mut r, b"2020-02-29T12:34:56.789+01:00", &[b"0", b"9", b"-", b"+", b"Z", b":", b"."]);
-        if let Ok(s) = std::str::from_utf8(&d) {
-            if let Some(t) = time::read(s) {
-                ok[3] += 1;
-                let _ = time::write(t);
-            }
+        if let Ok(s) = std::str::from_utf8(&d)
+            && let Some(t) = time::read(s)
+        {
+            ok[3] += 1;
+            let _ = time::write(t);
         }
         let raw: String = (0..r.n(30))
             .map(|_| char::from_u32([46, 47, 92, 32, 0x202e, 0x301, 0xa0, 65, 0x1F600, 58, 0x130, 0xdf][r.n(12)] as u32).unwrap())
