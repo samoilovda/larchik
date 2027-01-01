@@ -186,7 +186,7 @@ internal class Documents(private val app: Application, private val model: Archiv
         if (!dir.exists()) return@withContext
         // A page may have been accepted while startup waited for other work.
         if (unconfirmed && dir.listFiles()?.none { it.extension == "pages" } != true) return@withContext
-        val part = model.temporary(scans)
+        val part = model.temporary(scans, own = true)
         try { Files.move(dir.toPath(), part.toPath()) }
         finally { model.discard(part, true) }
     }
@@ -236,7 +236,7 @@ internal class Documents(private val app: Application, private val model: Archiv
         if (!b.scan) { b.list = next; return }
         val still = current()
         withContext(Dispatchers.IO) {
-            val part = model.temporary(b.dir)
+            val part = model.temporary(b.dir, own = true)
             try {
                 b.commit(part, next) { ensureActive() }
                 // A cancellation after the rename must not leave the grid one change behind.
@@ -267,7 +267,7 @@ internal class Documents(private val app: Application, private val model: Archiv
         val still = current()
         val shot = session(b.dir)
         val uri = withContext(Dispatchers.IO) {
-            val part = model.temporary(b.dir)
+            val part = model.temporary(b.dir, own = true)
             try {
                 b.checkpoint(part, replace) { ensureActive() }
                 ensureActive()
@@ -332,7 +332,7 @@ internal class Documents(private val app: Application, private val model: Archiv
     }
 
     private suspend fun copies(files: List<File>, dir: File, view: PdfPages?): List<File> {
-        val part = model.temporary(model.opened)
+        val part = model.temporary(model.opened, own = true)
         try {
             val context = currentCoroutineContext()
             val plan = Storage.Delivery(files.indices.map { context.ensureActive(); "$it.pdf" }, null, emptyList())
@@ -377,7 +377,7 @@ internal class Documents(private val app: Application, private val model: Archiv
         val still = current()
         model.work(R.string.opening) {
             val pages = withContext(Dispatchers.IO) {
-                val part = model.temporary(b.dir)
+                val part = model.temporary(b.dir, own = true)
                 try {
                     val files = Storage.copyIn(app, uris, part)
                     val dir = b.dir.resolve(UUID.randomUUID().toString())
@@ -459,7 +459,7 @@ internal class Documents(private val app: Application, private val model: Archiv
             val progress = { s: Step -> model.advance(Step(base + s.percent * (80 - base) / 100)) }
             try {
                 if (ink != null) {
-                    val stamp = model.temporary(app.cacheDir)
+                    val stamp = model.temporary()
                     try {
                         ink.rgba(stamp) { ensureActive() }
                         docs.stamp(pages.first().file, target, marks.map { (n, m) ->
