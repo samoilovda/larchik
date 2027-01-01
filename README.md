@@ -31,7 +31,7 @@ Installation uses `REQUEST_INSTALL_PACKAGES` so Larchik can ask Android to insta
 
 The certificate it is signed with has the SHA-256 `4849fee2fdf6621160eda7f5f9545454c741aca310f370d5d597dfe2c714d4a3`.
 
-> Version 0.1.1 is an early one, tested on one phone (Poco F5) and an emulator. Keep copies of what matters.
+> Larchik is young. It has been tried on a Poco F5, a Poco F8 Pro, a MatePad Air and in emulators of Android 11 and 16. Keep copies of what matters.
 
 ## Changed ZIP copies and comparisons
 
@@ -59,11 +59,18 @@ Open a PDF and choose **Pages** to reorder, turn, remove or extract pages and ad
 
 The viewer remembers your page, exports it as a PNG and can search text on Android 15 and later.
 
+## Folders in order
+
+The button at the top switches between the list, the detailed list and a grid of photos. Keep a folder at hand with **Pin** in its menu.
+
+**What takes room** in the folder menu counts folders and shows the largest files. **Find duplicates** compares files byte by byte. You mark the extra ones yourself, one of each group always stays, and the rest go to the trash. Select several files and choose **Rename** to change their names together: replace text, add to the beginning or the end, number them or use the date. The new names are shown before anything happens, and the old ones can be brought back from the same screen. If renaming is interrupted, Larchik brings the old names back at the next start.
+
 ## Sound, video and smaller photos
 
 Open a recording or video in a folder, search results or an archive. Sound continues with the next track in the same folder, in list order. Press **Space** to pause or play, **← / →** to jump 10 seconds, **Ctrl+← / →** to change files and **Esc** to go back. Tap a video to show or hide the controls. Double-tap either side to jump 10 seconds. Larchik remembers your place in files longer than ten minutes, except in protected archives.
 
 Select photos and choose **Lighter copies**. Pick a size and quality, then share the copies or save them in **Lighter** in the current folder. The originals stay untouched. Location and camera details are removed by default. Choose **As it is** to remove data from upright JPEGs without recompressing them.
+
 
 ## Keyboard and mouse
 
