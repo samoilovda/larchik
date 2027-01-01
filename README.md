@@ -73,6 +73,8 @@ Open a recording or video in a folder, search results or an archive. Sound conti
 
 Music goes on with the screen off and behind other apps. The lock screen, the shade and headset buttons control it. It pauses when headphones come off or a call comes in. **Play the folder** in the folder menu queues everything in it, folders inside included. The player has shuffle, repeat and a sleep timer. The sound of a video also goes on in the background, unless you turn that off with the headphones icon.
 
+**All music** on the home screen plays the `Music` folder with every folder inside at random, and goes on from where it was left. The queue opens as a list, searchable by title, artist and album. **Sound** sets a crossfade of up to 12 seconds and an equalizer. Every speaker and pair of headphones has its own equalizer setting, which turns on by itself.
+
 The pencil above a picture crops it or paints over what others should not see. The covered part cannot be recovered from the new file, and details of the shot do not get into it. The original stays. Pictures can be printed too.
 
 A long page is usually kept as several screenshots. Select them (up to 20) and choose **Join into one picture**: what repeats and the bars that stay in place are left out. Where nothing overlaps, the pictures stand one under another, and Larchik says so.

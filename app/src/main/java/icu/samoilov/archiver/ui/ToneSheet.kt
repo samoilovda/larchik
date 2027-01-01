@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -22,6 +23,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import icu.samoilov.archiver.Curve
 import icu.samoilov.archiver.Output
 import icu.samoilov.archiver.R
@@ -66,11 +68,11 @@ internal fun ToneSheet(close: () -> Unit) = ModalBottomSheet(close, sheetState =
                     val label = if (hz < 1000) stringResource(R.string.hertz, hz.toInt()) else stringResource(R.string.kilohertz, (hz / 1000).toInt())
                     val gain = curve.gains[i].roundToInt()
                     val value = stringResource(R.string.decibels, if (gain > 0) "+$gain" else "$gain")
-                    Text(label, Modifier.width(64.dp), style = MaterialTheme.typography.bodySmall)
+                    Text(label, Modifier.width(with(LocalDensity.current) { 52.sp.toDp() }), maxLines = 1, style = MaterialTheme.typography.bodySmall)
                     Slider(curve.gains[i], { to -> tone.set(Curve(true, curve.gains.toMutableList().also { it[i] = to.roundToInt().toFloat() })) },
                         Modifier.weight(1f).height(44.dp).semantics { contentDescription = label; stateDescription = value }, valueRange = -Curve.LIMIT..Curve.LIMIT,
                         thumb = { Box(Modifier.size(20.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) }, track = { Track(it.value / Curve.LIMIT) })
-                    Text(value, Modifier.width(56.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
+                    Text(value, Modifier.width(with(LocalDensity.current) { 52.sp.toDp() }), maxLines = 1, textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
                 }
                 Text(stringResource(R.string.tone_kept), Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
