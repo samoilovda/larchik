@@ -47,7 +47,9 @@ Select files and choose **Make a .sha256**. Open a `.sha256`, `.sha256sum` or `s
 
 ## Books and office documents
 
-Open EPUB, FB2 (also .fb2.zip), DOCX, ODT, Markdown or HTML from a folder, an archive or another app. Use the contents or **Ctrl+F** to move through a book. Tap the middle to hide the controls. **Appearance** applies to all books. Larchik remembers your place in the last 100 files, except in protected archives.
+Open EPUB, FB2 (also .fb2.zip), DOCX, ODT, Markdown or HTML from a folder, an archive or another app. Use the contents or **Ctrl+F** to move through a book. Tap the middle to hide the controls. **Appearance** applies to all books. Larchik remembers your place in the last 100 files, except in protected archives. The icon at the top adds a bookmark. Bookmarks are listed together with the contents.
+
+Books and PDFs you are reading stand on the **Reading** shelf of the first screen, one tap away from the same place. Hold one to take it off the shelf. The file itself stays.
 
 XLSX and ODS open with a tab for each sheet. Tap a cell to read or copy its full value. Old DOC and XLS files and books with copy protection need another app.
 
@@ -57,7 +59,7 @@ In **All files**, choose **Scan a document** in the folder menu to use the phone
 
 Open a PDF and choose **Pages** to reorder, turn, remove or extract pages and add photos or another PDF. Select several PDFs in a folder to join them. **Sign** adds a picture you draw, import or type. It has no electronic signature and is kept for reuse only if you ask. Changes go to a new file. Password-protected PDFs are unsupported.
 
-The viewer remembers your page, exports it as a PNG and can search text on Android 15 and later.
+A PDF scrolls as wide as the screen, or goes one page at a time. **How to show** crops the margins and puts two pages side by side when the screen is on its side. The contents with bookmarks and the night view are next to it. Larchik remembers your place. You can save a page as a PNG and print the document through Android’s own print window. Android 15 and later can also search the text.
 
 ## Folders in order
 
@@ -68,6 +70,10 @@ The button at the top switches between the list, the detailed list and a grid of
 ## Sound, video and smaller photos
 
 Open a recording or video in a folder, search results or an archive. Sound continues with the next track in the same folder, in list order. Press **Space** to pause or play, **← / →** to jump 10 seconds, **Ctrl+← / →** to change files and **Esc** to go back. Tap a video to show or hide the controls. Double-tap either side to jump 10 seconds. Larchik remembers your place in files longer than ten minutes, except in protected archives.
+
+Music goes on with the screen off and behind other apps. The lock screen, the shade and headset buttons control it. It pauses when headphones come off or a call comes in. **Play the folder** in the folder menu queues everything in it, folders inside included. The player has shuffle, repeat and a sleep timer. The sound of a video also goes on in the background, unless you turn that off with the headphones icon.
+
+The pencil above a picture crops it or paints over what others should not see. The covered part cannot be recovered from the new file, and details of the shot do not get into it. The original stays. Pictures can be printed too.
 
 Select photos and choose **Lighter copies**. Pick a size and quality, then share the copies or save them in **Lighter** in the current folder. The originals stay untouched. Location and camera details are removed by default. Choose **As it is** to remove data from upright JPEGs without recompressing them.
 
@@ -88,7 +94,8 @@ Select photos and choose **Lighter copies**. Pick a size and quality, then share
 | Ctrl+F | Find. Press ↓ or Enter in the search field to go to the list. |
 | Esc | Close the viewer or search, clear the selection, then cancel a pending copy or move |
 | ← → in pictures | Previous or next picture |
-| Page Up, Page Down or Space, Home, End in a PDF | Previous, next, first or last page |
+| ← →, Home, End in a PDF | Previous, next, first or last page |
+| ↑ ↓, Page Up, Page Down or Space in a PDF | Scroll a little or by a screen |
 
 With nothing selected, actions use the item under the cursor. Right-click for actions, Ctrl+click to toggle an item, Shift+click to select a range.
 
