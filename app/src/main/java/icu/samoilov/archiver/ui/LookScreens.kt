@@ -46,10 +46,16 @@ internal fun LookScreen(model: ArchiverModel, tool: Tools.LookView, snackbar: @C
                 item { Fact(Look.Row(stringResource(R.string.xray_kind), when (report.kind) {
                     Xray.Kind.Unknown -> stringResource(if (report.sealed) R.string.xray_sealed else R.string.xray_unknown)
                     Xray.Kind.Text -> stringResource(R.string.xray_text)
+                    Xray.Kind.Exe -> stringResource(R.string.kind_windows)
+                    Xray.Kind.Elf -> stringResource(R.string.kind_linux)
+                    Xray.Kind.Dex -> stringResource(R.string.kind_dex)
+                    Xray.Kind.Script -> stringResource(R.string.kind_script)
+                    Xray.Kind.Ttf -> stringResource(R.string.kind_font)
+                    Xray.Kind.Apps -> stringResource(R.string.kind_apps)
                     else -> report.kind.label
                 })) { model.tools.copy(it) } }
                 items(report.rows) { row -> Fact(row) { model.tools.copy(it) } }
-                if (report.entropy.isNotEmpty()) item { Entropy(report.entropy) }
+                if (report.entropy.isNotEmpty()) item { Entropy(report.entropy, report.kind == Xray.Kind.Unknown) }
             }
             item { Text(stringResource(R.string.xray_sums), Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp).semantics { heading() }, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall) }
             val sums = tool.sums
@@ -79,7 +85,7 @@ private fun Fact(row: Look.Row, copy: (String) -> Unit) {
 
 /** Plain text stays low, what is packed or locked reaches the top. */
 @Composable
-private fun Entropy(parts: FloatArray) = Column(Modifier.padding(16.dp, 8.dp)) {
+private fun Entropy(parts: FloatArray, strange: Boolean) = Column(Modifier.padding(16.dp, 8.dp)) {
     val average = parts.average()
     val text = stringResource(R.string.xray_entropy_value, "%.1f".format(average))
     Text(stringResource(R.string.xray_entropy), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -90,7 +96,7 @@ private fun Entropy(parts: FloatArray) = Column(Modifier.padding(16.dp, 8.dp)) {
         for (i in parts.indices) { val high = size.height * parts[i] / 8; drawRect(bar, Offset(i * step, size.height - high), Size(step * .8f, high)) }
         drawLine(line, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
     }
-    Text(text + " · " + stringResource(if (average > 7.5) R.string.xray_dense else if (average > 5.5) R.string.xray_mixed else R.string.xray_loose), style = MaterialTheme.typography.bodySmall)
+    Text(text + " · " + stringResource(if (average > 7.5 && strange) R.string.xray_dense else if (average > 7.5) R.string.xray_packed else if (average > 5.5) R.string.xray_mixed else R.string.xray_loose), style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable

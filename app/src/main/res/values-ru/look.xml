@@ -73,4 +73,11 @@
     <string name="tidy_missing">Нет: %1$s</string>
     <string name="tidy_throw">В корзину · %1$s</string>
     <string name="tidy_changed">Эти файлы изменились и остались на месте: %1$s</string>
+    <string name="kind_windows">Программа для Windows</string>
+    <string name="kind_linux">Программа для Linux или Android</string>
+    <string name="kind_dex">Код для Android</string>
+    <string name="kind_script">Сценарий командной строки</string>
+    <string name="kind_font">Шрифт</string>
+    <string name="kind_apps">Набор APK</string>
+    <string name="xray_packed">сжатые данные</string>
 </resources>

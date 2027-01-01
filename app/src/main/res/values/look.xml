@@ -73,4 +73,11 @@
     <string name="tidy_missing">Missing: %1$s</string>
     <string name="tidy_throw">Move to trash · %1$s</string>
     <string name="tidy_changed">These files have changed and stayed where they were: %1$s</string>
+    <string name="kind_windows">Windows program</string>
+    <string name="kind_linux">Linux or Android program</string>
+    <string name="kind_dex">Android code</string>
+    <string name="kind_script">Script</string>
+    <string name="kind_font">Font</string>
+    <string name="kind_apps">APK set</string>
+    <string name="xray_packed">packed data</string>
 </resources>

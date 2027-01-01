@@ -73,4 +73,11 @@
     <string name="tidy_missing">Falta: %1$s</string>
     <string name="tidy_throw">A la papelera · %1$s</string>
     <string name="tidy_changed">Estos archivos han cambiado y se han quedado en su sitio: %1$s</string>
+    <string name="kind_windows">Programa de Windows</string>
+    <string name="kind_linux">Programa de Linux o Android</string>
+    <string name="kind_dex">Código de Android</string>
+    <string name="kind_script">Script</string>
+    <string name="kind_font">Fuente</string>
+    <string name="kind_apps">Conjunto de APK</string>
+    <string name="xray_packed">datos comprimidos</string>
 </resources>
