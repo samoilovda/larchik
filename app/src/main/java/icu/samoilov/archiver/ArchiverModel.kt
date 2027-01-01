@@ -627,7 +627,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         search?.finish()
         if (!still() || inside !== search) return@work
         val file = withContext(Dispatchers.IO) {
-            val part = temporary(app.cacheDir)
+            val part = temporary()
             try {
                 val copy = Storage.copyShared(app, listOf(uri), part, viewType = type.orEmpty()).second.single()
                 // FileProvider can lend copies from opened to another reader.
