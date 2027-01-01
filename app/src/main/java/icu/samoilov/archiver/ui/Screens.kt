@@ -269,14 +269,16 @@ internal fun ArchiveTop(model: ArchiverModel, open: ArchiverModel.OpenArchive, r
     val wanted = finding?.trim().orEmpty()
     val shown = rows.shown
     val picking = model.selected.isNotEmpty()
-    if (picking) PickedBar(model, remember(shown) { shown.map { it.path } }, menu) {
+    if (picking) PickedBar(model, remember(shown) { shown.map { it.path } }, {
+        if (model.safes.changeable(open)) {
+            model.selected.singleOrNull()?.let { item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { model.safes.naming = it } }
+            item(R.string.safe_remove, Icons.Outlined.RemoveCircleOutline) { model.safes.removing = model.selected }
+        }
+        menu()
+    }) {
         switch()
         val single = model.selected.singleOrNull()
         if (wanted.isNotEmpty() && single != null) Tool(Icons.Outlined.FolderOpen, stringResource(R.string.show_in_folder)) { model.reveal(single) }
-        if (model.safes.changeable(open)) More {
-            if (single != null) item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { model.safes.naming = single }
-            item(R.string.safe_remove, Icons.Outlined.RemoveCircleOutline) { model.safes.removing = model.selected }
-        }
     }
     else frame(open.path.substringAfterLast('/').ifEmpty { open.content.safe?.snapshot?.let { shotTitle(it) } ?: open.source.name }, above(model, open)) {
         switch()

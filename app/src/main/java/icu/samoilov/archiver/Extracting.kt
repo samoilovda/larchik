@@ -42,7 +42,7 @@ internal class Extracting(private val app: Application, private val model: Archi
         lone(open.content, picked)?.let { return Storage.free(open.home, Storage.safe(it.path.substringAfterLast('/'))) }
         if (!flat) loneFolder(open.content, picked)?.let { return Storage.free(open.home, Storage.safe(it.substringAfterLast('/')), folder = true) }
         val single = if (flat) null else Listing.rootFolder(open.content.entries)
-        val title = open.source.name.replace(Regex("""(\.tar)?\.[^.]{1,5}$"""), "").ifEmpty { "archive" }
+        val title = open.source.name.replace(Regex("""(\.tar)?\.([^.]{1,5}|larchik)$"""), "").ifEmpty { "archive" }
         return Storage.free(open.home, single ?: title, folder = true)
     }
 

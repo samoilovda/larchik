@@ -46,4 +46,5 @@
     <string name="safe_shoot_tool">Копия папки, какая она сейчас. Повторные занимают мало места</string>
     <string name="addons">Дополнения</string>
     <string name="addons_none">Сейф и передачу по Wi-Fi добавляют отдельные приложения. Ни одно пока не установлено.</string>
+    <string name="safe_test">Проверить сейф</string>
 </resources>

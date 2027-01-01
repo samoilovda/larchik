@@ -105,7 +105,7 @@ internal fun SafeScreen(model: ArchiverModel, tool: SafeView, snackbar: @Composa
             Bar(tool.file.nameWithoutExtension, model.tools::back) {
                 More {
                     item(R.string.safe_password, Icons.Outlined.Key) { renewing = true }
-                    item(R.string.test, Icons.Outlined.Verified) { safes.verify(tool) }
+                    item(R.string.safe_test, Icons.Outlined.Verified) { safes.verify(tool) }
                     item(R.string.safe_compact, Icons.Outlined.Compress) { safes.compact(tool) }
                 }
             }

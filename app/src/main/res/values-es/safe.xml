@@ -46,4 +46,5 @@
     <string name="safe_shoot_tool">La carpeta tal como está ahora. Las siguientes ocupan poco</string>
     <string name="addons">Complementos</string>
     <string name="addons_none">La caja fuerte y el envío por Wi-Fi son aplicaciones aparte. Aún no hay ninguna instalada.</string>
+    <string name="safe_test">Comprobar la caja fuerte</string>
 </resources>
