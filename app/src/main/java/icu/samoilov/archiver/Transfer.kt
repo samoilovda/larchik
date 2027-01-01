@@ -29,7 +29,7 @@ internal fun Panel.accepts(transfer: Transfer?) = revision != null && archive !=
 internal fun Panel.destination(transfer: Transfer?, row: File? = null, directory: Boolean = false): File? {
     if (transfer?.from?.revision != null || archive != null || choosing || folder == null) return null
     val into = if (directory) row else folder.takeIf { transfer == null || transfer.from !== this }
-    if (into == null) return null
+    if (into == null || !Disk.ordinary(into)) return null
     return into.takeIf { transfer == null || transfer.allows(it) }
 }
 

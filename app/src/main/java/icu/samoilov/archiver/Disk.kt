@@ -38,19 +38,28 @@ object Disk {
 
     private const val FORBIDDEN = "\"*:<>?|\\/"
 
+    internal class Reserved : IllegalArgumentException()
+    internal fun reserved(name: String) = name.startsWith(".larchik-", true)
+    internal fun ordinary(file: File) = generateSequence(file) { it.parentFile }.none { reserved(it.name) }
+
+    internal fun checkDestination(file: File) {
+        if (!ordinary(file) || !ordinary(file.canonicalFile)) throw Reserved()
+    }
+
     /** What phone storage and memory cards take. The dot and the space at the end are lost on cards. */
-    fun allowed(name: String) = name.isNotBlank() && name != "." && name != ".." && name.none { it in FORBIDDEN || it.isISOControl() } &&
+    fun allowed(name: String) = !reserved(name) && name.isNotBlank() && name != "." && name != ".." && name.none { it in FORBIDDEN || it.isISOControl() } &&
         !name.endsWith('.') && name == name.trim() && name.toByteArray().size <= 255
 
     /** Its own name if nobody has it, else with a number. */
     fun free(parent: File, name: String, folder: Boolean): File = parent.resolve(name).takeIf { !there(it) } ?: Storage.free(parent, name, folder)
 
     private fun there(file: File) = Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)
-    private fun attributes(file: File) = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+    internal fun attributes(file: File) = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
 
     /** @return false when the name is taken. */
     fun rename(file: File, name: String): Boolean {
         require(allowed(name)) { "name" }
+        checkDestination(file.absoluteFile.parentFile!!)
         if (name == file.name) return true
         val target = file.resolveSibling(name)
         // Phone storage takes note.txt and Note.txt for one file, and that one is free to change its own letters.
@@ -79,6 +88,7 @@ object Disk {
     /** Folders before what is in them. A folder that cannot be read is an error: taken for an empty one, it would be lost. */
     private suspend fun scan(file: File, items: MutableList<Item>? = null, path: String = ""): Long {
         currentCoroutineContext().ensureActive()
+        if (items != null && reserved(file.name)) throw Reserved()
         val about = attributes(file)
         if (!about.isDirectory && !about.isRegularFile) throw IOException("${file.name}: not a file")
         items?.add(Item(file, path, about))
@@ -105,6 +115,7 @@ object Disk {
 
     private suspend fun plan(source: File, into: File, merge: Boolean, plan: Plan) {
         currentCoroutineContext().ensureActive()
+        if (reserved(source.name)) throw Reserved()
         val target = into.resolve(source.name)
         val info = if (merge) attributes(source) else null
         when {
@@ -157,6 +168,7 @@ object Disk {
     }
 
     internal suspend fun bring(sources: List<File>, into: File, part: File, keep: Boolean, atOnce: Boolean, merge: Boolean, progress: (Long) -> Unit, movedFolder: (File, File) -> Unit = { _, _ -> }, changed: (File?, File) -> Unit = { _, _ -> }): Done {
+        checkDestination(into)
         sources.forEach { require(!within(into, it)) { "into itself" } }
         // What goes with its folder does not go once more.
         @Suppress("NAME_SHADOWING") val sources = roots(sources).toSet()

@@ -86,7 +86,7 @@ class RustCore(private val program: Program, private val languages: () -> List<S
             lines += when (row.state) {
                 Revision.State.Removed -> continue
                 Revision.State.Same -> "keep\t${row.entry.index}\t${checkNotNull(row.entry.zipKey)}"
-                else -> "add\t${escape(row.source!!.path)}\t${escape(row.entry.path)}"
+                else -> "add\t${escape(row.checkedSource().path)}\t${escape(row.entry.path)}"
             }
             names += row.entry.path
         }
@@ -102,6 +102,11 @@ class RustCore(private val program: Program, private val languages: () -> List<S
                     "B" -> bad = names.getOrNull(fields[1].toInt())
                     "X" -> problems += fields[1]
                 }
+            }
+            // The core first sees the files after we have sent the whole list.
+            for (row in revision.rows) {
+                ensureActive()
+                if (row.source != null) row.checkedSource()
             }
             Revision.Reason.entries.find { it.code == result.code }?.let { throw Revision.Refused(it, bad) }
             if (result.code != DONE) throw error(result, problems, false)

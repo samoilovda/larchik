@@ -100,7 +100,7 @@ object Compare {
                 fun path(file: File) = file.relativeTo(side.root).invariantSeparatorsPath
                 walk(side.root, { tree.add(Item(path(it), true, null, file = it), failed = true) }) { file, info ->
                     if (file != side.root) {
-                        if (file.name.startsWith(".larchik-", true)) return@walk false
+                        if (Disk.reserved(file.name)) return@walk false
                         val name = path(file)
                         progress(name)
                         tree.add(Item(name, info.isDirectory, info.size(), file = file, modified = info.lastModifiedTime().toMillis(), stamp = file.stamp(info)))

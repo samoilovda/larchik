@@ -35,6 +35,7 @@
     <string name="not_renamed">Переименовать не получилось.</string>
     <string name="not_erased">Не удалось удалить:
 %1$s</string>
+    <string name="reserved_folder">Выбери другую папку. Эту использует Ларчик.</string>
     <string name="system_folder">Папка Android принадлежит системе, её нельзя трогать.</string>
     <string name="merge_one">Папка «%1$s» здесь уже есть</string>
     <string name="merge_many">Папок с такими же именами: %1$d</string>

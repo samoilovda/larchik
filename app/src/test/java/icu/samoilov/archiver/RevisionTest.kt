@@ -13,6 +13,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -45,6 +46,57 @@ class RevisionTest {
         assertEquals(State.New, added.rows.single { it.entry.path == "a/c" }.state)
     }
 
+    @Test fun fileSizeAndTimeMatterButFolderTimeDoesNot() = runBlocking<Unit> {
+        val dir = folder.newFolder("new")
+        val file = dir.resolve("file").apply { writeText("one") }
+        val change = Revision(archive).add("", listOf(dir))
+        val before = file.stamp()
+        assertTrue(file.delete())
+        file.writeText("two")
+        Files.setLastModifiedTime(file.toPath(), before.modified)
+        assertTrue(dir.setLastModified(1_500_000_000_000L))
+        val added = change.rows.filter { it.state == State.New }
+        assertEquals(setOf(dir, file), added.map { it.checkedSource() }.toSet())
+        assertTrue(file.delete())
+        assertTrue(file.mkdir())
+        val error = assertThrows(Revision.Refused::class.java) { added.single { it.source == file }.checkedSource() }
+        assertEquals("new/file", error.path)
+    }
+
+    @Test fun additionsMustStillMatchThePreview() = runBlocking<Unit> {
+        val binary = File("../build/rust/release/archiver-core").absoluteFile
+        assumeTrue(binary.exists())
+        val core = RustCore(Program(binary, folder.root)) { listOf("en") }
+        val source = folder.newFile("source.zip")
+        ZipOutputStream(source.outputStream()).use { it.putNextEntry(ZipEntry("old")) }
+        val original = Revision(core.open(source, null, null)!!)
+        val copy = folder.root.resolve("copy.zip")
+        fun refused(change: Revision, path: String) {
+            val error = assertThrows(Revision.Refused::class.java) { runBlocking { core.revise(change, copy) {} } }
+            assertEquals(Revision.Reason.Changed, error.reason)
+            assertEquals(path, error.path)
+            assertFalse(copy.exists())
+        }
+        val file = folder.newFile("old").apply { writeText("one") }
+        val before = file.stamp()
+        val replaced = original.add("", listOf(file))
+        file.writeText("longer")
+        Files.setLastModifiedTime(file.toPath(), before.modified)
+        refused(replaced, "old")
+
+        val dir = folder.newFolder("photos")
+        val photo = dir.resolve("one").apply { writeText("one") }
+        dir.resolve("two").writeText("two")
+        val added = original.add("a", listOf(dir))
+        photo.writeText("new")
+        assertTrue(photo.setLastModified(1_500_000_000_000L))
+        refused(added.edit(setOf("a/photos/two"), true), "a/photos/one")
+        assertTrue(photo.delete())
+        refused(added, "a/photos/one")
+        core.revise(added.remove("a/photos/one"), copy) {}
+        ZipFile(copy).use { assertNotNull(it.getEntry("a/photos/two")); assertNull(it.getEntry("a/photos/one")) }
+    }
+
     @Test fun aDifferentZipCannotSupplyTheKeptIndices() = runBlocking<Unit> {
         val binary = File("../build/rust/release/archiver-core").absoluteFile
         assumeTrue(binary.exists())
@@ -55,9 +107,9 @@ class RevisionTest {
         }
         write("public", "secret")
         val revision = Revision(core.open(source, null, null)!!).remove("secret")
-        val before = java.nio.file.Files.getLastModifiedTime(source.toPath())
+        val before = Files.getLastModifiedTime(source.toPath())
         write("secret", "public")
-        java.nio.file.Files.setLastModifiedTime(source.toPath(), before)
+        Files.setLastModifiedTime(source.toPath(), before)
         val copy = folder.root.resolve("new.zip")
         val error = assertThrows(Revision.Refused::class.java) { runBlocking { core.revise(revision, copy) {} } }
         assertEquals(Revision.Reason.Changed, error.reason)

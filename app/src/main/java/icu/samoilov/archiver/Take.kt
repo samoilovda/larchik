@@ -28,7 +28,7 @@ internal val Row.canTake get() = verdict == Verdict.OnlyLeft || verdict == Verdi
 /** Never follow a link or turn an archive name into an absolute path. */
 internal fun child(root: File, path: String, create: Boolean = false): File {
     val parts = path.split('/')
-    if (parts.any { !Disk.allowed(it) || it.startsWith(".larchik-", true) }) throw SourceChanged(File(path))
+    if (parts.any { !Disk.allowed(it) }) throw SourceChanged(File(path))
     var at = root
     for (name in parts) {
         if (create && at != root && Files.notExists(at.toPath(), NOFOLLOW_LINKS)) Files.createDirectory(at.toPath())
@@ -57,6 +57,7 @@ internal suspend fun takeRow(
 ): Trash.Thrown? {
     val context = currentCoroutineContext()
     require(row.canTake)
+    Disk.checkDestination(into)
     val item = checkNotNull(row.left)
     val old = row.right
     val path = old?.path ?: item.path

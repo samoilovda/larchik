@@ -33,6 +33,7 @@
     <string name="bad_name">Usa un nombre más corto, sin punto final ni estos caracteres: \\ / : * ? \" &lt; &gt; |</string>
     <string name="not_renamed">No se pudo cambiar el nombre.</string>
     <string name="not_erased">No se pudo eliminar:\n%1$s</string>
+    <string name="reserved_folder">Elige otra carpeta. Larchik usa esta.</string>
     <string name="system_folder">La carpeta Android pertenece al sistema y debe quedarse en su sitio.</string>
     <string name="merge_one">Ya hay una carpeta llamada «%1$s»</string>
     <string name="merge_many">Carpetas con el mismo nombre: %1$d</string>
