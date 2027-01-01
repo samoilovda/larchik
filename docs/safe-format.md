@@ -141,7 +141,7 @@ Chunks are compressed one by one (deflate), and only if the first 64 KiB show th
 | Truncation | lengths and offsets are in the index; the committed end is in the header |
 | Weaker Argon2 parameters written into the file | floor on the parameters, and they are in the aad of the master key |
 | Torn header | four blocks with a checksum, and the other slot |
-| Two writers | `flock` on the file; after locking, the path must still lead to the same file |
+| Two writers | `flock` on the file; after locking, the path must still lead to the same file. Android's shared storage has no locks: there the program locks `safe.lock` in the folder it was started in, so only one Larchik is kept from disturbing itself, not another program or device |
 
 ## Threats
 

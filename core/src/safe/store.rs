@@ -9,7 +9,8 @@ use flate2::Compression;
 use flate2::bufread::{DeflateDecoder, DeflateEncoder};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::Read;
+use std::sync::Mutex;
+use std::io::{ErrorKind, Read};
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
@@ -174,12 +175,7 @@ pub fn file(path: &Path, change: bool) -> Result<(PathBuf, File)> {
         return Err(Fail::Foreign("not a safe".into()));
     }
     if change {
-        let busy = || Fail::Safe(21, "another change is under way".into());
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return Err(busy()),
-            Err(TryLockError::Error(error)) => return Err(failed(format!("cannot lock: {error}"))),
-        }
+        lock(&file)?;
         // Compaction may have put a new file here in the meantime.
         let now = fs::metadata(&path)?;
         if (now.dev(), now.ino()) != (meta.dev(), meta.ino()) {
@@ -187,6 +183,34 @@ pub fn file(path: &Path, change: bool) -> Result<(PathBuf, File)> {
         }
     }
     Ok((path, file))
+}
+
+fn busy() -> Fail {
+    Fail::Safe(21, "another change is under way".into())
+}
+
+/// One writer at a time. The storage that Android shares between apps knows no locks: there one file in the folder
+/// this program is started in stands for all the safes. Larchik always starts it in its own cache.
+fn lock(file: &File) -> Result<()> {
+    static HELD: Mutex<Option<File>> = Mutex::new(None);
+    let cannot = |error| failed(format!("cannot lock: {error}"));
+    match file.try_lock() {
+        Ok(()) => return Ok(()),
+        Err(TryLockError::WouldBlock) => return Err(busy()),
+        Err(TryLockError::Error(error)) if error.kind() == ErrorKind::Unsupported => {}
+        Err(TryLockError::Error(error)) => return Err(cannot(error)),
+    }
+    let mut held = HELD.lock().map_err(|_| failed("cannot lock"))?;
+    // Compaction opens a second safe under the same lock.
+    if held.is_none() {
+        let common = OpenOptions::new().write(true).create(true).truncate(false).open("safe.lock").map_err(cannot)?;
+        match common.try_lock() {
+            Ok(()) => *held = Some(common),
+            Err(TryLockError::WouldBlock) => return Err(busy()),
+            Err(TryLockError::Error(error)) => return Err(cannot(error)),
+        }
+    }
+    Ok(())
 }
 
 impl Safe {
@@ -278,8 +302,11 @@ impl Safe {
     /// A new file with an empty index. Its first commit makes it a safe.
     pub fn fresh(path: &Path, safe: [u8; 16], master: Key, slots: [Slot; 8], number: u64) -> Result<Self> {
         let file = OpenOptions::new().read(true).write(true).create_new(true).open(path).map_err(room)?;
-        file.try_lock().map_err(|error| failed(format!("cannot lock: {error}")))?;
-        file.set_len(START).map_err(room)?;
+        if let Err(fail) = lock(&file).and_then(|()| file.set_len(START).map_err(room)) {
+            // It was not there before.
+            let _ = fs::remove_file(path);
+            return Err(fail);
+        }
         let keys = Keys::new(&master, &safe);
         let cutter = Cutter::new(&keys.cut);
         let header = Header { safe, number, end: START, index: Default::default(), slots };

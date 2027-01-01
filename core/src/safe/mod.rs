@@ -267,9 +267,10 @@ fn create(path: &Path, password: &str, cost: Cost) -> Result<bool> {
     let mut slots = [[0; crypt::SLOT]; 8];
     // The slow part comes before the file, so a kill hardly ever leaves half a safe.
     slots[0] = wrap(&master, password.as_bytes(), &id, cost)?;
-    let mut safe = Safe::fresh(path, id, master, slots, 0).map_err(|fail| {
-        if path.exists() { refused("there is a file of this name") } else { fail }
-    })?;
+    if path.exists() {
+        return Err(refused("there is a file of this name"));
+    }
+    let mut safe = Safe::fresh(path, id, master, slots, 0)?;
     let made = (|| {
         safe.index.root = tree::save(&mut safe, &Node::new())?;
         safe.commit()?;
