@@ -185,7 +185,7 @@ fn first_free<T>(folder: &Path, stem: &str, extension: &str, make: impl Fn(&Path
 }
 
 /// The storage itself gave up, so the next file has no better chance.
-fn is_fatal(error: &io::Error) -> bool {
+pub fn is_fatal(error: &io::Error) -> bool {
     matches!(error.kind(), ErrorKind::StorageFull | ErrorKind::QuotaExceeded | ErrorKind::ReadOnlyFilesystem) || error.raw_os_error() == Some(libc::EIO)
 }
 
