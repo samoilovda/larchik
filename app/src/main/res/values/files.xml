@@ -117,6 +117,7 @@
     <string name="zip_locked">This archive has a password.</string>
     <string name="zip_split">This archive is in pieces.</string>
     <string name="zip_duplicate">Several files have the same name and path.</string>
+    <string name="zip_bad_entry">Could not check %1$s. The copy was not saved.</string>
     <string name="zip_changed">A file changed while being copied.</string>
     <string name="zip_layout">This ZIP has extra data or overlapping files.</string>
     <string name="compare_panels">Compare the panels</string>

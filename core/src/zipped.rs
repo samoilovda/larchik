@@ -18,17 +18,7 @@ fn open(file: File) -> Result<ZipArchive<BufReader<File>>, Fail> {
     }
     for index in 0..archive.len() {
         let entry = archive.by_index_data(index).map_err(fail)?;
-        let known = matches!(
-            entry.compression(),
-            CompressionMethod::Stored
-                | CompressionMethod::Deflated
-                | CompressionMethod::Deflate64
-                | CompressionMethod::Bzip2
-                | CompressionMethod::Lzma
-                | CompressionMethod::Xz
-                | CompressionMethod::Ppmd
-        );
-        if !known || entry.flags().as_u16() & STRONG_ENCRYPTION_FLAG != 0 {
+        if method(entry.compression()).is_empty() || entry.flags().as_u16() & STRONG_ENCRYPTION_FLAG != 0 {
             return Err(Fail::Foreign(format!("method {:?}", entry.compression())));
         }
     }
@@ -57,7 +47,7 @@ fn kind<R: Read>(entry: &ZipFile<R>) -> Kind {
     }
 }
 
-fn method(method: CompressionMethod) -> &'static str {
+pub fn method(method: CompressionMethod) -> &'static str {
     match method {
         CompressionMethod::Stored => "Store",
         CompressionMethod::Deflated => "Deflate",
@@ -108,7 +98,9 @@ fn crc(bytes: &[u8]) -> u32 {
 }
 
 pub fn list(file: File) -> Result<bool, Fail> {
+    let version = crate::revise::version(&file.metadata()?);
     let mut archive = open(file)?;
+    crate::proto::say(format_args!("V\t{version}"));
     for index in 0..archive.len() {
         let entry = archive.by_index_raw(index).map_err(fail)?;
         let file = kind(&entry) == Kind::File;
@@ -126,6 +118,8 @@ pub fn list(file: File) -> Result<bool, Fail> {
             name: name(&entry, &extra),
         }
         .print();
+        let key = crate::revise::identity(entry.name_raw(), entry.header_start(), entry.size(), entry.compressed_size(), entry.crc32());
+        crate::proto::say(format_args!("K\t{key}"));
     }
     Ok(true)
 }

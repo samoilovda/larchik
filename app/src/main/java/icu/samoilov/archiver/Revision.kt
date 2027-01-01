@@ -16,7 +16,7 @@ class Revision private constructor(val archive: Archive, private val edits: List
     enum class Reason(val code: Int) {
         Format(3), Encrypted(5), Split(6), Damaged(7), Prefix(8), Overlap(9), Duplicate(10), Changed(11), Verification(12)
     }
-    class Refused(val reason: Reason) : IOException(reason.name)
+    class Refused(val reason: Reason, val path: String? = null) : IOException(path ?: reason.name)
     enum class State { Same, New, Replaced, Removed }
     data class Row(val entry: Entry, val state: State, val source: File? = null, val change: Int? = null)
     private class Change(val path: String, val files: List<Pair<Entry, File>>)
@@ -43,7 +43,35 @@ class Revision private constructor(val archive: Archive, private val edits: List
             context.ensureActive()
             row.change?.takeIf { row.entry.path.storageKey().within(keys) }
         }
-        return Revision(archive, edits.filterIndexed { i, _ -> context.ensureActive(); i !in undo })
+        val parents = hashSetOf<String>()
+        for (key in keys) {
+            context.ensureActive()
+            var path = key.substringBeforeLast('/', "")
+            while (path.isNotEmpty() && parents.add(path)) path = path.substringBeforeLast('/', "")
+        }
+        // Split a folder edit at the siblings of the restored paths. Earlier additions can be hidden by a removal.
+        val split = undo.associateBy { edits[it].path.storageKey() }.filterKeys { it in parents }
+        val rest = mutableMapOf<Int, MutableMap<String, MutableList<Pair<Entry, File>>>>()
+        fun keep(entry: Entry, file: File? = null, from: Int = -1) {
+            context.ensureActive()
+            var path = entry.path
+            val key = path.storageKey()
+            val index = last(key, split) ?: return
+            if (from > index || key in parents || key.within(keys)) return
+            while ('/' in path && path.substringBeforeLast('/').storageKey() !in parents) path = path.substringBeforeLast('/')
+            val files = rest.getOrPut(index) { linkedMapOf() }.getOrPut(path) { mutableListOf() }
+            if (from == index && file != null) files += entry to file
+        }
+        if (split.isNotEmpty()) {
+            for (entry in archive.entries) keep(entry)
+            for ((i, edit) in edits.withIndex()) for ((entry, file) in edit.files) keep(entry, file, i)
+        }
+        return Revision(archive, buildList {
+            for ((i, edit) in edits.withIndex()) {
+                context.ensureActive()
+                if (i !in undo) add(edit) else for ((path, files) in rest[i].orEmpty()) add(Change(path, files))
+            }
+        })
     }
 
     internal suspend fun states(): Map<String, State> {
@@ -84,32 +112,33 @@ class Revision private constructor(val archive: Archive, private val edits: List
         Revision(archive, edits + change(path.trim('/'), source.absoluteFile))
     }
 
+    private fun last(key: String, roots: Map<String, Int>): Int? {
+        var path = key
+        var index = roots[""] ?: -1
+        while (path.isNotEmpty()) {
+            index = maxOf(index, roots[path] ?: -1)
+            path = path.substringBeforeLast('/', "")
+        }
+        return index.takeIf { it >= 0 }
+    }
+
     val rows: List<Row> by lazy {
         // Look up the last edit above each path instead of scanning the archive once per change.
         val roots = hashMapOf<String, Int>()
         for ((index, edit) in edits.withIndex()) roots[edit.path.storageKey()] = index
-        fun last(key: String): Int? {
-            var path = key
-            var index = roots[""] ?: -1
-            while (path.isNotEmpty()) {
-                index = maxOf(index, roots[path] ?: -1)
-                path = path.substringBeforeLast('/', "")
-            }
-            return index.takeIf { it >= 0 }
-        }
         val names = archive.entries.map { it.path.storageKey() }
         val original = names.toHashSet()
         val added = linkedMapOf<String, Row>()
         for ((index, edit) in edits.withIndex()) {
             for ((entry, file) in edit.files) {
                 val key = entry.path.storageKey()
-                if (last(key) == index) added[key] = Row(entry, if (key in original) State.Replaced else State.New, file, index)
+                if (last(key, roots) == index) added[key] = Row(entry, if (key in original) State.Replaced else State.New, file, index)
             }
         }
         archive.entries.mapIndexedNotNull { i, entry ->
             val key = names[i]
             if (key in added) return@mapIndexedNotNull null
-            val change = last(key)
+            val change = last(key, roots)
             Row(entry, if (change == null) State.Same else State.Removed, change = change)
         } + added.values
     }

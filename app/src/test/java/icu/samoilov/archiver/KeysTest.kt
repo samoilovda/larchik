@@ -18,6 +18,11 @@ class KeysTest {
         assertNull(command(KEYCODE_FORWARD_DEL, Screen.Editor))
     }
 
+    @Test fun comparisonCannotReadThroughAnEdit() {
+        assertNull(command(KEYCODE_D, Screen.Archive, ctrl = true, both = true, revising = true))
+        assertEquals(ComparePanels, command(KEYCODE_D, Screen.Archive, ctrl = true, both = true))
+    }
+
     @Test fun codesAreTheSameOnEnglishAndRussianKeyboards() {
         // The C key types Cyrillic С, X types Ч and V types М.
         assertEquals(Copy, command(31, files, ctrl = true))

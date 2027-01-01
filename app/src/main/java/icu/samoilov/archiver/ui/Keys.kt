@@ -50,7 +50,7 @@ internal fun command(
         screen == Screen.Editor -> null
         screen == Screen.Text && ctrl && !shift && !alt && code == KEYCODE_F -> Command.Find
         screen == Screen.Text && field && enter && !ctrl && !alt -> if (shift) Command.PreviousMatch else Command.NextMatch
-        ctrl && !shift && !alt && both && (files || archive) && code == KEYCODE_D -> Command.ComparePanels
+        ctrl && !shift && !alt && both && !revising && (files || archive) && code == KEYCODE_D -> Command.ComparePanels
         field -> if (plain && (enter || code == KEYCODE_DPAD_DOWN)) Command.List else null
         button && plain && (enter || code == KEYCODE_SPACE || code in KEYCODE_DPAD_UP..KEYCODE_DPAD_RIGHT) -> null
         screen == Screen.Pictures -> when {

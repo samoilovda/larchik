@@ -119,6 +119,7 @@
     <string name="zip_locked">Архив защищён паролем.</string>
     <string name="zip_split">Архив разбит на части.</string>
     <string name="zip_duplicate">Совпадают имена и пути файлов.</string>
+    <string name="zip_bad_entry">Не удалось проверить %1$s. Копия не сохранена.</string>
     <string name="zip_changed">При копировании файл изменился.</string>
     <string name="zip_layout">В ZIP есть лишние данные или файлы перекрывают друг друга.</string>
     <string name="compare_panels">Сравнить панели</string>
