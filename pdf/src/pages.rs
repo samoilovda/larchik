@@ -131,7 +131,8 @@ pub fn load(path: &str, left: &mut usize) -> Result<(Document, Vec<Page>, bool)>
             stream.content.len()
         };
         if size > STREAM { return Err(LARGE); }
-        *left = left.checked_sub(size).ok_or(LARGE)?;
+        // What the stream takes in the file is counted there already.
+        *left = left.checked_sub(size.saturating_sub(stream.content.len())).ok_or(LARGE)?;
     }
     let pages = pages(&mut doc)?;
     let signed = prepare(&mut doc)?;

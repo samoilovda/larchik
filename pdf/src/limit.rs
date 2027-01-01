@@ -16,6 +16,21 @@ pub fn memory() -> std::io::Result<()> {
     Ok(())
 }
 
+const MOST: usize = 512 << 20;
+
+fn take(size: usize) -> bool {
+    USED.fetch_add(size, Relaxed).checked_add(size).is_some_and(|used| used <= MOST)
+}
+
+fn refuse() -> ! {
+    let message = b"X\tThe document is too large.\n";
+    // SAFETY: the message outlives the call, and nothing runs after the exit.
+    unsafe {
+        libc::write(1, message.as_ptr().cast(), message.len());
+        libc::_exit(4)
+    }
+}
+
 struct Heap;
 
 #[global_allocator]
@@ -25,15 +40,23 @@ static USED: AtomicUsize = AtomicUsize::new(0);
 // SAFETY: forward every allocation and its original layout unchanged. No allocation on failure.
 unsafe impl GlobalAlloc for Heap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if USED.fetch_add(layout.size(), Relaxed) + layout.size() <= 512 << 20 {
+        if take(layout.size()) {
             let ptr = unsafe { System.alloc(layout) };
             if !ptr.is_null() { return ptr; }
         }
-        let message = b"X\tThe document is too large.\n";
-        unsafe {
-            libc::write(1, message.as_ptr().cast(), message.len());
-            libc::_exit(4)
+        refuse()
+    }
+
+    // Without this a growing buffer would count, and take, its old and its new size at once.
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        if take(size.saturating_sub(layout.size())) {
+            let new = unsafe { System.realloc(ptr, layout, size) };
+            if !new.is_null() {
+                USED.fetch_sub(layout.size().saturating_sub(size), Relaxed);
+                return new;
+            }
         }
+        refuse()
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {

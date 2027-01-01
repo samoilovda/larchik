@@ -66,7 +66,7 @@ class Docs(private val program: Program) {
                     if (f[0] == "P") progress(Step(f[1].toInt(), f[2].toLong(), f[3].toLong()))
                 }
             }
-        } catch (e: CancellationException) {
+        } catch (e: Throwable) {
             if (fresh) withContext(NonCancellable + Dispatchers.IO) { target.delete() }
             throw e
         }

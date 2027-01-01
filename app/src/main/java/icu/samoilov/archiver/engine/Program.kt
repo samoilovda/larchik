@@ -26,7 +26,8 @@ class Program(private val binary: File, private val folder: File) {
                 // Killing the program breaks this reading too, and its exception would win over the cancel.
                 val errors = async { try { process.errorStream.bufferedReader().readText() } catch (_: IOException) { "" } }
                 // A program that does not care for its input may be gone before it is written.
-                try { process.outputStream.use { it.write(input.toByteArray()) } } catch (_: IOException) {}
+                // Written beside the reading: a program that answers before it has read everything would wait for us, and we for it.
+                launch { try { process.outputStream.use { it.write(input.toByteArray()) } } catch (_: IOException) {} }
                 try {
                     read(process.inputStream.bufferedReader(), onText)
                 } catch (e: IOException) {

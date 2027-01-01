@@ -7,7 +7,8 @@
 //! Pages start at 1. Angles are clockwise degrees. Sizes are in points, stamp rectangles in
 //! fractions of the displayed crop from its top left. Stamp files start with "RGBA w h\n".
 //! Flags are 0 or 1. P percent done total counts pages or stamps. X text gives the problem.
-//! Exit 0 done, 2 encrypted, 3 unreadable PDF, 4 failed. No partial success.
+//! Exit 0 done, 2 encrypted, 3 unreadable PDF, 4 failed. No partial success: TARGET is removed, except
+//! when memory runs out while it is being written. The caller deletes it after any failure.
 #![deny(unsafe_code)]
 
 mod build;
@@ -19,7 +20,7 @@ mod uri;
 
 use lopdf::Document;
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, BufWriter, Read, Write};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
@@ -106,17 +107,15 @@ fn number<T: std::str::FromStr>(field: &str) -> Result<T> {
 }
 
 fn save(mut doc: Document, path: &str) -> Result<()> {
-    // Finish all parsing and allocation before a failure could leave a partial file.
-    let mut bytes = Vec::new();
-    doc.save_to(&mut bytes)?;
     STEPS.store(usize::MAX, Relaxed);
-    let mut file = File::create_new(path)?;
-    if let Err(error) = file.write_all(&bytes) {
+    // Straight into the file: a second copy of a large scan would not fit into memory.
+    let mut file = BufWriter::with_capacity(1 << 20, File::create_new(path)?);
+    let saved = doc.save_to(&mut file).map_err(Fail::from).and_then(|_| file.flush().map_err(Fail::from));
+    if saved.is_err() {
         drop(file);
         fs::remove_file(path)?;
-        return Err(error.into());
     }
-    Ok(())
+    saved
 }
 
 fn run() -> Result<()> {
