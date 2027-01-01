@@ -14,7 +14,7 @@ use crate::tls::{self, Print, hex, random};
 use crate::wire::{Wire, is_late};
 use ring::digest;
 use socket2::{Domain, Protocol, Socket, Type};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,9 +37,13 @@ fn open(address: Ipv4Addr, port: u16, again: bool) -> io::Result<TcpListener> {
     Ok(socket.into())
 }
 
-/// A port whose last connections are still fading away may be taken again. But on a Mac the same option would let us take
-/// the port away from a LocalSend that listens on all addresses, so first see whether anybody is there.
+/// A port whose last connections are still fading away may be taken again. Linux allows that only when they were made with the
+/// same wish, and never while somebody listens. On a Mac the wish would let us take the port away from a LocalSend that
+/// listens on all addresses, so there first see whether anybody is there.
 fn bind(address: Ipv4Addr, port: u16) -> io::Result<TcpListener> {
+    if cfg!(any(target_os = "android", target_os = "linux")) {
+        return open(address, port, true);
+    }
     match open(address, port, false) {
         Err(error) if error.kind() == ErrorKind::AddrInUse && cfg!(unix) => {
             let to = SocketAddr::V4(SocketAddrV4::new(address, port));
@@ -374,7 +378,7 @@ fn prepare(app: &'static App, text: String, who: &Guesswork, talk: &mut Talk) ->
         device.print = Some(shown.clone());
         device.secure = true;
     }
-    let Some(shelf) = lock(&app.shelf).clone() else { return refuse(500) };
+    let Some(shelf) = app.shelf() else { return refuse(500) };
     let bytes: u64 = files.iter().map(|file| file.size).sum();
     let fits = bytes < shelf.room().saturating_sub(app.limits.reserve);
     let id = app.number();
@@ -480,7 +484,7 @@ fn wait(app: &App, offer: &Arc<Offer>, talk: &mut Talk) -> io::Result<Verdict> {
 }
 
 /// The only way to a session.
-fn begin(app: &App, state: &mut crate::app::State, offer: &Arc<Offer>, shelf: Arc<Shelf>, chosen: Option<&[usize]>) -> Arc<Incoming> {
+fn begin(app: &App, state: &mut crate::app::State, offer: &Arc<Offer>, shelf: Arc<Shelf>, chosen: Option<&HashSet<usize>>) -> Arc<Incoming> {
     let mut accepted = HashMap::new();
     let mut bytes = 0;
     for (i, file) in offer.files.iter().enumerate() {
@@ -498,8 +502,8 @@ fn begin(app: &App, state: &mut crate::app::State, offer: &Arc<Offer>, shelf: Ar
 }
 
 /// The person's decision. `chosen` are numbers of files, None for all.
-pub fn decide(app: &App, id: u32, yes: bool, chosen: Option<&[usize]>) {
-    let shelf = lock(&app.shelf).clone();
+pub fn decide(app: &App, id: u32, yes: bool, chosen: Option<&HashSet<usize>>) {
+    let shelf = if yes { app.shelf() } else { None };
     let mut state = lock(&app.state);
     let Some(at) = state.asking.iter().position(|question| question.offer.id == id && matches!(question.verdict, Verdict::None)) else { return };
     let offer = state.asking[at].offer.clone();

@@ -16,7 +16,10 @@ pub fn is_local(address: Ipv4Addr) -> bool {
 }
 
 /// Operators give private addresses too, a VPN leads far away, and containers are no devices: none is the Wi-Fi of this room.
-const DISTANT: [&str; 16] = ["rmnet", "ccmni", "pdp", "ppp", "tun", "utun", "tap", "clat", "v4-", "ipsec", "wg", "seth", "docker", "veth", "br-", "virbr"];
+#[cfg(unix)]
+const DISTANT: &[&str] = &[
+    "rmnet", "ccmni", "seth", "sipa", "wwan", "pdp", "clat", "v4-", "ppp", "tun", "utun", "tap", "ipsec", "wg", "zt", "feth", "tailscale", "nordlynx", "docker", "veth", "br-", "virbr", "vmnet", "vboxnet",
+];
 
 /// Where to listen and announce. The protocol finds devices over IPv4 only, so that is all that is opened.
 #[cfg(unix)]

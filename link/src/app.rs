@@ -13,6 +13,7 @@ use crate::store::Shelf;
 use crate::tls::{Identity, Print};
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -134,7 +135,9 @@ pub struct App {
     pub home: Home,
     pub identity: Identity,
     pub me: Mutex<Me>,
-    pub shelf: Mutex<Option<Arc<Shelf>>>,
+    /// Where files come to, and that no other program with our key is writing there.
+    pub folder: Mutex<PathBuf>,
+    pub alone: bool,
     pub state: Mutex<State>,
     pub doors: Mutex<Vec<Door>>,
     pub port: AtomicU16,
@@ -151,13 +154,14 @@ pub struct App {
 const MOST_PEERS: usize = 50;
 
 impl App {
-    pub fn new(limits: Limits, home: Home, identity: Identity, known: Known, me: Me) -> Self {
+    pub fn new(limits: Limits, home: Home, identity: Identity, known: Known, me: Me, folder: PathBuf, alone: bool) -> Self {
         Self {
             limits,
             home,
             identity,
             me: Mutex::new(me),
-            shelf: Mutex::new(None),
+            folder: Mutex::new(folder),
+            alone,
             state: Mutex::new(State { known, ..State::default() }),
             doors: Mutex::new(Vec::new()),
             port: AtomicU16::new(0),
@@ -168,6 +172,27 @@ impl App {
             answers: Default::default(),
             ticks: Default::default(),
             next: AtomicU32::new(1),
+        }
+    }
+
+    /// Opened anew for each parcel: the person may have deleted or moved the folder since the last one.
+    pub fn shelf(&self) -> Option<Arc<Shelf>> {
+        let folder = lock(&self.folder).clone();
+        match Shelf::open(&folder, &self.identity.print.to_string()) {
+            Ok(shelf) => Some(Arc::new(shelf)),
+            Err(error) => {
+                say!("trouble", "folder", error);
+                None
+            }
+        }
+    }
+
+    /// Says at once if the folder is no good, and cleans up what was left there when the program was killed.
+    pub fn open_folder(&self) {
+        if let Some(shelf) = self.shelf()
+            && self.alone
+        {
+            shelf.tidy();
         }
     }
 

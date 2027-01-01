@@ -8,6 +8,7 @@ It ends when its stdin closes, so nothing stays listening after the app.
     larchik-link forget-all HOME     a new key and no paired devices
 
 Lines are fields with tabs between them, escaped as in `core/src/proto.rs` (`\t`, `\n`, `\r`, `\\`). Unknown lines are passed over by both sides.
+`native/build-link.sh` builds it, `tests/link/run.sh` checks it.
 
 ## The first lines the app sends
 
@@ -16,41 +17,54 @@ Lines are fields with tabs between them, escaped as in `core/src/proto.rs` (`\t`
     words TEXT               names a received text gets, such as "Text"
     start                    only now does it begin to listen and to announce
 
+`name`, `kind` and `words` may come again later.
+
 ## Commands
 
     scan                     ask every address of the network, once
     find ADDRESS[:PORT]      a typed address; only addresses of local networks
     send PEER                then `+ PATH` for each file or folder, then `go`. One parcel at a time for a peer
-    accept OFFER [N,N,...]   the numbers of the files to take, all when left out
+    accept OFFER [N,N,...]   the numbers of the files to take, all when left out, none when the field is empty
     decline OFFER
-    cancel PARCEL            a parcel coming or going
+    cancel PARCEL            a parcel coming or going; for an OFFER that still asks it is `decline`
     pair PEER                begin; the answer is a `code` line on both sides
     match PEER yes|no        the person has compared the codes
-    unpair PEER
+    unpair PEER              also one that is only known from `knows`
     folder PATH              where files come to from now on
     networks                 look at the networks again, after a change
 
 ## What it says
 
     ready CODE PORT                          listening; CODE is this device's own code
-    off REASON                               not listening: no-network, port, key
+    off REASON                               not listening: no-network, port, key. The first two are tried again by itself, after
+                                             `key` only `forget-all` helps: the key is damaged or gone, and a new one is not made silently
+    knows PEER NAME CODE                     before `ready`: a paired device, here or not. Without it a lost one could not be unpaired
     peer PEER NAME KIND MODEL ADDRESS CODE STATE SPEAKS
                                              STATE: new, met (files were exchanged), paired, open (no encryption)
-                                             SPEAKS: larchik or localsend. The same PEER again replaces the line before
+                                             SPEAKS: larchik or localsend. The same PEER again replaces the line before.
+                                             ADDRESS has a port when it is not 53317; CODE is empty for `open`
     gone PEER
-    offer OFFER PEER NAME CODE PROVED COUNT BYTES    PROVED: paired, met, shown (a certificate, but a new one), none
-    file OFFER N BYTES NAME                  for each, then `asks OFFER`. A paired device is not asked about: no `asks`
-    withdrawn OFFER
-    began PARCEL in|out PEER COUNT BYTES     for `in` PARCEL is the OFFER; for `out` it answers `go`
+    offer OFFER PEER NAME CODE PROVED COUNT BYTES    PROVED: paired, met, shown (a certificate, but a new one), none.
+                                             CODE is empty for `none`, and PEER is `-` when who asks is not on the list
+    file OFFER N BYTES NAME                  for each, N from 1, then `asks OFFER`. A paired device is not asked about: no `asks`.
+                                             NAME may have folders in it, with "/". An offer there is no room for has neither:
+                                             `end OFFER room 0 COUNT` follows at once
+    withdrawn OFFER                          called off, or not answered in two minutes
+    began PARCEL in|out PEER COUNT BYTES     for `in` PARCEL is the OFFER; for `out` it answers `go`.
+                                             COUNT is what was accepted, or what is offered
     waits PARCEL                             the other person has not answered yet
     at PARCEL BYTES FILES                    progress, at most ten times a second
     kept PARCEL PATH                         a received file, whole and under its final name
     end PARCEL RESULT DONE COUNT [TEXT]      RESULT: whole, part (the other side did not take the rest), nothing, declined,
                                              busy, refused (too many requests), cancelled, broken, room, changed (a file changed
-                                             while it was sent), stranger (another certificate), silent (no answer)
+                                             while it was sent), stranger (another certificate), silent (no answer).
+                                             TEXT: `pin` after declined when the other side wants one, HTTP 500 and the like
     code PEER NNNNNN                         to compare on both screens
-    paired PEER | unmatched PEER REASON
-    trouble WHAT TEXT                        find, scan, pair, folder: a command that did not work
+    paired PEER | unmatched PEER REASON      REASON: no (somebody said no), gone, late, busy, limit, stranger, broken
+    unpaired PEER
+    scanned COUNT                            the scan is over, and so many were found
+    trouble WHAT TEXT                        find, scan, pair, folder, send: a command that did not work. `send` also tells how many
+                                             links and unreadable files were left out
 
 PEER, OFFER and PARCEL are short names of the program's own, good until it ends.
 
@@ -61,20 +75,44 @@ PEER, OFFER and PARCEL are short names of the program's own, good until it ends.
 - **Encryption.** TLS with a certificate made on the first start. An encrypted peer is known by the SHA-256 of its certificate: another
   certificate means nothing is sent. A peer without encryption is `open`, and the app warns before sending.
 - **Receiving.** Nothing is written before `accept`, except from a paired device. Only the named files, no longer than announced, from the same
-  address, each with its own token. Names are cleaned, folders in them too; nothing leaves FOLDER, and no link is followed or made.
-  A file is written beside under `.larchik-…` and gets its name when it is whole, never over another. A SHA-256 is checked when there is one.
-- **Bounds.** Connections, requests, names, lengths and times all have a limit. After three unanswered or declined requests an address is not
+  address, each with its own token, and under the certificate that asked if it showed one. Names are cleaned, folders in them too; nothing
+  leaves FOLDER, and no link is followed or made. A file is written in FOLDER under `.larchik-link-…` and gets its name when it is whole, never
+  over another. A SHA-256 is checked when there is one. What lands in FOLDER itself has no dot in front, and a folder is made anew,
+  "Photos (1)" when there is one: a parcel does not mix with what was there. What a killed program left half written goes at the next start.
+- **Sending.** A folder goes as names with "/" in them, as LocalSend does it. Links in it are left out, and empty folders do not exist for the protocol.
+- **Finding.** It announces itself every four seconds at first, then every ten. What others announce is only words: a device is listed when
+  a connection to it has shown the certificate it named. A Larchik adds `"larchik": 1` to what it says of itself; LocalSend passes over it.
+- **Bounds.** At most 50,000 files in a parcel. Connections, requests, names, lengths and times all have a limit. After three unanswered or declined requests an address is not
   asked about again until the next start, unless it is paired.
 
 ## Pairing
 
-Between two Larchiks, over TLS where both show their certificates, at `/api/larchik/v1/pair`:
+Between two Larchiks, over one TLS 1.3 connection where both show their certificates, at `/api/larchik/v1/pair`:
 
 1. A sends `commit = SHA-256("larchik-pair-1" | print A | print B | nonce A)`, B answers with nonce B, A shows nonce A, and B checks it.
 2. Both show six digits out of `SHA-256("larchik-code-1" | print A | print B | nonce A | nonce B)`.
 3. Each person says whether they match. Each side keeps the other's print only when both said yes.
 
-Nonces are 32 random bytes. One pairing at a time, two minutes at most, and after three failures none until the next start. Whoever stands between
-the two cannot choose the digits: the nonces are fixed before either is seen.
+Prints are the 32 bytes of the SHA-256, nonces 32 random bytes, and the digits the first 8 bytes of the sum as a big-endian number modulo
+1,000,000. The messages are in `link/src/pair.rs`. One pairing at a time, two minutes at most. Whoever stands between the two cannot choose the
+digits: the nonces are fixed before either is seen. But it knows the digits of B before B shows them and may leave when they do not suit, so
+every pairing counts as a failure from the moment a nonce is out until both have said yes. After three failures there are none until the
+next start, counted apart for those begun here and those begun by others. When both begin at once, the request of the greater print stands.
 
 A paired device sends without being asked about, and only when it has proved its certificate in that very connection.
+
+## What it does not protect from
+
+- **Someone on the same network at a first meeting.** A name proves nothing, and anyone may take one. What helps is comparing CODE on both
+  screens, or pairing. `new` beside a familiar name is a reason to look twice.
+- **Saying yes without comparing.** A man in the middle gets through a pairing when both people confirm digits they did not read, and
+  otherwise once in a million, with three tries on each side.
+- **A paired device in other hands.** It may fill the folder down to the reserve of 64 MB until it is unpaired here. Unpairing is not told to the other side.
+- **Who can read HOME.** The key lies there in a file, and whoever copies it is this device. It is not in the key store of the system.
+- **A nuisance.** Someone on the network can see that a Larchik is there, its name and model, can keep it busy with connections, come to the
+  screen three times from each address, and use up the three pairings others may begin.
+- A LocalSend with encryption turned off gets files in the clear, and an older one does not prove who it is when it sends.
+- A recording of the traffic kept until there are quantum computers: the key exchange is X25519 or P-256.
+- What is inside the files. Nothing is checked, and on a Mac they get no quarantine mark.
+- On Windows a link put into the folder in the very moment a file is saved: there the program looks before each step, and elsewhere it holds
+  the folder open.

@@ -150,10 +150,12 @@ impl Shelf {
     }
 
     /// Halves of files from a time when the program was killed in the middle. Call only when no other one with our key runs.
+    /// What this one is writing stays: the folder may be changed there and back.
     pub fn tidy(&self) {
         let own = format!("{OWN}{}-", self.tag);
+        let now = format!("{own}{}-", std::process::id());
         for entry in fs::read_dir(&self.path).into_iter().flatten().flatten() {
-            if let Some(name) = entry.file_name().to_str().filter(|name| name.starts_with(&own)) {
+            if let Some(name) = entry.file_name().to_str().filter(|name| name.starts_with(&own) && !name.starts_with(&now)) {
                 let _ = self.folder.remove(name);
             }
         }

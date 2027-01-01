@@ -29,10 +29,9 @@ mod wire;
 
 use app::{App, Limits, Me, lock, spawn};
 use keep::{Home, Known};
+use std::collections::HashSet;
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use store::Shelf;
 
 /// Half-written files go first. The sockets go with the process.
 pub fn end(code: i32) -> ! {
@@ -98,16 +97,8 @@ fn run(home: &Path, folder: &Path) {
     if damaged {
         say!("trouble", "pair", "some known devices were lost");
     }
-    let app: &'static App = Box::leak(Box::new(App::new(Limits::new(), home, identity, known, me)));
-    match Shelf::open(&folder, &app.identity.print.to_string()) {
-        Ok(shelf) => {
-            if lock_held.is_some() {
-                shelf.tidy();
-            }
-            *lock(&app.shelf) = Some(Arc::new(shelf));
-        }
-        Err(error) => say!("trouble", "folder", error),
-    }
+    let app: &'static App = Box::leak(Box::new(App::new(Limits::new(), home, identity, known, me, folder, lock_held.is_some())));
+    app.open_folder();
     {
         // Devices that are not here now can be unpaired as well: one of them may be lost.
         let mut state = lock(&app.state);
@@ -180,11 +171,13 @@ fn obey(app: &'static App, parcel: &mut Option<(u32, Vec<PathBuf>)>, line: &[&st
         }
         ["accept", offer] => receive::decide(app, number(offer), true, None),
         ["accept", offer, chosen, ..] => {
-            let chosen: Vec<usize> = chosen.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+            let chosen: HashSet<usize> = chosen.split(',').filter_map(|n| n.trim().parse().ok()).collect();
             receive::decide(app, number(offer), true, Some(&chosen));
         }
         ["decline", offer, ..] => receive::decide(app, number(offer), false, None),
         ["cancel", id, ..] => {
+            // Not answered yet, coming, or going.
+            receive::decide(app, number(id), false, None);
             if !receive::cancel(app, number(id)) {
                 send::cancel(app, number(id));
             }
@@ -192,11 +185,11 @@ fn obey(app: &'static App, parcel: &mut Option<(u32, Vec<PathBuf>)>, line: &[&st
         ["pair", peer, ..] => pair::begin(app, number(peer)),
         ["match", peer, answer, ..] => pair::decide(app, number(peer), *answer == "yes"),
         ["unpair", peer, ..] => pair::unpair(app, number(peer)),
-        ["folder", path, ..] => match Shelf::open(Path::new(path), &app.identity.print.to_string()) {
-            // What is coming now ends where it began.
-            Ok(shelf) => *lock(&app.shelf) = Some(Arc::new(shelf)),
-            Err(error) => say!("trouble", "folder", error),
-        },
+        // What is coming now ends where it began.
+        ["folder", path, ..] => {
+            *lock(&app.folder) = path.into();
+            app.open_folder();
+        }
         ["networks", ..] => app.ticks.now(),
         ["name" | "kind" | "words", ..] => {
             introduce(&mut lock(&app.me), line);

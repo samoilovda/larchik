@@ -1,5 +1,5 @@
 """Receiving and sending: what Bridge's TransferTest covers, and folders, links and names."""
-import hashlib, json, os, random, socket, ssl, subprocess, threading, time
+import hashlib, json, os, random, shutil, socket, ssl, subprocess, threading, time
 
 from rig import API, Server, Talk, about, announce, ear, offer, post, raw, tests
 
@@ -648,8 +648,21 @@ def the_folder_may_change(rig):
     b.say("accept", b.get("asks")[1])
     a.get("end", parcel, "whole")
     assert open(f"{rig.folder}/new/one/a").read() == "1"
+    # Deleted by the person: made again for the next parcel.
+    shutil.rmtree(f"{rig.folder}/new")
+    parcel = a.send(peer, path)
+    b.say("accept", b.get("asks")[1])
+    a.get("end", parcel, "whole")
+    assert os.listdir(f"{rig.folder}/new/one") == ["a"]
     b.say("folder", f"{path}/no")
     b.get("trouble", "folder")
+    parcel = a.send(peer, path)
+    a.get("end", parcel, "broken")
+    b.say("folder", f"{rig.folder}/new")
+    parcel = a.send(peer, path)
+    number = b.get("asks")[1]
+    b.say("cancel", number)
+    a.get("end", parcel, "declined")
 
 
 def a_damaged_key_is_said(rig):

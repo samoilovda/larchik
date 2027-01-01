@@ -38,7 +38,8 @@ def both(a, b):
 def two_say_yes(rig):
     a, b = rig.link("A"), rig.link("B")
     peer, other = both(a, b)
-    assert a.get("peer", peer, since=0) and a.all("peer", peer)[-1][7] == b.all("peer", other)[-1][7] == "paired"
+    a.get("peer", peer, None, None, None, None, None, "paired")
+    b.get("peer", other, None, None, None, None, None, "paired")
     # From now on nobody is asked, in both directions.
     for one, to, two in (a, peer, b), (b, other, a):
         mark = two.mark()
