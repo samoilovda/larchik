@@ -45,7 +45,7 @@
     <string name="safe_tool">An encrypted file with a password</string>
     <string name="safe_shoot_tool">A copy of the folder as it is now. Later ones take little room</string>
     <string name="addons">Addons</string>
-    <string name="addons_none">The safe comes as a separate app. It is not installed yet.</string>
+    <string name="addons_none">The safe and sending to other devices come as separate apps. None is installed yet.</string>
     <string name="safe_test">Check the safe</string>
     <string name="safe_copy">damaged</string>
     <string name="safe_back_title">The latest change is damaged</string>

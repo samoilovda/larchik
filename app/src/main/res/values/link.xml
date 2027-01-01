@@ -76,4 +76,5 @@
     <string name="link_pair_stranger">The other device began this. If that was not you, tap “No”.</string>
     <string name="link_first_title">Send to “%1$s”?</string>
     <string name="link_first_text">This is a new device, and a name can be made up. The code on its screen has to be this:</string>
+    <string name="link_nothing_read">There are no files here that can be read.</string>
 </resources>

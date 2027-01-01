@@ -76,4 +76,5 @@
     <string name="link_pair_stranger">Lo inició el otro dispositivo. Si no fuiste tú, toca «No».</string>
     <string name="link_first_title">¿Enviar a «%1$s»?</string>
     <string name="link_first_text">Es un dispositivo nuevo y el nombre se puede inventar. El código en su pantalla debe ser este:</string>
+    <string name="link_nothing_read">Aquí no hay archivos que se puedan leer.</string>
 </resources>

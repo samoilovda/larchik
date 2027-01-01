@@ -45,7 +45,7 @@
     <string name="safe_tool">Un archivo cifrado con contraseña</string>
     <string name="safe_shoot_tool">La carpeta tal como está ahora. Las siguientes ocupan poco</string>
     <string name="addons">Complementos</string>
-    <string name="addons_none">La caja fuerte es una aplicación aparte. Aún no está instalada.</string>
+    <string name="addons_none">La caja fuerte y el envío a otros dispositivos son aplicaciones aparte. Aún no hay ninguna instalada.</string>
     <string name="safe_test">Comprobar la caja fuerte</string>
     <string name="safe_copy">dañada</string>
     <string name="safe_back_title">El último cambio está dañado</string>

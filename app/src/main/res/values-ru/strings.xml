@@ -69,7 +69,7 @@
     <string name="choose">Выбрать %1$s</string>
     <string name="locked">Закрыт паролем</string>
     <string name="about">О приложении</string>
-    <string name="version">Версия %1$s. Сеть нужна только для передачи файлов на устройства рядом: в интернет ничего не уходит.</string>
+    <string name="version">Версия %1$s. Разрешения на интернет нет: наружу ничего не уходит.</string>
     <string name="licenses">Компоненты и лицензии</string>
     <string name="names_title">Как читать имена файлов</string>
     <string name="names_hint">Выбери строку, которая читается правильно.</string>

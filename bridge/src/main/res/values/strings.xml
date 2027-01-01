@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Larchik Bridge</string>
+    <string name="about">Sends files to phones and computers near by, from the lists of Larchik</string>
+</resources>

@@ -76,4 +76,5 @@
     <string name="link_pair_stranger">Связку начало другое устройство. Если это не ты, нажми «Нет».</string>
     <string name="link_first_title">Передать на «%1$s»?</string>
     <string name="link_first_text">Это новое устройство, имя можно выдумать. Код на его экране должен быть таким:</string>
+    <string name="link_nothing_read">Здесь нет файлов, которые можно прочитать.</string>
 </resources>

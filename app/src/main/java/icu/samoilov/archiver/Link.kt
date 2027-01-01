@@ -1,8 +1,15 @@
 package icu.samoilov.archiver
 
 import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
 import android.os.Build
 import android.os.Environment
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import android.os.RemoteException
 import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,7 +24,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 
 /** What the program that sends files between devices has said so far. Its lines are in docs/link.md. */
 internal data class Near(
@@ -99,12 +111,30 @@ internal data class Near(
     private fun parcel(id: String, change: (Parcel) -> Parcel) = copy(parcels = parcels.map { if (it.id == id) change(it) else it })
 }
 
+internal class Outgoing(val file: File, val name: String, val size: Long, val time: Long)
+
+/** @return the files in the folders too, and how many things were left out: links, and folders that could not be read */
+internal fun outgoing(files: List<File>): kotlin.Pair<List<Outgoing>, Int> {
+    val all = mutableListOf<Outgoing>()
+    var left = 0
+    fun add(file: File, name: String) {
+        val about = try { Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS) } catch (_: IOException) { left++; return }
+        when {
+            about.isRegularFile -> all += Outgoing(file, name, about.size(), about.lastModifiedTime().toMillis() / 1000)
+            about.isDirectory -> file.listFiles()?.sortedBy { it.name }?.forEach { if (!it.name.startsWith(".larchik-")) add(it, "$name/${it.name}") } ?: left++
+            else -> left++
+        }
+    }
+    for (file in files) add(file, file.name)
+    return all to left
+}
+
 /** The devices near by. @property files what to send to the one that is tapped, empty to only look and receive */
 internal class LinkView(val files: List<File>) : Tools.Tool()
 
 /**
- * Sends files to other devices in the local network and takes theirs. The network is the business of a program of its own,
- * `liblink.so`: it runs while somebody needs it and ends with the app. Nothing else in Larchik opens a connection.
+ * Sends files to other devices in the local network and takes theirs. Larchik itself has no way to the network: that is the business
+ * of the addon "Bridge", a service that is bound only while somebody needs it. It sees no file but those that were sent, see docs/link.md.
  */
 internal class Link(private val app: Application, private val model: ArchiverModel) {
     var near by mutableStateOf(Near()); private set
@@ -127,9 +157,63 @@ internal class Link(private val app: Application, private val model: ArchiverMod
         say("name", name)
     }
 
-    private val program get() = File(app.applicationInfo.nativeLibraryDir, "liblink.so")
-    private var process: Process? = null
-    private val writer = Executors.newSingleThreadExecutor()
+    /** The addon is here. Without it nothing of this is offered. */
+    var there by mutableStateOf(false); private set
+    /** One talk with the program in the addon, from binding to its service to letting it go. */
+    private inner class Talk : ServiceConnection {
+        private val writer = Executors.newSingleThreadExecutor()
+        @Volatile private var service: IBinder? = null
+        private var lines: OutputStream? = null
+        /** Said before the service was there. */
+        private val waiting = mutableListOf<ByteArray>()
+        var over = false; private set
+
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            if (over) return
+            service = binder
+            writer.execute {
+                val ends = try { start(binder) } catch (_: RemoteException) { null } catch (_: SecurityException) { null }
+                if (ends == null) { model.viewModelScope.launch { ended(this@Talk) }; return@execute }
+                lines = ParcelFileDescriptor.AutoCloseOutputStream(ends[0]).also { out -> try { waiting.forEach(out::write); out.flush() } catch (_: IOException) {} }
+                waiting.clear()
+                thread(name = "link") {
+                    try { ParcelFileDescriptor.AutoCloseInputStream(ends[1]).bufferedReader().forEachLine { line -> model.viewModelScope.launch { if (talk === this@Talk) take(line) } } } catch (_: IOException) {}
+                    model.viewModelScope.launch { ended(this@Talk) }
+                }
+            }
+        }
+        override fun onServiceDisconnected(name: ComponentName) = ended(this)
+        override fun onBindingDied(name: ComponentName) = ended(this)
+        override fun onNullBinding(name: ComponentName) = ended(this)
+
+        private fun start(binder: IBinder): List<ParcelFileDescriptor>? = call(binder, START, { it.writeInt(if (forget) 1 else 0) }) { reply ->
+            if (reply.readInt() == 0) null else List(2) { ParcelFileDescriptor.CREATOR.createFromParcel(reply) }
+        }.also { forget = false }
+
+        private fun <T> call(binder: IBinder, code: Int, write: (android.os.Parcel) -> Unit, read: (android.os.Parcel) -> T): T {
+            val data = android.os.Parcel.obtain(); val reply = android.os.Parcel.obtain()
+            try { write(data); binder.transact(code, data, reply, 0); if (code == START) reply.readException(); return read(reply) } finally { data.recycle(); reply.recycle() }
+        }
+
+        fun say(line: ByteArray) { if (!over) writer.execute { try { lines?.run { write(line); flush() } ?: waiting.add(line) } catch (_: IOException) {} } }
+
+        /** The addon cannot open files itself. @param file null when it is not to be had */
+        fun give(token: String, file: File?) { if (!over) writer.execute {
+            val open = try { file?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) } } catch (_: IOException) { null } catch (_: SecurityException) { null }
+            try { call(service ?: return@execute, GIVE, { data -> data.writeString(token); data.writeInt(if (open == null) 0 else 1); open?.writeToParcel(data, 0) }) {} } catch (_: RemoteException) {} finally { open?.close() }
+        } }
+
+        /** With its input gone the program puts its things in order and ends. */
+        fun end() {
+            if (over) return
+            over = true
+            writer.execute { try { lines?.close() } catch (_: IOException) {}; try { app.unbindService(this) } catch (_: IllegalArgumentException) {} }
+            writer.shutdown()
+        }
+    }
+
+    private var talk: Talk? = null
+    private var forget = false
     private var watch: Job? = null
     private var visible = false
     private var leaving: Job? = null
@@ -138,42 +222,46 @@ internal class Link(private val app: Application, private val model: ArchiverMod
     /** The person has asked for the search, and wants to know how it ended. */
     private var asked = false
     private var skipped = 0
+    /** What the program may ask for: files a person has sent, and no others, whatever it says. */
+    private val sent = HashSet<String>()
     val busy get() = near.parcels.isNotEmpty()
 
     /** Called whenever something changes that the program is needed for. */
     fun settle() {
-        val needed = busy || near.pairing != null || visible && (always || model.tools.open is LinkView)
+        val needed = there && (busy || near.pairing != null || visible && (always || model.tools.open is LinkView))
         if (!needed) falls = 0
-        if (needed) { leaving?.cancel(); leaving = null; if (process == null && falls < 3) start() }
+        if (needed) { leaving?.cancel(); leaving = null; if (talk == null && falls < 3) start() }
         // A look into another app and back, or the screen turned, is no reason to vanish from the others' lists.
-        else if (process != null && leaving == null) leaving = model.viewModelScope.launch { delay(if (visible) 1000 else 20_000); leaving = null; stop() }
+        else if (talk != null && leaving == null) leaving = model.viewModelScope.launch { delay(if (visible) 1000 else 20_000); leaving = null; stop() }
         WorkService.also(app, if (busy) app.getString(R.string.link_work) else null)
     }
 
-    fun visible(on: Boolean) { visible = on; settle() }
+    fun visible(on: Boolean) {
+        visible = on
+        settle()
+        if (on) model.viewModelScope.launch { there = withContext(Dispatchers.IO) { Addons.bridge(app) != null }; settle() }
+    }
 
     private fun start() {
-        val home = app.filesDir.resolve("link").also { it.mkdirs() }
         near = Near(Near.Status.Starting)
-        val started = try {
-            ProcessBuilder(program.path, "run", home.path, folder.path).directory(home).redirectError(File("/dev/null")).start()
-        } catch (_: IOException) { near = Near(Near.Status.Failed); return }
-        process = started
+        val new = Talk()
+        talk = new
+        sent.clear()
+        val bound = Addons.bridge(app)?.let { try { app.bindService(Intent().setComponent(it), new, Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT) } catch (_: SecurityException) { false } } == true
+        if (!bound) { ended(new); return }
         say("name", name)
         say("kind", "mobile", Build.MODEL)
         say("words", app.getString(R.string.link_words))
         say("start")
-        model.viewModelScope.launch(Dispatchers.IO) {
-            try { started.inputStream.bufferedReader().forEachLine { line -> model.viewModelScope.launch { if (process === started) take(line) } } } catch (_: IOException) {}
-            withContext(Dispatchers.Main) { if (process === started) ended() }
-        }
         watch = model.viewModelScope.launch { while (isActive) { delay(10_000); say("networks") } }
     }
 
-    private fun ended() {
+    private fun ended(old: Talk) {
+        old.end()
+        if (talk !== old) return
         val lost = near.parcels
         watch?.cancel()
-        process = null
+        talk = null
         falls++
         near = Near(if (falls < 3) Near.Status.Starting else Near.Status.Failed)
         if (lost.isNotEmpty()) model.message = app.getString(R.string.link_broken, lost.first().name)
@@ -181,32 +269,31 @@ internal class Link(private val app: Application, private val model: ArchiverMod
     }
 
     private fun stop() {
-        val old = process ?: return
-        process = null
+        val old = talk ?: return
+        talk = null
         watch?.cancel()
         near = Near()
-        // It ends by itself when its input does, and clears away what it has not finished.
-        writer.execute { try { old.outputStream.close() } catch (_: IOException) {} }
+        old.end()
     }
 
     /** A key that cannot be read stays so. With a new one this phone is a stranger to those it was paired with. */
     fun renew() {
         stop()
-        model.viewModelScope.launch {
-            withContext(Dispatchers.IO) { delay(500); try { ProcessBuilder(program.path, "forget-all", app.filesDir.resolve("link").path).redirectErrorStream(true).redirectOutput(File("/dev/null")).start().waitFor() } catch (_: IOException) {} }
-            settle()
-        }
+        forget = true
+        near = Near(Near.Status.Starting)
+        model.viewModelScope.launch { delay(1500); settle() }
     }
 
-    fun close() { stop(); WorkService.also(app, null); writer.shutdown() }
+    fun close() { stop(); WorkService.also(app, null) }
 
-    private fun say(vararg fields: String) {
-        val to = process ?: return
-        val line = fields.joinToString("\t", postfix = "\n") { RustCore.escape(it) }.toByteArray()
-        writer.execute { try { to.outputStream.write(line); to.outputStream.flush() } catch (_: IOException) {} }
-    }
+    private fun say(vararg fields: String) { talk?.say(fields.joinToString("\t", postfix = "\n") { RustCore.escape(it) }.toByteArray()) }
 
     private fun take(line: String) {
+        if (line.startsWith("wants\t")) {
+            val (_, token, path) = line.split('\t').map(RustCore::unescape).takeIf { it.size >= 3 } ?: return
+            talk?.give(token, File(path).takeIf { path in sent })
+            return
+        }
         val (next, news) = near.take(line)
         // Android keeps the announcements of others from an app without one more permission, so everybody is asked once.
         if (next.status == Near.Status.Ready && near.status != Near.Status.Ready) say("scan")
@@ -263,10 +350,18 @@ internal class Link(private val app: Application, private val model: ArchiverMod
         if (!sure && (peer.trust == Near.Trust.Open || peer.trust == Near.Trust.New && !seen)) { plain = peer to files; return }
         plain = null
         if (near.parcels.any { it.out && it.peer == peer.id }) { model.message = app.getString(R.string.link_one, peer.name); return }
-        say("send", peer.id)
-        files.forEach { say("+", it.path) }
-        say("go")
         model.dropPicked()
+        val to = talk ?: return
+        model.viewModelScope.launch {
+            val (all, left) = withContext(Dispatchers.IO) { outgoing(files) }
+            if (talk !== to) return@launch
+            if (all.isEmpty()) { model.message = app.getString(R.string.link_nothing_read); return@launch }
+            if (near.parcels.none { it.out }) sent.clear()
+            skipped = left
+            say("send", peer.id)
+            for (one in all) { sent += one.file.path; say("=", one.size.toString(), one.time.toString(), one.name, one.file.path) }
+            say("go")
+        }
     }
 
     fun answer(offer: Near.Offer, yes: Boolean) {
@@ -283,5 +378,11 @@ internal class Link(private val app: Application, private val model: ArchiverMod
         val pairing = near.pairing ?: return
         say("match", pairing.peer, if (yes) "yes" else "no")
         near = near.copy(pairing = if (yes) pairing.copy(said = true) else null)
+    }
+
+    private companion object {
+        /** The same numbers as in LinkService.java. */
+        const val START = IBinder.FIRST_CALL_TRANSACTION
+        const val GIVE = IBinder.FIRST_CALL_TRANSACTION + 1
     }
 }

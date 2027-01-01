@@ -499,14 +499,13 @@ internal fun ToolboxScreen(model: ArchiverModel, tool: Tools.Toolbox, snackbar: 
     val picked = model.selected
     val folder = tool.folder
     val context = LocalContext.current
-    val addons by key(tool) { produceState(emptyList<Addons.Addon>()) { value = withContext(Dispatchers.IO) { Addons.all(context) } } }
-    val safe = addons.any { it.files == null }
+    val safe by key(tool) { produceState(false) { value = withContext(Dispatchers.IO) { Addons.engine(context) != null } } }
     Scaffold(topBar = { Bar(stringResource(R.string.toolbox), model.tools::back) }, snackbarHost = snackbar) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
             with(MoreScope(page = true, close = model.tools::close)) {
                 if (folder != null) {
                     Summary(model.folders.title(folder))
-                    if (folder != model.root) item(R.string.link_send_tool, Icons.Outlined.Devices, R.string.link_tool) { model.link.show(listOf(folder)) }
+                    if (model.link.there && folder != model.root) item(R.string.link_send_tool, Icons.Outlined.Devices, R.string.link_tool) { model.link.show(listOf(folder)) }
                     item(R.string.seek, Icons.Outlined.FindInPage, R.string.seek_tool) { model.tools.seek(folder) }
                     item(R.string.room, Icons.Outlined.DataUsage, R.string.room_tool) { model.tools.room(folder) }
                     item(R.string.tidy, Icons.Outlined.CleaningServices, R.string.tidy_tool) { model.tools.tidy(folder) }
@@ -517,7 +516,7 @@ internal fun ToolboxScreen(model: ArchiverModel, tool: Tools.Toolbox, snackbar: 
                     val files = picked.map(::File)
                     val single = files.singleOrNull()
                     Summary(single?.name ?: pluralStringResource(R.plurals.files, files.size, files.size))
-                    item(R.string.link_send_tool, Icons.Outlined.Devices, R.string.link_tool) { model.link.show(files) }
+                    if (model.link.there) item(R.string.link_send_tool, Icons.Outlined.Devices, R.string.link_tool) { model.link.show(files) }
                     DocumentActions(model)
                     if (single != null) item(R.string.xray, Icons.Outlined.Troubleshoot, R.string.xray_tool) { model.tools.look(single) }
                     item(R.string.seek, Icons.Outlined.FindInPage, R.string.seek_tool) { model.tools.seek(null, files) }
@@ -528,7 +527,6 @@ internal fun ToolboxScreen(model: ArchiverModel, tool: Tools.Toolbox, snackbar: 
                     if (single != null && (!Storage.isArchive(single.name) || reads(single.name))) item(R.string.open_as_archive, Icons.Outlined.FolderZip, R.string.as_archive_tool) { model.openArchive(single) }
                     if (picked.size <= 2 && picked.all { it.substringAfterLast('.').lowercase() in logs }) item(if (single != null) R.string.log else R.string.log_compare, Icons.Outlined.Description, R.string.log_tool) { model.tools.log(files) }
                     if (safe) item(R.string.safe_add, Icons.Outlined.Lock, R.string.safe_tool) { model.safes.ask(files, snapshot = false) }
-                    for (addon in addons) addon.files?.let { item(addon.label, Icons.Outlined.Extension, addon.about) { model.showing.shareSelected(files, it) } }
                 }
             }
         }
