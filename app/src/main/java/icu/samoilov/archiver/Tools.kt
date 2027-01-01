@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import icu.samoilov.archiver.engine.ArchiveError
 import icu.samoilov.archiver.engine.Step
 import icu.samoilov.archiver.install.Device
+import icu.samoilov.archiver.read.Spot
 import icu.samoilov.archiver.install.Invalid
 import icu.samoilov.archiver.install.inspect
 import icu.samoilov.archiver.install.installed
@@ -99,6 +100,7 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
     internal class DiffView(val old: File, val new: File) : Tool() {
         override val under get() = true
         var rows by mutableStateOf<List<Diff.Row>?>(null)
+        var texts by mutableStateOf<Pair<Texts.Found, Texts.Found>?>(null)
     }
 
     var open by mutableStateOf<Tool?>(null); private set
@@ -277,9 +279,13 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
             tool.job = launch {
                 try {
                     val languages = model.phoneLanguages()
-                    val old = Texts.lines(tool.old, languages)
-                    val new = Texts.lines(tool.new, languages)
-                    tool.rows = withContext(Dispatchers.Default) { Diff.lines(old, new) { ensureActive() } }
+                    val exact = Texts.plain(tool.old.name) && Texts.plain(tool.new.name)
+                    val words = { spot: Spot -> when (spot) { Spot.Body -> ""; Spot.Edge -> app.getString(R.string.diff_edge); Spot.Note -> app.getString(R.string.diff_note); Spot.Comment -> app.getString(R.string.diff_comment) } }
+                    val old = Texts.read(tool.old, languages, exact, words)
+                    val new = Texts.read(tool.new, languages, exact, words)
+                    val rows = withContext(Dispatchers.Default) { Diff.lines(old.lines, new.lines) { ensureActive() } }
+                    tool.texts = old to new
+                    tool.rows = rows
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { model.error = model.describe(e); if (open === tool) close() }
                 catch (e: OutOfMemoryError) { model.error = model.describe(e); if (open === tool) close() }
@@ -289,7 +295,11 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
 
     internal fun turn(tool: DiffView) {
         val rows = tool.rows ?: return
-        if (open === tool) open = DiffView(tool.new, tool.old).also { it.rows = rows.map(Diff.Row::turned) }
+        val (old, new) = tool.texts ?: return
+        tool.job = model.viewModelScope.launch {
+            val turned = withContext(Dispatchers.Default) { Diff.turned(rows) { ensureActive() } }
+            if (open === tool) open = DiffView(tool.new, tool.old).also { it.texts = new to old; it.rows = turned }
+        }
     }
 
     // --- a parcel

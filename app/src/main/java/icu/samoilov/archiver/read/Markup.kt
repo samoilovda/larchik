@@ -4,12 +4,15 @@ import java.io.InputStream
 import java.io.Reader
 import java.nio.charset.Charset
 
-private val encoding = Regex("""(?i)encoding\s*=\s*['"]([a-z0-9_-]+)['"]""")
+private fun charset(name: String): Charset = try { Charset.forName(name) } catch (_: IllegalArgumentException) { Charsets.UTF_8 }
+private val meta = Regex("""(?i)<meta[^>]{0,200}?charset\s*=\s*['"]?\s*([a-z0-9_:.-]+)""")
+
+private val encoding = Regex("""(?i)encoding\s*=\s*['"]([a-z0-9_:.-]+)['"]""")
 
 internal fun InputStream.characters(): Reader {
     val input = buffered()
-    input.mark(512)
-    val bytes = ByteArray(512)
+    input.mark(4096)
+    val bytes = ByteArray(4096)
     var size = 0
     while (size < bytes.size) {
         val n = input.read(bytes, size, bytes.size - size)
@@ -22,12 +25,13 @@ internal fun InputStream.characters(): Reader {
         head.startsWith("\u00ff\u00fe") || head.startsWith("\u00fe\u00ff") -> Charsets.UTF_16
         head.startsWith("<\u0000") -> Charsets.UTF_16LE
         head.startsWith("\u0000<") -> Charsets.UTF_16BE
-        head.startsWith("<?xml") -> when (encoding.find(head.substringBefore("?>"))?.groupValues?.get(1)?.lowercase()) {
-            "windows-1251", "cp1251" -> Charset.forName("windows-1251")
-            "koi8-r", "koi8r" -> Charset.forName("KOI8-R")
-            else -> Charsets.UTF_8
+        head.startsWith("<?xml") -> when (val it = encoding.find(head.substringBefore("?>"))?.groupValues?.get(1)?.lowercase()) {
+            null, "utf-16", "utf-16le", "utf-16be" -> Charsets.UTF_8
+            "koi8r" -> charset("KOI8-R")
+            else -> charset(it)
         }
-        else -> Charsets.UTF_8
+        // What has come this far reads as letters of one byte, whatever it says of two.
+        else -> meta.find(head)?.groupValues?.get(1)?.takeIf { !it.startsWith("utf-16", true) && !it.startsWith("utf-32", true) }?.let(::charset) ?: Charsets.UTF_8
     }
     if (head.startsWith("\u00ef\u00bb\u00bf")) repeat(3) { input.read() }
     return input.reader(charset)

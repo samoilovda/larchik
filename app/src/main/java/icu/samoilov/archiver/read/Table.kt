@@ -19,20 +19,32 @@ private const val columns = 16384
 private const val rowsLimit = 1048576
 private val literals = Regex(""""[^"]*"|\\.|\[[^]]*]""")
 
+private val elapsed = Regex("""\[(h+|m+|s+)]""")
+private val money = Regex("""\[\$([^\]-]+)""")
+private const val MONEY = "money "
+
 private fun dateFormat(id: Int, code: String): String {
+    // Hours that go on past a day.
+    if (id == 46 || elapsed.containsMatchIn(code.lowercase())) return "elapsed"
     val pattern = literals.replace(code.lowercase().substringBefore(';'), "")
     val date = id in 14..17 || id == 22 || id in 27..36 || id in 50..58 || pattern.any { it in "yd" }
-    val time = id in 18..22 || id in 45..47 || pattern.any { it in "hs" } || "[h]" in code.lowercase()
+    val time = id in 18..22 || id in 45..47 || pattern.any { it in "hs" }
     return when {
         date && time -> "datetime"
         date || !time && 'm' in pattern -> "date"
         time -> "time"
-        else -> ""
+        else -> money.find(code)?.let { MONEY + it.groupValues[1].trim() } ?: literals.replace(code, "").firstOrNull { it in "$€£₽¥" }?.let { "$MONEY$it" }.orEmpty()
     }
 }
 
 private fun serial(value: String, format: String, mac: Boolean): String {
     if (format == "") return value
+    if (format.startsWith(MONEY)) return if (value.isEmpty()) value else value + " " + format.removePrefix(MONEY)
+    if (format == "elapsed") {
+        val seconds = value.toDoubleOrNull()?.takeIf { it in -1_000_000.0..3_000_000.0 }?.let { (it * 86400).roundToLong() } ?: return value
+        val all = kotlin.math.abs(seconds)
+        return (if (seconds < 0) "-" else "") + "%d:%02d".format(all / 3600, all / 60 % 60) + if (all % 60 > 0) ":%02d".format(all % 60) else ""
+    }
     val d = value.toDoubleOrNull()?.takeIf { it in -1_000_000.0..3_000_000.0 } ?: return value
     val days = floor(d).toLong()
     val time = LocalTime.ofSecondOfDay(((d - days) * 86400).roundToLong() % 86400)
@@ -90,6 +102,7 @@ private fun Node.calc(): List<String> {
             "boolean" -> cell["boolean-value"].uppercase()
             "string" -> cell["string-value"]
             "error" -> text
+            "currency" -> cell["value"].let { if (it.isEmpty() || cell["currency"].isEmpty()) it else it + " " + cell["currency"] }
             else -> cell["value"]
         }.ifEmpty { text }
         if (value.isEmpty()) gap += repeat else {

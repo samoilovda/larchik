@@ -77,7 +77,7 @@ What is needed now and then is on the **Tools** screen, in the menu of a folder 
 - **Protect from damage** makes a `.par2` file beside. A damaged or lost file is restored from it into a new folder. Tap the `.par2` to check the files.
 - **Save what is left** looks for familiar files in a broken archive or image by their contents.
 - **Sum up the log** shows which errors repeat and, for two logs, what has changed.
-- **What changed** compares two selected files word by word: DOCX, ODT, XLSX, ODS, CSV, books and texts. What was removed is struck out, what was added is highlighted, lines that are the same are folded. Only the text counts, not fonts, pictures or formulas. The file changed earlier is taken as the old one, and the sides can be swapped.
+- **What changed** compares two selected files word by word: DOCX, ODT, XLSX, ODS, CSV, books and texts. What was removed is struck out, what was added is highlighted, lines that are the same are folded. Only the text counts, in Word and Writer together with headers, footers, notes and comments. Appearance, pictures, formulas, automatic clause numbers and addresses of links are left out, and the screen says so. It warns when some letters could not be read or a document has corrections not yet accepted. The file changed earlier is taken as the old one, and the sides can be swapped.
 
 **Make a parcel** in the menu of selected files removes the place and details from photos, writes a text across them, fits a size, and makes a PDF, a ZIP or a 7z with a password and in pieces. The settings can be kept as a recipe, without the password. Videos, RAW photos and documents keep their details, and the screen says so.
 

@@ -15,6 +15,8 @@ internal fun Store.relationships(path: String, external: MutableMap<String, Stri
     return links
 }
 
+private val wrappers = setOf("sdt","sdtcontent","customxml","smarttag","ins","moveto","table-header-rows","table-row-group","table-rows")
+
 private fun Node.value(name: String) = child(name)?.get("val").orEmpty()
 
 private fun Node.format(): List<String> = buildList {
@@ -50,6 +52,7 @@ internal fun Store.office(odt: Boolean): Book {
     val chapters = mutableListOf<Chapter>()
     val notes = mutableListOf<Pair<String, Node>>()
     val footnotes = if (odt) emptyMap() else optional("word/footnotes.xml").all("footnote").associateBy { it["id"] }
+    val endnotes = if (odt) emptyMap() else optional("word/endnotes.xml").all("endnote").associateBy { it["id"] }
     val out = StringBuilder()
     fun note(id: String, content: Node?) {
         if (content == null || notes.size >= 10000) return
@@ -59,14 +62,15 @@ internal fun Store.office(odt: Boolean): Book {
     }
 
     fun table(n: Node, render: (Node) -> Unit) {
-        val rows = n.children.filter { it.name == "tr" || it.name == "table-row" || it.name == "table-header-rows" }
-            .flatMap { if (it.name == "table-header-rows") it.children.filter { c -> c.name == "table-row" } else listOf(it) }
+        // Forms and groups stand between a table and its rows, and between a row and its cells.
+        fun Node.within(vararg names: String): List<Node> = children.flatMap { if (it.name in names) listOf(it) else if (it.name in wrappers) it.within(*names) else emptyList() }
+        val rows = n.within("tr", "table-row")
         val spans = mutableMapOf<Node, Int>()
         val merging = mutableMapOf<Int, Node>()
         val cells = rows.map { row ->
             checkRead()
             var col = 0
-            row.children.filter { it.name == "tc" || it.name == "table-cell" }.mapNotNull { cell ->
+            row.within("tc", "table-cell").mapNotNull { cell ->
                 val props = cell.child("tcpr")
                 val width = (props?.value("gridspan") ?: cell["number-columns-spanned"]).toIntOrNull()?.coerceIn(1, 16384) ?: 1
                 val start = col
@@ -139,7 +143,9 @@ internal fun Store.office(odt: Boolean): Book {
             "t" -> out.append(n.text().escape())
             "s" -> out.append(" ".repeat(n["c"].toIntOrNull()?.coerceIn(1, 1000) ?: 1))
             "tab" -> out.append("&#9;")
-            "br","line-break" -> out.append(if (n["type"] == "page") "<hr>" else "<br>")
+            "nobreakhyphen" -> out.append("\u2011")
+            "sym" -> out.append(sign(n).escape())
+            "br","cr","line-break" -> out.append(if (n["type"] == "page") "<hr>" else "<br>")
             "soft-page-break","lastrenderedpagebreak" -> out.append("<hr>")
             "p","h" -> {
                 val p = n.child("ppr")
@@ -184,6 +190,8 @@ internal fun Store.office(odt: Boolean): Book {
                 if (image != null && image in names && mime(image)?.startsWith("image/") == true)
                     out.append("<img src=\"").append(address(image).escape()).append("\">")
             }
+            "alternatecontent" -> (n.children.firstOrNull { it.name == "choice" } ?: n.child("fallback"))?.let(::render)
+            "endnotereference" -> if (!inNotes) note(n["id"], endnotes[n["id"]])
             "footnotereference" -> if (!inNotes) note(n["id"], footnotes[n["id"]])
             "note" -> if (!inNotes) note(n.child("note-citation")?.text().orEmpty(), n.child("note-body"))
             else -> children()

@@ -3,7 +3,7 @@ package icu.samoilov.archiver
 /** What has changed between two texts: first by lines, then by words in the lines that were changed. */
 internal object Diff {
     /** @property where the number of the line, or the sheet and the row. @property loose indents mean nothing, as in a document */
-    class Line(val text: String, val where: String = "", loose: Boolean = false) {
+    class Line(val text: String, val where: String = "", val loose: Boolean = false) {
         val key = if (loose) spaces.replace(text, " ").trim() else text.trimEnd()
     }
 
@@ -11,14 +11,50 @@ internal object Diff {
     /** @property kind Gone is only in the old text, New only in the new one */
     class Piece(val kind: Kind, val text: String)
     class Row(val kind: Kind, val old: Line?, val new: Line?) {
-        val pieces by lazy { if (kind == Kind.Changed) words(old!!.text, new!!.text) else emptyList() }
-        fun turned() = Row(when (kind) { Kind.Gone -> Kind.New; Kind.New -> Kind.Gone; else -> kind }, new, old)
+        /** Cut for the screen: one line of a megabyte would stop it. */
+        var parts: List<List<Piece>> = emptyList(); private set
+        val pieces get() = parts.flatten()
+
+        internal fun cut(check: () -> Unit) = also {
+            val whole = if (kind == Kind.Changed) words(old!!.text, new!!.text, !old.loose && !new.loose, check) else listOf(Piece(kind, (new ?: old)!!.text))
+            parts = if (whole.sumOf { it.text.length } <= WIDE) listOf(whole) else buildList {
+                var part = mutableListOf<Piece>()
+                var left = WIDE
+                for (piece in whole) {
+                    var from = 0
+                    while (from < piece.text.length) {
+                        val to = minOf(piece.text.length, from + left)
+                        part += Piece(piece.kind, piece.text.substring(from, to))
+                        left -= to - from
+                        from = to
+                        if (left == 0) { add(part); part = mutableListOf(); left = WIDE; check() }
+                    }
+                }
+                if (part.isNotEmpty()) add(part)
+            }
+        }
+        internal fun turned() = Row(when (kind) { Kind.Gone -> Kind.New; Kind.New -> Kind.Gone; else -> kind }, new, old)
     }
 
     private val spaces = Regex("[\\s\\u00A0\\u2007\\u202F]+")
-    private val token = Regex("[\\p{L}\\p{M}\\p{N}]+|[\\s\\u00A0\\u2007\\u202F]+|.", RegexOption.DOT_MATCHES_ALL)
+    private fun Char.blank() = isWhitespace() || this == '\u00A0' || this == '\u2007' || this == '\u202F'
+    private fun Char.inWord() = isLetterOrDigit() || isSurrogate() || category == CharCategory.NON_SPACING_MARK || category == CharCategory.COMBINING_SPACING_MARK
+    /** Words, runs of spaces, and every other sign by itself. */
+    private fun tokens(text: String, check: () -> Unit = {}): List<String> = buildList {
+        var i = 0
+        while (i < text.length) {
+            if (size % 4096 == 0) check()
+            val from = i++
+            if (text[from].inWord()) while (i < text.length && text[i].inWord()) i++
+            else if (text[from].blank()) while (i < text.length && text[i].blank()) i++
+            add(text.substring(from, i))
+        }
+    }
     /** Past this many differences in a row the shortest way is not worth its memory. */
     private const val FAR = 400
+    private const val WIDE = 2000
+    /** So much of a line tells whether two are alike. */
+    private const val ENOUGH = 20_000
 
     fun lines(old: List<Line>, new: List<Line>, check: () -> Unit = {}): List<Row> {
         val ids = HashMap<String, Int>()
@@ -37,8 +73,11 @@ internal object Diff {
             j = if (i < a.size) match[i] else b.size
             changed(old.subList(fromOld, i), new.subList(fromNew, j), rows, check)
         }
+        rows.forEach { check(); it.cut(check) }
         return rows
     }
+
+    fun turned(rows: List<Row>, check: () -> Unit = {}) = rows.map { check(); it.turned().cut(check) }
 
     /** In a place where both texts differ, the lines that are much the same stand as one changed line. */
     private fun changed(old: List<Line>, new: List<Line>, rows: MutableList<Row>, check: () -> Unit) {
@@ -81,7 +120,7 @@ internal object Diff {
     }
 
     private fun bag(text: String): Map<String, Int> = HashMap<String, Int>().also { bag ->
-        for (word in token.findAll(text)) if (word.value[0].isLetterOrDigit()) bag.merge(word.value.lowercase(), 1, Int::plus)
+        for (word in tokens(text.take(ENOUGH))) if (word[0].inWord()) bag.merge(word.lowercase(), 1, Int::plus)
     }
 
     /** How much of the words is in both, 0 when it is too little to call it the same line. */
@@ -92,14 +131,15 @@ internal object Diff {
         return (2f * both / all).takeIf { it >= .4f } ?: 0f
     }
 
-    fun words(old: String, new: String): List<Piece> {
-        val a = token.findAll(old).map { it.value }.toList()
-        val b = token.findAll(new).map { it.value }.toList()
+    /** @param exact one space and two are not the same */
+    fun words(old: String, new: String, exact: Boolean = false, check: () -> Unit = {}): List<Piece> {
+        val a = tokens(old, check)
+        val b = tokens(new, check)
         val ids = HashMap<String, Int>()
-        fun id(word: String) = ids.getOrPut(if (spaces.matches(word)) " " else word) { ids.size }
-        val match = match(IntArray(a.size) { id(a[it]) }, IntArray(b.size) { id(b[it]) }) {}
+        fun id(word: String) = ids.getOrPut(if (!exact && word[0].blank()) " " else word) { ids.size }
+        val match = match(IntArray(a.size) { id(a[it]) }, IntArray(b.size) { id(b[it]) }, check)
         // A lone space or comma between two changed words only breaks the line up.
-        for (i in a.indices) if (match[i] >= 0 && !a[i][0].isLetterOrDigit()) {
+        for (i in a.indices) if (match[i] >= 0 && !a[i][0].inWord()) {
             val j = match[i]
             val before = i > 0 && j > 0 && match[i - 1] != j - 1
             val after = i < a.lastIndex && j < b.lastIndex && match[i + 1] != j + 1
