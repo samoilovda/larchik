@@ -1,18 +1,11 @@
 package icu.samoilov.archiver
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
-import java.nio.file.FileVisitResult
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
-import java.nio.file.attribute.BasicFileAttributes
 import java.util.PriorityQueue
 
+internal fun File.inPrivateFolder() = generateSequence(absoluteFile) { it.parentFile }.any { it.name.startsWith(".larchik-", true) }
 
 object Room {
     data class Item(val file: File, val size: Long)
@@ -27,12 +20,16 @@ object Room {
         val folders = mutableSetOf<File>()
         val seen = hashSetOf<Any>()
         fun result() = Result(sizes.toMap(), biggest.sortedByDescending(Item::size), failed.toSet(), folders.toSet())
+        if (root.inPrivateFolder()) return@withContext result().also(partial)
         var count = 0
         var next = 0L
         walk(root, { file ->
-            failed += file
-            if (file.parentFile == root) sizes[file] = null
+            if (!file.name.startsWith(".larchik-", true)) {
+                failed += file
+                if (file.parentFile == root) sizes[file] = null
+            }
         }) { file, info ->
+            if (file.name.startsWith(".larchik-", true)) return@walk false
             if (file != root) {
                 val child = root.resolve(file.relativeTo(root).path.substringBefore(File.separatorChar))
                 if (info.isDirectory) { sizes.putIfAbsent(child, 0L); if (file.parentFile == root) folders += child }

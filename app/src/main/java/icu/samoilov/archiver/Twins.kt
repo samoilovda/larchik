@@ -95,7 +95,7 @@ object Twins {
                     }
                 }
                 fun unchanged(f: File, before: BasicFileAttributes) = info(f).let {
-                    it.isRegularFile && it.fileKey() == before.fileKey() && it.lastModifiedTime() == before.lastModifiedTime() && it.size() == group.size
+                    it.isRegularFile && it.lastModifiedTime() == before.lastModifiedTime() && it.size() == group.size
                 }
                 if (same && unchanged(file, a) && unchanged(other, b)) return@withContext true
             } catch (_: IOException) { continue }

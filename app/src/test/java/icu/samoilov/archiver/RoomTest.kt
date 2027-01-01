@@ -12,6 +12,24 @@ import java.nio.file.Files
 class RoomTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun skipsPrivateTreesEvenInPartialResults() = runBlocking<Unit> {
+        val root = folder.root
+        val dir = folder.newFolder(".photos")
+        val photo = dir.resolve("photo").apply { writeText("ok") }
+        val trash = folder.newFolder(Trash.FOLDER, "2025", "item")
+        trash.resolve("lost").writeText("document")
+        dir.resolve(".LARCHIK-x.part").apply { mkdir(); resolve("large").writeText("large") }
+        folder.newFile(".larchik-y.part").writeText("unfinished")
+        val result = Room.scan(root, 10) {
+            assertTrue(it.children.keys.all { file -> file == dir })
+            assertTrue(it.biggest.all { item -> item.file == photo })
+        }
+        assertEquals(mapOf(dir to 2L), result.children)
+        assertEquals(setOf(dir), result.folders)
+        assertEquals(listOf(Room.Item(photo, 2)), result.biggest)
+        assertTrue(Room.scan(trash, 10).children.isEmpty())
+    }
+
     @Test fun partialAndWhole() = runBlocking<Unit> {
         val root = folder.root
         val dir = folder.newFolder("tree")

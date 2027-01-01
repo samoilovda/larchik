@@ -281,10 +281,11 @@ class FileActions(private val app: Application, private val model: ArchiverModel
 
     fun undo() = bringBack(thrown)
 
-    fun bringBack(items: List<Trash.Thrown>) {
+    fun bringBack(items: List<Trash.Thrown>, after: () -> Unit = {}) {
         val home = items.firstOrNull()?.let { it.storage.resolve(it.from).parentFile }
         model.work(R.string.restoring, into = home) {
-            try { withContext(Dispatchers.IO) { items.forEach { ensureActive(); model.restore(it) } } } finally { thrown = emptyList(); reload() }
+            try { withContext(Dispatchers.IO) { items.forEach { ensureActive(); model.restore(it) } } }
+            finally { thrown = emptyList(); after(); reload() }
             model.message = app.getString(R.string.restored, items.size)
         }
     }

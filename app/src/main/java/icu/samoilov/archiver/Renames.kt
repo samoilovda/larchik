@@ -63,6 +63,8 @@ object Renames {
         val unchanged get() = file.name == name
     }
 
+    private fun allowed(name: String) = Disk.allowed(name) && !name.startsWith(".larchik-", true)
+
     suspend fun plan(files: List<File>, rule: Rule): List<Row> = withContext(Dispatchers.IO) {
         plan(files.mapIndexed { i, file -> currentCoroutineContext().ensureActive(); file to rule.name(file, i) }.toMap())
     }
@@ -83,7 +85,7 @@ object Renames {
             val problem = when {
                 name.isBlank() -> Problem.Empty
                 name.toByteArray().size > 255 -> Problem.LongName
-                !Disk.allowed(name) -> Problem.Forbidden
+                !allowed(name) -> Problem.Forbidden
                 counts.getValue(targets[i]) > 1 -> Problem.Group
                 targets[i] in outside -> Problem.Taken
                 else -> null
@@ -95,16 +97,34 @@ object Renames {
     data class Move(val from: File, val to: File, internal val key: String)
     data class Done(val journal: File, val moves: List<Move>, val complete: Boolean, val error: IOException? = null)
 
-    private fun key(file: File): String {
-        val info = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-        if (!info.isRegularFile && !info.isDirectory) throw IOException(file.path)
-        return listOf(info.fileKey(), info.size(), info.lastModifiedTime()).joinToString("/")
+    internal suspend fun pending(journal: File): Boolean = withContext(Dispatchers.IO) {
+        if (Files.notExists(journal.toPath())) return@withContext false
+        val done = read(journal)
+        if (!done.complete && done.moves.isNotEmpty()) return@withContext true
+        Files.delete(journal.toPath())
+        false
     }
 
-    private fun move(from: File, to: File, expected: String) {
-        if (key(from) != expected) throw IOException(from.path)
+    private fun info(file: File): BasicFileAttributes {
+        val info = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+        if (!info.isRegularFile && !info.isDirectory) throw IOException(file.path)
+        return info
+    }
+
+    private fun BasicFileAttributes.key() = if (isDirectory) "dir" else "${size()}/${lastModifiedTime()}"
+
+    // Older journals recorded size and time even for folders, without the type.
+    private fun BasicFileAttributes.matches(expected: String) =
+        if (expected.startsWith("old/")) expected == "old/${size()}/${lastModifiedTime()}" else key() == expected
+
+    private fun move(from: File, to: File, expected: String): String {
+        val before = info(from)
+        if (!before.matches(expected)) throw IOException(from.path)
         if (Files.exists(to.toPath(), NOFOLLOW_LINKS)) throw FileAlreadyExistsException(to.path)
         Files.move(from.toPath(), to.toPath())
+        val after = info(to)
+        if (before.isDirectory != after.isDirectory || before.isRegularFile && after.size() != before.size()) throw IOException(to.path)
+        return after.key()
     }
 
     private fun RandomAccessFile.line(text: String) {
@@ -114,9 +134,9 @@ object Renames {
 
     /** The journal stays in private storage. Write each intent before moving, so a kill between the two is recoverable. */
     suspend fun execute(rows: List<Row>, journal: File, before: (Move) -> Unit = {}): Done = withContext(Dispatchers.IO) {
-        require(rows.none { it.problem != null || !Disk.allowed(it.name) })
+        require(rows.none { it.problem != null || !allowed(it.name) })
         val first = mutableListOf<Move>()
-        val last = mutableListOf<Move>()
+        val targets = mutableListOf<File>()
         val done = mutableListOf<Move>()
         if (!journal.createNewFile()) throw FileAlreadyExistsException(journal.path)
         try {
@@ -125,58 +145,78 @@ object Renames {
                 if (row.unchanged) continue
                 val source = row.file.absoluteFile
                 val temp = source.resolveSibling(".larchik-" + UUID.randomUUID() + ".part")
-                val key = key(source)
-                first += Move(source, temp, key)
-                last += Move(temp, source.resolveSibling(row.name), key)
+                first += Move(source, temp, info(source).key())
+                targets += source.resolveSibling(row.name)
             }
             RandomAccessFile(journal, "rw").use { log ->
-                for (step in first + last) {
+                suspend fun perform(step: Move) {
                     currentCoroutineContext().ensureActive()
                     log.line(listOf(step.from.path, step.to.path, step.key).joinToString("\t") { RustCore.escape(it) })
                     before(step)
                     currentCoroutineContext().ensureActive()
-                    move(step.from, step.to, step.key)
-                    done += step
+                    val actual = move(step.from, step.to, step.key)
+                    done += step.copy(key = actual)
+                    log.line("+$actual")
                 }
+                first.forEach { perform(it) }
+                targets.forEachIndexed { i, target -> perform(Move(done[i].to, target, done[i].key)) }
                 log.line("=")
             }
             Done(journal, done, true)
         } catch (e: IOException) { Done(journal, done, false, e) }
     }
 
+    // Moving back to the temporary name can round the time again on a card.
+    private fun MutableList<Move>.back(actual: String, at: Map<File, Int>) {
+        val step = removeAt(lastIndex)
+        val i = at[step.from] ?: return
+        if (i < size) this[i] = this[i].copy(key = actual.ifEmpty { step.key })
+    }
+
     suspend fun read(journal: File): Done = withContext(Dispatchers.IO) {
         val moves = mutableListOf<Move>()
+        val at = hashMapOf<File, Int>()
         var complete = false
+        var confirmed = false
         val text = journal.readText()
         for (line in text.substringBeforeLast('\n', "").lineSequence()) {
             currentCoroutineContext().ensureActive()
-            when (line) {
-                "" -> continue
-                "=" -> complete = true
-                "<" -> complete = false
-                "-" -> { moves.removeAt(moves.lastIndex); complete = false }
+            if (line.isEmpty()) continue
+            confirmed = line.startsWith('+')
+            if ((confirmed || line.startsWith('-')) && moves.isEmpty()) throw IOException(journal.path)
+            when {
+                line == "=" -> complete = true
+                line == "<" -> complete = false
+                confirmed -> moves[moves.lastIndex] = moves.last().copy(key = line.drop(1))
+                line.startsWith('-') -> { moves.back(line.drop(1), at); complete = false }
                 else -> {
                     val fields = line.split('\t').map(RustCore::unescape)
                     if (fields.size != 3) throw IOException(journal.path)
-                    moves += Move(File(fields[0]), File(fields[1]), fields[2])
+                    // Older journals put the inode before the size and time.
+                    val key = fields[2]
+                    moves += Move(File(fields[0]), File(fields[1]), if (key.count { it == '/' } == 2) "old/" + key.substringAfter('/') else key)
+                    at[moves.last().to] = moves.lastIndex
                 }
             }
         }
         // The last intent may be unwritten on disk, or already undone before the "-" reached the journal.
         val last = moves.lastOrNull()
-        if (!complete && last != null && Files.exists(last.from.toPath(), NOFOLLOW_LINKS) && key(last.from) == last.key &&
-            (!Files.exists(last.to.toPath(), NOFOLLOW_LINKS) || key(last.to) != last.key))
-            moves.removeAt(moves.lastIndex)
+        if (!complete && !confirmed && last != null && Files.exists(last.from.toPath(), NOFOLLOW_LINKS) && info(last.from).matches(last.key) &&
+            (!Files.exists(last.to.toPath(), NOFOLLOW_LINKS) || !info(last.to).matches(last.key)))
+            moves.back(last.key, at)
         Done(journal, moves, complete)
     }
 
     suspend fun undo(done: Done, before: (Move) -> Unit = {}): Done = withContext(Dispatchers.IO) {
         val journal = done.journal
         val left = done.moves.toMutableList()
+        val at = hashMapOf<File, Int>()
+        left.forEachIndexed { i, move -> currentCoroutineContext().ensureActive(); at[move.to] = i }
         try {
             RandomAccessFile(journal, "rw").use { log ->
                 var end = log.length()
                 while (end > 0) {
+                    currentCoroutineContext().ensureActive()
                     log.seek(end - 1)
                     if (log.read() == 10) break
                     end--
@@ -187,7 +227,7 @@ object Renames {
                 journal.useLines { lines ->
                     for (line in lines) {
                         currentCoroutineContext().ensureActive()
-                        if (line == "-") intents-- else if ('\t' in line) intents++
+                        if (line.startsWith('-')) intents-- else if ('\t' in line) intents++
                     }
                 }
                 if (intents == left.size + 1) log.line("-")
@@ -198,9 +238,11 @@ object Renames {
                     val step = left.last()
                     before(step)
                     currentCoroutineContext().ensureActive()
-                    move(step.to, step.from, step.key)
-                    left.removeAt(left.lastIndex)
-                    log.line("-")
+                    // A file its owner has deleted since must not hold up the others for ever. A card that is out may still come back.
+                    val gone = Files.notExists(step.to.toPath(), NOFOLLOW_LINKS) && step.to.parentFile!!.isDirectory
+                    val actual = if (gone) step.key else move(step.to, step.from, step.key)
+                    left.back(actual, at)
+                    log.line("-$actual")
                 }
             }
             Done(journal, left, true)
