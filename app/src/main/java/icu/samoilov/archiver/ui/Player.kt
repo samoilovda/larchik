@@ -167,7 +167,7 @@ private fun Movie(p: Player, toggle: () -> Unit) {
 private fun Album(p: Player) {
     Column(Modifier.fillMaxSize().padding(16.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         val cover = p.cover
-        if (cover != null) Image(cover, null, Modifier.weight(1f, false).fillMaxWidth().padding(bottom = 16.dp))
+        if (cover != null) Image(cover, null, Modifier.weight(1f, false).padding(bottom = 16.dp).sizeIn(maxWidth = 560.dp, maxHeight = 560.dp).aspectRatio(cover.width / cover.height.coerceAtLeast(1).toFloat()))
         else Box(Modifier.weight(1f, false).padding(bottom = 16.dp).sizeIn(maxWidth = 280.dp, maxHeight = 280.dp).aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
             Icon(Icons.Outlined.MusicNote, null, Modifier.size(72.dp), MaterialTheme.colorScheme.onSurfaceVariant)
         }

@@ -10,6 +10,7 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -277,6 +278,9 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     internal var two by mutableStateOf(settings.getBoolean("two", true)); private set
+    /** How much of the width the left one of two panels has. */
+    internal var share by mutableFloatStateOf(settings.getFloat("share", .5f).coerceIn(.1f, .9f))
+    internal fun keepShare() = settings.edit().putFloat("share", share).apply()
     internal fun split(on: Boolean) { two = on; settings.edit().putBoolean("two", on).apply() }
     internal fun activate(panel: Panel) { if (adding == null) panels.active = panel }
 

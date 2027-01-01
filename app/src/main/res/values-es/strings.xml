@@ -254,4 +254,5 @@
     <string name="copy_address">Copiar dirección</string>
     <string name="recent_archives">Comprimidos recientes</string>
     <string name="recent_limit">Se muestran los %1$d comprimidos más recientes</string>
+    <string name="panel_width">Ancho de los paneles</string>
 </resources>

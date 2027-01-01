@@ -29,6 +29,8 @@ def licence(package):
     if not files and package["name"] == "alloc-stdlib":
         return licence(next(p for p in packages if p["name"] == "alloc-no-stdlib" and p["repository"] == package["repository"]))
     if not files: raise SystemExit(f"no licence text: {package['name']} {package['license']}")
+    fiat = Path(package["manifest_path"]).parent / "third_party/fiat/LICENSE"
+    if fiat.is_file(): return "\n\n".join([*map(read, files), "Parts from fiat-crypto:", read(fiat)])
     if " AND " in (package["license"] or ""): return "\n\n".join(map(read, files))
     return min(map(read, files), key=len)
 

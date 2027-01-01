@@ -4,6 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -22,19 +26,70 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.zIndex
 import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.Panel
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Transfer
 import icu.samoilov.archiver.destination
 import icu.samoilov.archiver.accepts
+
+private val GAP = 12.dp
+private val LEAST = 280.dp
+
+/** What the person has chosen, as far as the narrower panel stays of use. */
+internal fun fit(share: Float, width: Dp): Float {
+    val least = (LEAST / (width - GAP)).coerceIn(0f, .5f)
+    return share.coerceIn(least, 1 - least)
+}
+private fun portion(share: Float, width: Dp, index: Int) = fit(share, width).let { if (index == 0) it else 1 - it }
+
+@Composable
+private fun room(): Dp {
+    val window = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) {
+        val insets = WindowInsets.safeDrawing
+        val direction = LocalLayoutDirection.current
+        (window.width - insets.getLeft(this, direction) - insets.getRight(this, direction)).toDp()
+    }
+}
+
+/** Between two panels: pulled, it makes one wider. It takes its place from the right one, where the handle of a long list is not. */
+@Composable
+private fun Border(model: ArchiverModel, width: Dp) {
+    val label = stringResource(R.string.panel_width)
+    val density = LocalDensity.current
+    val sign = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+    val room by rememberUpdatedState(width)
+    var held by remember { mutableStateOf(false) }
+    Box(Modifier.width(GAP).fillMaxHeight().zIndex(1f).semantics {
+        contentDescription = label
+        progressBarRangeInfo = ProgressBarRangeInfo(fit(model.share, room), 0f..1f)
+        setProgress { model.share = fit(it, room); model.keepShare(); true }
+    }, Alignment.Center) {
+        VerticalDivider()
+        Box(Modifier.size(if (held) 6.dp else 4.dp, 48.dp).background(if (held) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape))
+        Box(Modifier.matchParentSize().wrapContentWidth(Alignment.Start, unbounded = true).width(24.dp).systemGestureExclusion()
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { model.share = .5f; model.keepShare() }) }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures({ held = true; model.share = fit(model.share, room) }, { held = false; model.keepShare() }, { held = false; model.keepShare() }) { change, by ->
+                    change.consume()
+                    model.share = fit(model.share + sign * by / with(density) { (room - GAP).toPx() }, room)
+                }
+            })
+    }
+}
 
 internal val LocalCompact = compositionLocalOf { false }
 
@@ -54,11 +109,7 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
     val rows = panels.associateWith { panel ->
         key(panel) { panel.archive?.let { archiveRows(model, it, panel.revision) } }
     }
-    val width = with(LocalDensity.current) {
-        val insets = WindowInsets.safeDrawing
-        val direction = LocalLayoutDirection.current
-        (window.width - insets.getLeft(this, direction) - insets.getRight(this, direction)).toDp()
-    }
+    val width = room()
     val tight = both && compact || !wide && (width < 360.dp || largeText())
     val extra: (@Composable MoreScope.() -> Unit)? = if (!tight) null else ({
         val (label, icon) = model.nextLayout()
@@ -115,9 +166,9 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
             Box(Modifier.padding(padding).fillMaxSize()) {
             Row(Modifier.fillMaxSize()) {
                 panels.forEachIndexed { index, panel ->
-                    if (index > 0) VerticalDivider()
+                    if (index > 0) Border(model, width)
                     key(panel) {
-                        val area = Modifier.weight(1f).fillMaxHeight().pointerInput(panel) {
+                        val area = Modifier.weight(if (panels.size == 1) 1f else portion(model.share, width, index)).fillMaxHeight().pointerInput(panel) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                 model.activate(panel)
@@ -164,10 +215,11 @@ internal typealias Frame = @Composable (String, List<Pair<String, () -> Unit>>, 
 
 @Composable
 internal fun Heads(model: ArchiverModel, pathsOnly: Boolean = false, tools: @Composable RowScope.() -> Unit) = Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+    val width = room()
     Row(if (pathsOnly) Modifier.height(36.dp) else Modifier.statusBarsPadding().height(IntrinsicSize.Min)) {
         model.panels.both.forEachIndexed { index, panel ->
-            if (index > 0) VerticalDivider()
-            Path(model, panel, Modifier.weight(1f).fillMaxHeight(), pathsOnly, tools)
+            if (index > 0) Box(Modifier.width(GAP).fillMaxHeight(), Alignment.Center) { VerticalDivider() }
+            Path(model, panel, Modifier.weight(portion(model.share, width, index)).fillMaxHeight(), pathsOnly, tools)
         }
     }
 }
