@@ -1,5 +1,6 @@
 #!/bin/sh
 # Checks the Rust core on this Mac: its own tests, then against 7-Zip built from the same sources as the app's.
+# rescue.py checks recovery data and carving on damaged files.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"
@@ -11,3 +12,4 @@ if [ ! -x "$root/build/7zz-mac/7zz" ]; then
 fi
 python3 "$root/tests/core/compare.py" "$CARGO_TARGET_DIR/release/archiver-core" "$root/build/7zz-mac/7zz" "$root/build/compare"
 python3 "$root/tests/core/revise.py" "$CARGO_TARGET_DIR/release/archiver-core" "$root/build/7zz-mac/7zz" "$root/build/compare"
+python3 "$root/tests/core/rescue.py" "$CARGO_TARGET_DIR/release/archiver-core" "$root/build/compare"
