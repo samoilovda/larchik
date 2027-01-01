@@ -47,4 +47,9 @@
     <string name="addons">Дополнения</string>
     <string name="addons_none">Сейф и передачу по Wi-Fi добавляют отдельные приложения. Ни одно пока не установлено.</string>
     <string name="safe_test">Проверить сейф</string>
+    <string name="safe_copy">повреждённый</string>
+    <string name="safe_back_title">Последняя запись повреждена</string>
+    <string name="safe_back_text">Состояние до неё цело, к нему можно вернуться. Повреждённый файл останется рядом копией. Того, что сохранялось последним, в сейфе не будет.</string>
+    <string name="safe_back_do">Вернуться</string>
+    <string name="safe_back_done">Сейф возвращён к прежнему состоянию. Открой его.</string>
 </resources>

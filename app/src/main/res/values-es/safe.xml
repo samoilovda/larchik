@@ -47,4 +47,9 @@
     <string name="addons">Complementos</string>
     <string name="addons_none">La caja fuerte y el envío por Wi-Fi son aplicaciones aparte. Aún no hay ninguna instalada.</string>
     <string name="safe_test">Comprobar la caja fuerte</string>
+    <string name="safe_copy">dañada</string>
+    <string name="safe_back_title">El último cambio está dañado</string>
+    <string name="safe_back_text">El estado anterior está bien y se puede volver a él. El archivo dañado quedará al lado como copia. Lo último que se guardó no estará en la caja fuerte.</string>
+    <string name="safe_back_do">Volver</string>
+    <string name="safe_back_done">La caja fuerte volvió a su estado anterior. Ábrela.</string>
 </resources>

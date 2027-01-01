@@ -105,8 +105,22 @@ struct Request {
 impl Request {
     fn read() -> Result<Self> {
         // Past the buffer of stdin, which nobody would wipe.
-        let mut text = Zeroizing::new(Vec::with_capacity(64 << 10));
-        fs::File::from(io::stdin().as_fd().try_clone_to_owned()?).read_to_end(&mut text)?;
+        let mut input = fs::File::from(io::stdin().as_fd().try_clone_to_owned()?);
+        let mut text = Zeroizing::new(vec![0; 64 << 10]);
+        let mut size = 0;
+        loop {
+            // By hand: a vector that grows by itself leaves what it held lying about.
+            if size == text.len() {
+                let mut more = Zeroizing::new(vec![0; size * 4]);
+                more[..size].copy_from_slice(&text);
+                text = more;
+            }
+            match input.read(&mut text[size..])? {
+                0 => break,
+                count => size += count,
+            }
+        }
+        text.truncate(size);
         let text = std::str::from_utf8(&text).map_err(|_| failed("bad request"))?;
         let mut lines = text.lines().map(|line| Zeroizing::new(line.to_string()));
         Ok(Self { secret: lines.next().unwrap_or_default(), lines: lines.collect() })
@@ -119,7 +133,12 @@ impl Request {
 
     fn open(&self, path: &str, change: bool) -> Result<Safe> {
         let (key, least) = self.key()?;
-        Safe::with_key(Path::new(path), &key, least, change)
+        let safe = Safe::with_key(Path::new(path), &key, least, change)?;
+        let mark = self.secret.split('\t').nth(2);
+        if safe.header.number == least && mark.is_some_and(|mark| *mark != **hex(&safe.proof[..8])) {
+            return Err(Fail::Safe(22, "another copy of the safe, changed on its own".into()));
+        }
+        Ok(safe)
     }
 
     fn key(&self) -> Result<(Key, u64)> {
@@ -131,7 +150,7 @@ impl Request {
         for (at, byte) in key.iter_mut().enumerate() {
             *byte = u8::from_str_radix(&text[at * 2..at * 2 + 2], 16).map_err(|_| Fail::Password)?;
         }
-        Ok((key, number(least)?))
+        Ok((key, number(least.split('\t').next().unwrap_or("0"))?))
     }
 
     fn line(&self, at: usize) -> Result<String> {
@@ -248,6 +267,14 @@ pub fn run(command: &str, args: &[&str]) -> Result<bool> {
         }
         ("back", [path]) => {
             tell_state(&Safe::back(Path::new(path), &request.key()?.0)?);
+            Ok(true)
+        }
+        // When it is needed, safe-open has no key to give.
+        ("back", [path, "password"]) => {
+            let path = Path::new(path);
+            let safe = Safe::back(path, &Safe::master(path, Request::password(&request.secret)?.as_bytes())?)?;
+            tell_key(&safe);
+            tell_state(&safe);
             Ok(true)
         }
         _ => Err(failed("usage: see the top of main.rs")),

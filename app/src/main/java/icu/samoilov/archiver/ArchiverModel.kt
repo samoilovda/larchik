@@ -546,6 +546,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (e is SafeError && e.code == 26 && password != null && !source.startsWith(app.cacheDir)) { safes.broken = Safes.Broken(source, password); return }
             if (folder == at && archive === previous) problem = Problem(describe(e), source.name)
         } catch (e: OutOfMemoryError) {
             if (folder == at && archive === previous) problem = Problem(describe(e), source.name)

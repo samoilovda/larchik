@@ -10,8 +10,9 @@ use std::collections::HashSet;
 pub const WORN: &str = "a spare copy of the header is damaged, or a change was cut short while writing it";
 
 pub fn info(safe: &Safe) -> Result<bool> {
-    let used = tree::used(safe)?;
-    let (mut left, mut whole) = (START, true);
+    // One lost folder is no reason to tell nothing of the rest.
+    let (used, gone) = tree::reachable(safe);
+    let (mut left, mut whole) = (START, gone.is_none());
     for record in used.iter().filter_map(|id| safe.index.records.get(id)) {
         left += record.stored as u64 * if record.copy == 0 { 1 } else { 2 };
     }
@@ -28,7 +29,9 @@ pub fn info(safe: &Safe) -> Result<bool> {
     })
     .entry("", &Entry::folder(safe.index.root, (0, 0)), 0)?;
     let size = safe.size()?;
-    say(format_args!("I\t{size}\t{}\t{files}\t{bytes}", size.saturating_sub(left)));
+    // Compaction does not touch a safe with something lost, so there is nothing to promise.
+    let free = if whole { size.saturating_sub(left) } else { 0 };
+    say(format_args!("I\t{size}\t{free}\t{files}\t{bytes}"));
     Ok(whole)
 }
 

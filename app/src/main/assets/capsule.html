@@ -111,7 +111,7 @@ if(globalThis.document){
     if(!files){say.className="bad";say.textContent=w[5];at("word").select();return}
     at("word").value="";at("form").hidden=true;say.textContent=w[7]+files.length;
     for(const [name,data] of files){
-      const li=document.createElement("li"),title=document.createElement("div"),get=document.createElement("a"),type=pictures[name.split(".").pop().toLowerCase()];
+      const li=document.createElement("li"),title=document.createElement("div"),get=document.createElement("a"),ending=name.split(".").pop().toLowerCase(),type=Object.prototype.hasOwnProperty.call(pictures,ending)?pictures[ending]:null;
       title.textContent=name;get.textContent=w[6];get.className="get";get.download=name;get.setAttribute("aria-label",w[6]+": "+name);
       /* Saved as plain bytes: a page inside must not run in this one. */
       get.href=URL.createObjectURL(new Blob([data],{type:"application/octet-stream"}));li.append(title,get);

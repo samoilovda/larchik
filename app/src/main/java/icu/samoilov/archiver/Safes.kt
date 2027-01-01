@@ -56,9 +56,10 @@ internal class Safes(private val app: Application, private val model: ArchiverMo
     }
 
     /** An old copy of a safe opens like any other. The file cannot tell, but the phone remembers how far it had come. */
+    private fun older(file: File, state: SafeState) = seen.any { it.file == file && it.id == state.id && state.number < it.number }
     fun met(file: File, state: SafeState) {
         val before = seen.find { it.file == file && it.id == state.id }
-        if (before != null && state.number < before.number) model.message = app.getString(R.string.safe_older)
+        if (older(file, state)) model.message = app.getString(R.string.safe_older)
         else if (before != null && state.number == before.number && state.mark != before.mark) model.message = app.getString(R.string.safe_parted)
         remember(file, state)
     }
@@ -91,6 +92,8 @@ internal class Safes(private val app: Application, private val model: ArchiverMo
                 model.askPassword = question(e.wrong, file.name) { put(ask, safe, name, it) }
                 return@work
             }
+            // Into an old copy nothing goes before the person has seen that it is old.
+            if (safe != null && older(file, state)) { remember(file, state); throw ArchiveError(app.getString(R.string.safe_older)) }
             remember(file, state)
             val done = if (ask.snapshot) core.snapshot(file, state, Storage.safe(ask.files.single().name.ifEmpty { "phone" }), ask.files.single(), model::advance)
             else core.add(file, state, "", ask.files, model::advance)
@@ -114,6 +117,32 @@ internal class Safes(private val app: Application, private val model: ArchiverMo
             panel.archive = open.copy(content = content, path = if (there) open.path else "")
             panel.dropSelection()
         }
+    }
+
+    /** The newest state cannot be read, the one before can. @property password it was opened with */
+    class Broken(val file: File, val password: String)
+    var broken by mutableStateOf<Broken?>(null)
+    fun goBack(ask: Broken) {
+        broken = null
+        model.work(R.string.safe_writing, into = ask.file.parentFile) {
+            val place = checkNotNull(ask.file.parentFile)
+            // What is damaged now may still be of use to somebody who knows more.
+            withContext(Dispatchers.IO) {
+                if (ask.file.length() > place.usableSpace) throw ArchiveError(app.getString(R.string.safe_room))
+                val copy = Storage.free(place, ask.file.nameWithoutExtension + " " + app.getString(R.string.safe_copy) + "." + SafeCore.EXTENSION)
+                try { ask.file.copyTo(copy) } catch (e: java.io.IOException) { copy.delete(); throw e }
+                model.media.added(copy)
+            }
+            remember(ask.file, core.back(ask.file, ask.password).state)
+            model.message = app.getString(R.string.safe_back_done)
+        }
+    }
+
+    /** Safes do not stay open for whoever picks up the phone later. */
+    fun lock() {
+        if (model.tools.open is SafeView) model.tools.close()
+        for (panel in model.panels.both) if (generateSequence(panel.archive) { it.outer }.any { it.content.safe != null }) { panel.archive = null; panel.dropSelection() }
+        naming = null; removing = null
     }
 
     // --- in an open safe. What is in a snapshot is never changed.
@@ -153,7 +182,8 @@ internal class Safes(private val app: Application, private val model: ArchiverMo
     }
 
     private suspend fun load(tool: SafeView) {
-        tool.info = core.info(tool.file, tool.state)
+        // Without the numbers the screen still has all that helps a damaged safe.
+        tool.info = try { core.info(tool.file, tool.state) } catch (_: SafeError) { null }
         tool.snapshots = core.snapshots(tool.file, tool.state)
     }
 

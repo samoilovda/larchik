@@ -133,7 +133,8 @@ impl Scan {
             let Body::File { size, pieces } = &old.body else { return false };
             let meta = &found.meta;
             old.settled && *size == meta.len() && old.modified == modified(meta) && old.changed == changed(meta)
-                && pieces.iter().all(|id| safe.index.records.contains_key(id))
+                // What is damaged in the safe is taken anew while the file is still there.
+                && safe.sound(pieces)
         };
         if let Some(old) = before.filter(same) {
             self.progress.add(found.meta.len());

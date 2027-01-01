@@ -41,6 +41,7 @@ internal object Capsule {
                 fun put(data: ByteArray, size: Int = data.size) { cipher.update(data, 0, size)?.let { proof.update(it); out.write(it) } }
                 val buffer = ByteArray(65536)
                 for (file in files) {
+                    val stamp = file.stamp()
                     val name = file.name.toByteArray()
                     val size = file.length()
                     put(int(name.size)); put(name); put(int((size ushr 32).toInt())); put(int(size.toInt()))
@@ -53,6 +54,7 @@ internal object Capsule {
                             progress((done * 90 / total).toInt())
                         }
                     }
+                    if (file.stamp() != stamp) throw icu.samoilov.archiver.engine.SourceChanged(file)
                 }
                 cipher.doFinal()?.let { if (it.isNotEmpty()) { proof.update(it); out.write(it) } }
             }

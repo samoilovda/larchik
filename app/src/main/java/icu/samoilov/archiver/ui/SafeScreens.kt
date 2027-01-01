@@ -46,6 +46,20 @@ internal fun SafeDialogs(model: ArchiverModel) {
         if (path.isEmpty()) NameDialog(R.string.new_folder, "", close, safes::makeFolder)
         else NameDialog(R.string.rename, path.substringAfterLast('/'), close) { safes.rename(path, it) }
     }
+    safes.broken?.let { ask ->
+        AlertDialog(
+            onDismissRequest = { safes.broken = null }, title = { Text(stringResource(R.string.safe_back_title)) }, text = { Text(stringResource(R.string.safe_back_text)) },
+            confirmButton = { TextButton({ safes.goBack(ask) }) { Text(stringResource(R.string.safe_back_do)) } },
+            dismissButton = { TextButton({ safes.broken = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    // Names out of a safe are not for the list of recent apps.
+    val window = androidx.activity.compose.LocalActivity.current?.window
+    val secret = model.panels.both.any { panel -> generateSequence(panel.archive) { it.outer }.any { it.content.safe != null } } || safes.asking != null
+    DisposableEffect(secret) {
+        if (secret) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+    }
     safes.removing?.let { Sure(stringResource(R.string.safe_remove_sure, it.size), R.string.safe_remove, { safes.removing = null }) { safes.remove(it) } }
 }
 

@@ -124,7 +124,10 @@ happens to the password, so it belongs only in the memory of the app.
 FastCDC with a rolling 64-bit gear hash, its table made from the cut key: at least 256 KiB, at most 4 MiB, around 1 MiB. Up to
 1 MiB a cut needs 22 zero top bits, after that 18. The hash starts 64 bytes before the minimum.
 A chunk is stored once, whatever file it comes from. Before a chunk already present is trusted again, it is read back; a
-damaged one is replaced, which mends every file that uses it.
+damaged one is replaced, which mends every file that uses it. This goes also for a file a snapshot skips because its size and
+times are the same: its chunks are read, and if one is damaged the file is read again.
+Files and folders named `.larchik-…`, which are the unfinished work and the trash of Larchik, and the safe itself are left out of what
+is put in, without a word. After a change of the key the chunks keep their old boundaries, so a file added again then takes its room anew.
 
 Chunks are compressed one by one (deflate), and only if the first 64 KiB show that it helps.
 
@@ -155,7 +158,8 @@ destroy it. Keep a copy elsewhere.
 **A rolled-back file.** An old copy of the whole file is a valid safe, and so is the file with its newest header slot destroyed: then the
 state before the last change opens. The file alone cannot prove that it is the newest. So every command reports the sequence
 number and a mark (the first 8 bytes of the header HMAC), the app keeps them in its own storage, and gives the number with the
-session key: an older safe is then refused. An equal number with a different mark means a copy that went its own way.
+session key: an older safe is then refused. An equal number with a different mark means a copy that went its own way, and is refused too
+when the mark was given.
 
 **Two copies from different days.** Comparing them shows which bytes were added and when, so roughly how much. It does not show
 what. Nonces are random, so changes made separately in two copies do not repeat one. Pieces of one copy put into
@@ -166,7 +170,7 @@ committed end, sealed, until the next change or `safe-trim`. An unfinished compa
 `.larchik-safe-…` beside the safe, a sealed copy like the safe itself; the next compaction or `safe-trim` removes it.
 
 **Storage that lies about syncing.** Some SD cards do. Then the newest header may be there without its data. The earlier state is
-still in the other slot, and `safe-back` returns to it, only when asked and only when the newest cannot be read.
+still in the other slot, and `safe-back` returns to it by the key or the password, only when asked and only when the newest cannot be read.
 
 **No room.** The change is undone by cutting the file back. A full disk cannot be freed from inside the safe: even removing needs
 a few kilobytes, and compaction needs room for a whole new file.

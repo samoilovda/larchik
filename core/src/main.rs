@@ -33,7 +33,7 @@
 //! Only in a build with the feature "safe", which has these commands and no others.
 //! The safe, one encrypted file with folders in it. Its format is in docs/safe-format.md, the output and the
 //! exit codes in safe/mod.rs. KEY on stdin is what `safe-open` gave, or "KEY TAB NUMBER" to refuse a safe older than
-//! the state of that number. STATE is 0 for the current tree or the number of a snapshot. PATH is a path in the safe,
+//! the state of that number, or "KEY TAB NUMBER TAB MARK" to refuse also another copy of the same number. STATE is 0 for the current tree or the number of a snapshot. PATH is a path in the safe,
 //! its root is an empty line.
 //!
 //! archiver-core safe-create FILE [KIB PASSES]   stdin: password. The numbers are for Argon2id
@@ -54,7 +54,7 @@
 //! archiver-core safe-password FILE key|all      stdin: old password, new one. "all" also writes everything again with a new key
 //! archiver-core safe-compact FILE               stdin: KEY
 //! archiver-core safe-trim FILE                  stdin: KEY. Cleans up after a killed change
-//! archiver-core safe-back FILE                  stdin: KEY. Returns to the state before, if the newest is damaged
+//! archiver-core safe-back FILE [password]       stdin: KEY, or the password. Returns to the state before, if the newest is damaged
 //!
 //! The app names the files itself: it knows the encodings, this program only reports the bytes.
 //! See `proto.rs` for the output and the exit codes.

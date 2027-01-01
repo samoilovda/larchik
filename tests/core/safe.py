@@ -400,6 +400,39 @@ def damage(tmp, safe, key, small):
     log(f"{count} flips, sectors, truncations, swaps")
 
 
+def not_silent(tmp):
+    """What the second review found: damage that passed for success, and ways back that were closed."""
+    safe, folder = tmp / "silent.safe", tmp / "silent"
+    folder.mkdir()
+    (folder / "a.bin").write_bytes(noise(6_000_000)), (folder / "b.bin").write_bytes(noise(300_000))
+    time.sleep(4.1)
+    key = create(safe)
+    snap = lambda: call("snapshot", safe, lines=[key, "label", str(folder)])
+    snap()
+    # A byte of a chunk goes bad. The next snapshot has the original at hand, so it must not repeat the loss.
+    raw = bytearray(safe.read_bytes())
+    raw[START + 400_000] ^= 1
+    safe.write_bytes(raw)
+    call("verify", safe, lines=[key], code=1)
+    snap()
+    assert extract(safe, key, 2)[0] == digest(folder)
+    assert extract(safe, key, 1)[0] == digest(folder)
+
+    # One lost folder does not hide the rest.
+    broken = clone(safe, tmp / "broken.safe")
+    forge(broken, key, lambda put: put(2, node(("gone", os.urandom(32)), ("here", put(2, node(("x", 3, [put(1, b"abc")])))))))
+    code, rows = call("info", broken, lines=[key], code=1)
+    assert pick(rows, "I")[0][1:] == ["0", "1", "3"], rows
+
+    # Another copy with the same number is not taken for this one.
+    a, b = clone(safe, tmp / "fork-a.safe"), clone(safe, tmp / "fork-b.safe")
+    call("folder", a, lines=[key, "a"]), call("folder", b, lines=[key, "b"])
+    _, number, mark = pick(call("open", a, lines=[PASSWORD])[1], "S")[0]
+    call("folder", b, lines=[f"{key}\t{number}\t{mark}", "c"], code=22)
+    call("folder", a, lines=[f"{key}\t{number}\t{mark}", "c"])
+    log("nothing silent")
+
+
 def copies(tmp, safe, key, small):
     """Two copies of one safe that went different ways, and old states."""
     a, b = clone(safe, tmp / "a.safe"), clone(safe, tmp / "b.safe")
@@ -416,6 +449,9 @@ def copies(tmp, safe, key, small):
         # The header of one does not take the index of the other.
         call("list", mixed, 0, lines=[key], code=26)
         call("open", mixed, lines=[PASSWORD], code=26)
+        again = clone(mixed, tmp / "again.safe")
+        call("back", again, "password", lines=["wrong"], code=2)
+        assert pick(call("back", again, "password", lines=[PASSWORD])[1], "K")[0][0] == key and tree(again, key) == tree(safe, key)
         call("back", mixed, lines=[key])
         assert tree(mixed, key) == tree(safe, key) and healthy(mixed, key)
     call("back", a, lines=[key], code=24)
@@ -778,6 +814,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
     damage(tmp, *small)
     copies(tmp, *small)
     hostile(tmp, *small[:2])
+    not_silent(tmp)
     torn(tmp, *small)
     snapshots(tmp)
     restless(tmp)

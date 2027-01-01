@@ -199,6 +199,15 @@ pub fn snapshot(safe: &Safe, number: u64) -> Result<&Snapshot> {
 
 /// Every record some state needs.
 pub fn used(safe: &Safe) -> Result<HashSet<Id>> {
+    match reachable(safe) {
+        (used, None) => Ok(used),
+        (_, Some(fail)) => Err(fail),
+    }
+}
+
+/// The same, going round the folders that cannot be read. Tells why the first of them cannot.
+pub fn reachable(safe: &Safe) -> (HashSet<Id>, Option<Fail>) {
+    let mut lost = None;
     let mut used = HashSet::new();
     let mut nodes = vec![safe.index.root];
     nodes.extend(safe.index.snapshots.iter().map(|snapshot| snapshot.root));
@@ -206,14 +215,21 @@ pub fn used(safe: &Safe) -> Result<HashSet<Id>> {
         if !used.insert(id) {
             continue;
         }
-        for entry in load(safe, &id)?.into_values() {
+        let node = match load(safe, &id) {
+            Ok(node) => node,
+            Err(fail) => {
+                lost.get_or_insert(fail);
+                continue;
+            }
+        };
+        for entry in node.into_values() {
             match entry.body {
                 Body::File { pieces, .. } => used.extend(pieces),
                 Body::Folder(id) => nodes.push(id),
             }
         }
     }
-    Ok(used)
+    (used, lost)
 }
 
 /// A file out of the safe, each piece checked before a byte of it is given.

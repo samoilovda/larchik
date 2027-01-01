@@ -16,6 +16,8 @@ class SafeError(val code: Int, text: String) : ArchiveError(text)
  * @property snapshot 0 for what is in the safe now
  */
 data class SafeState(val key: String, val id: String, val number: Long, val mark: String, val snapshot: Snapshot? = null) {
+    /** Never the key, wherever it may be written. */
+    override fun toString() = "safe $id, $number"
     data class Snapshot(val number: Long, val made: Long, val files: Long, val bytes: Long, val missed: Long, val label: String)
     class Info(val size: Long, val free: Long, val files: Long, val bytes: Long)
     /** @property sign + new, - gone, * other content */
@@ -58,7 +60,7 @@ class SafeCore(private val cache: File, private val engine: () -> File?) {
 
     private suspend fun run(command: String, file: File, state: SafeState, lines: List<String> = emptyList(), vararg args: String, progress: (Step) -> Unit = {}, onLine: (List<String>) -> Unit = {}) =
         // The number refuses a file somebody has put an older copy in place of.
-        run(listOf("safe-$command", file.path) + args, "${state.key}\t${state.number}", lines, state, progress, onLine)
+        run(listOf("safe-$command", file.path) + args, "${state.key}\t${state.number}\t${state.mark}", lines, state, progress, onLine)
 
     private fun snapshot(fields: List<String>) = SafeState.Snapshot(fields[1].toLong(), fields[2].toLong(), fields[3].toLong(), fields[4].toLong(), fields[5].toLong(), fields[6])
 
@@ -71,6 +73,9 @@ class SafeCore(private val cache: File, private val engine: () -> File?) {
         if (password.isNullOrEmpty()) throw PasswordNeeded(false)
         return run(listOf("safe-open", file.path), typed(password)).state
     }
+
+    /** To the state before the newest, when the newest is damaged. */
+    suspend fun back(file: File, password: String) = run(listOf("safe-back", file.path, "password"), typed(password))
 
     suspend fun open(file: File, password: String?): Archive = list(file, unlock(file, password))
 

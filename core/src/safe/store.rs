@@ -270,6 +270,30 @@ impl Safe {
         Self { path, file, master, keys, cutter, header: head.header, slot, opened: 0, proof, other: None, worn: false, index: Index::default(), change: None }
     }
 
+    /// Are these pieces here and whole? Reads all of them.
+    pub fn sound(&self, pieces: &[Id]) -> bool {
+        pieces.chunks(4).all(|some| match some {
+            [one] => self.get(DATA, one).is_ok(),
+            _ => std::thread::scope(|scope| {
+                let all: Vec<_> = some.iter().map(|id| scope.spawn(move || self.get(DATA, id).is_ok())).collect();
+                // All of them are to be joined, also after a bad one.
+                all.into_iter().fold(true, |good, one| one.join().unwrap_or(false) && good)
+            }),
+        })
+    }
+
+    /// The master key by the password alone, whatever has happened to the rest of the newest state.
+    pub fn master(path: &Path, password: &[u8]) -> Result<Key> {
+        let (_, file) = file(path, false)?;
+        let newest = &header::read(&file)?.heads[0].header;
+        for slot in &newest.slots {
+            if let Some(master) = unwrap(slot, password, &newest.safe)? {
+                return Ok(master);
+            }
+        }
+        Err(Fail::Password)
+    }
+
     /// Makes the state before the newest the current one, if the newest cannot be read.
     pub fn back(path: &Path, master: &Key) -> Result<Self> {
         let (path, file) = file(path, true)?;
@@ -292,7 +316,7 @@ impl Safe {
         safe.slot = older.slot;
         safe.header = older.header;
         safe.header.number = number;
-        safe.header.end = safe.header.end.max(end).max(safe.size()?).next_multiple_of(BLOCK as u64);
+        safe.header.end = safe.header.end.max(end).max(safe.size()?).checked_next_multiple_of(BLOCK as u64).ok_or(damaged("the header makes no sense"))?;
         // The broken state may have lost its end, and a file shorter than its header says would pass for damaged.
         safe.file.set_len(safe.header.end).map_err(room)?;
         safe.switch()?;
@@ -413,7 +437,9 @@ impl Safe {
     fn prepare(&self, kind: u8, data: &[u8]) -> Result<(Id, Option<Vec<u8>>)> {
         let id = hmac(&self.keys.name, &[&[kind], data]);
         let good = self.change.as_ref().is_some_and(|change| change.good.contains(&id));
-        if good || self.index.records.contains_key(&id) && self.get(kind, &id).is_ok() {
+        // Of a folder both copies have to be good, or only one would be left from now on.
+        let sound = |record: &Record| self.get_at(&id, record, record.offset).is_ok() && (record.copy == 0 || self.get_at(&id, record, record.copy).is_ok());
+        if good || self.index.records.get(&id).is_some_and(|record| record.kind == kind && sound(record)) {
             return Ok((id, None));
         }
         Ok((id, Some(self.pack(kind, &id, data)?)))
@@ -466,7 +492,7 @@ impl Safe {
         if size < self.header.end {
             return Err(damaged("the file is cut short"));
         }
-        let start = self.other.map_or(size, |other| other.max(self.header.end)).next_multiple_of(BLOCK as u64);
+        let start = self.other.map_or(size, |other| other.max(self.header.end)).checked_next_multiple_of(BLOCK as u64).ok_or(damaged("the header makes no sense"))?;
         if size > start {
             self.file.set_len(start).map_err(room)?;
         }
@@ -494,7 +520,7 @@ impl Safe {
             return Err(refused("the safe is too big"));
         }
         // At least a sector long: then no sector has both copies of a node.
-        let middle = (first + least.max(block)).next_multiple_of(block);
+        let middle = (first + least.max(block)).checked_next_multiple_of(block).ok_or(damaged("the header makes no sense"))?;
         let mut second = middle;
         let nodes = std::mem::take(&mut change.nodes);
         for (id, sealed) in &nodes {
@@ -503,7 +529,7 @@ impl Safe {
             }
             second += sealed.len() as u64;
         }
-        let end = (second + least).next_multiple_of(block);
+        let end = (second + least).checked_next_multiple_of(block).ok_or(damaged("the header makes no sense"))?;
         let mut body = Zeroizing::new(self.index.bytes());
         let mut places = [Place { offset: first, len: middle - first, nonce: random()? }, Place { offset: second, len: end - second, nonce: random()? }];
         for (copy, place) in places.iter_mut().enumerate() {
