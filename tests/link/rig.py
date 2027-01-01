@@ -34,7 +34,7 @@ class Rig:
         self.group = random.randint(20000, 50000)
 
     def link(self, name, start=True, home=None, folder=None, kind="desktop", **limits):
-        one = Link(self, name, home or f"{self.folder}/{name}.home", folder or f"{self.folder}/{name}", kind, {**LIMITS, "group": self.group, **limits})
+        one = Link(self, name, home or f"{self.folder}/{name}.home", folder or f"{self.folder}/at {name}", kind, {**LIMITS, "group": self.group, **limits})
         self.all.append(one)
         if start:
             one.start()
@@ -123,11 +123,16 @@ class Link:
         with self.more:
             return [fields for _, fields in self.lines[since:] if all(want is None or str(want) == field for want, field in zip(wanted, fields))]
 
+    def lines_since(self, mark):
+        with self.more:
+            return [fields for _, fields in self.lines[mark:]]
+
     def find(self, other):
         """Its name for another program."""
         port = other if isinstance(other, int) else other.port
+        mark = self.mark()
         self.say("find", f"127.0.0.1:{port}")
-        return self.get("peer", None, None, None, None, f"127.0.0.1:{port}")[1]
+        return self.get("peer", None, None, None, None, f"127.0.0.1:{port}", since=mark)[1]
 
     def send(self, peer, *paths):
         self.say("send", peer)
@@ -181,6 +186,7 @@ def context(server, identity=None):
     made.verify_mode = ssl.CERT_NONE
     if identity:
         made.load_cert_chain(identity.path)
+        made.maximum_version = getattr(identity, "newest", ssl.TLSVersion.MAXIMUM_SUPPORTED)
     return made
 
 
@@ -286,6 +292,7 @@ class Server:
                 self.requests.append((path, body))
                 answer = self.act(path, body, stream, len(self.requests))
                 if answer is None:
+                    stream.unwrap() if identity else None
                     break
                 code, text = answer
                 text = text if isinstance(text, bytes) else json.dumps(text).encode()
@@ -317,3 +324,8 @@ def ear(port):
     made.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, struct.pack("4s4s", socket.inet_aton(GROUP), socket.inet_aton("127.0.0.1")))
     made.settimeout(8)
     return made
+
+
+def tests(names, module):
+    """The functions of a module that take a rig and nothing else, in their order."""
+    return [value for value in names.values() if getattr(value, "__module__", "") == module and callable(value) and value.__code__.co_varnames[:value.__code__.co_argcount] == ("rig",)]

@@ -215,7 +215,8 @@ pub fn begin(app: &'static App, peer: u32) {
     let pairing = Arc::new(Pairing { peer, print, ours: true, line: Line::default(), answer: AtomicU8::new(ASKING), stage: AtomicU8::new(0) });
     state.pairing = Some(pairing.clone());
     drop(state);
-    spawn("pair", move || {
+    let begun = pairing.clone();
+    let started = spawn("pair", move || {
         let result = ask(app, &to, &pairing);
         pairing.line.close();
         if matches!(result, Err(Off::Busy)) {
@@ -229,6 +230,9 @@ pub fn begin(app: &'static App, peer: u32) {
         }
         over(app, &pairing, result);
     });
+    if !started {
+        over(app, &begun, Err(Off::Gone));
+    }
 }
 
 fn ask(app: &App, to: &Target, pairing: &Pairing) -> Result<(), Off> {

@@ -1,6 +1,7 @@
 //! The calls std does not have: the list of networks, the room left, files opened in a folder that is held open and not
 //! found again by its path, and a look at a pipe. They need `unsafe`, and it is allowed nowhere else.
 #![allow(unsafe_code)]
+#![cfg_attr(feature = "plain", allow(dead_code))]
 
 use std::ffi::{CStr, CString};
 use std::fs::File;
@@ -115,5 +116,6 @@ pub fn ready(socket: &impl AsRawFd, wait: i32) -> bool {
 
 /// Nobody reads what we say any more. Otherwise it would be noticed only at the next word, and that may be hours away.
 pub fn unheard() -> bool {
-    poll(1, 0, 0) & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0
+    // A Mac tells of it only who asks whether there is room.
+    poll(1, libc::POLLOUT, 0) & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0
 }
