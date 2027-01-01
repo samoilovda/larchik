@@ -235,12 +235,12 @@ internal fun FileList(model: ArchiverModel, panel: Panel, crumbs: Boolean, drag:
                     }
                 }
                 items(files, key = { it.path }, contentType = { if (info.getValue(it).folder) "folder" else "file" }) { file ->
-                    Box(Modifier.dropHighlight(drag.target == file)) {
+                    Box(Modifier.animateItem(null, fadeOutSpec = null).dropHighlight(drag.target == file)) {
                         OneFile(model, panel, file, info.getValue(file), null, list, picking, carried != null)
                     }
                 }
             } else LazyColumn(area, state as LazyListState) {
-                items(cards, key = { it.folder.path }) { card ->
+                items(cards, key = { it.folder.path }, contentType = { "card" }) { card ->
                     Box(Modifier.dropHighlight(drag.target == card.folder)) {
                         FileRow(card.name, true, stringResource(R.string.free, size(context, card.free)), detailed = detailed, card = true) { model.activate(panel); model.browse(card.folder, model.choosing) }
                     }
@@ -248,7 +248,7 @@ internal fun FileList(model: ArchiverModel, panel: Panel, crumbs: Boolean, drag:
                 items(files, key = { it.path }, contentType = { "file" }) { file ->
                     // Out of the folder it lies in, a name says too little.
                     val where = if (search == null) null else file.parentFile!!.toRelativeString(folder).ifEmpty { null }
-                    Box(Modifier.dropHighlight(drag.target == file)) {
+                    Box(Modifier.animateItem(null, fadeOutSpec = null).dropHighlight(drag.target == file)) {
                         OneFile(model, panel, file, info.getValue(file), where, list, picking, carried != null)
                     }
                 }
