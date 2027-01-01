@@ -165,4 +165,9 @@
     <string name="doc_delete">Delete</string>
     <string name="doc_signatures">The electronic signature of this document will stop being valid. Its mark on the page stays only as a picture.</string>
     <string name="keep_file">Save to Downloads</string>
+    <string name="choose_file">Choose a file</string>
+    <string name="choose_several">Choose files</string>
+    <string name="choose_these">Choose: %1$d</string>
+    <string name="latest_files">Latest</string>
+    <string name="nothing_suits">No suitable files here</string>
 </resources>

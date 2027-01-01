@@ -169,4 +169,9 @@
     <string name="doc_delete">Удалить</string>
     <string name="doc_signatures">Электронная подпись этого документа станет недействительной. На странице останется только её изображение.</string>
     <string name="keep_file">Сохранить в «Загрузки»</string>
+    <string name="choose_file">Выбери файл</string>
+    <string name="choose_several">Выбери файлы</string>
+    <string name="choose_these">Выбрать: %1$d</string>
+    <string name="latest_files">Последние</string>
+    <string name="nothing_suits">Подходящих файлов здесь нет</string>
 </resources>

@@ -384,8 +384,8 @@ private val thumbnails = object : LruCache<String, Bitmap>(minOf(Runtime.getRunt
 private fun isVideo(name: String) = Storage.mime(name).startsWith("video/")
 
 @Composable
-internal fun Thumbnail(file: File, modified: Long, list: KeyList? = null) {
-    val grid = list?.state is LazyGridState
+internal fun Thumbnail(file: File, modified: Long, list: KeyList? = null, large: Boolean = false) {
+    val grid = large || list?.state is LazyGridState
     val side = if (grid) 384 else 128
     val id = "${file.path}/$modified/$side"
     // Lazy layouts also compose cells just outside the viewport.

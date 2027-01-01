@@ -165,4 +165,9 @@
     <string name="doc_delete">Eliminar</string>
     <string name="doc_signatures">La firma electrónica de este documento dejará de ser válida. En la página solo quedará su imagen.</string>
     <string name="keep_file">Guardar en Descargas</string>
+    <string name="choose_file">Elige un archivo</string>
+    <string name="choose_several">Elige archivos</string>
+    <string name="choose_these">Elegir: %1$d</string>
+    <string name="latest_files">Recientes</string>
+    <string name="nothing_suits">Aquí no hay archivos adecuados</string>
 </resources>
