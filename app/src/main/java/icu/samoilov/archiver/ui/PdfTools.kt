@@ -9,6 +9,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -89,8 +91,10 @@ private fun PdfSearch(model: ArchiverModel, view: ArchiverModel.Document, pager:
         }
         finally { if (current()) busy = false }
     }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.doc_find)) },
+        OutlinedTextField(text, { text = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true, label = { Text(stringResource(R.string.doc_find)) },
             supportingText = {
                 when {
                     results.isNotEmpty() -> Text(stringResource(R.string.one_of, index + 1, results.size))

@@ -223,7 +223,7 @@ internal fun Cells(model: ArchiverModel, count: Int, sample: IntArray, list: Laz
     val density = LocalDensity.current
     val pixels by produceState<IntArray?>(null, sample, density) {
         value = withContext(Dispatchers.Default) {
-            with(density) { columnEdges(sample) { ((it * 9).sp.toDp().coerceAtMost(260.dp) + 24.dp).roundToPx() } }
+            with(density) { columnEdges(sample) { ((it * 9 + 8).sp.toDp().coerceAtMost(260.dp) + 24.dp).roundToPx() } }
         }
     }
     val edges = pixels ?: return
