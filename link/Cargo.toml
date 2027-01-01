@@ -1,0 +1,29 @@
+[package]
+name = "larchik-link"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# No async runtime, no JSON and no HTTP crate: what the protocol needs of them is small, and here every length has a bound.
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ring = "0.17"
+socket2 = { version = "0.6", features = ["all"] }
+libc = "0.2"
+zeroize = "1"
+# A Mac writes "й" as two characters. Without this a name would look the same elsewhere and not be found.
+unicode-normalization = { version = "0.1", default-features = false }
+
+# Loopback, short times and a port of its own, for tests/link. A release build is made without it and has no such switch.
+# With `plain` the files are handled as on a system without openat, so that this way is tested too.
+[features]
+test = []
+plain = []
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+overflow-checks = true

@@ -7,3 +7,4 @@ app/src/main/jniLibs/
 .DS_Store
 __pycache__/
 /safe/src/main/jniLibs/
+/link/target/
