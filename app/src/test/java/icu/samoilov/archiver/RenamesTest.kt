@@ -82,6 +82,20 @@ class RenamesTest {
         assertEquals("new", dir.resolve("extra").readText())
     }
 
+    @Test fun aHiddenFileInARenamedFolderKeepsItsRecord() = runBlocking<Unit> {
+        val dir = folder.newFolder("dir")
+        val a = dir.resolve("a").apply { writeText("a") }
+        val log = folder.root.resolve("log")
+        val cut = Renames.execute(Renames.plan(mapOf(a to "b")), log) { if (it.to == dir.resolve("b")) throw IOException("killed") }
+        assertFalse(cut.complete)
+        val away = folder.root.resolve("away")
+        assertTrue(dir.renameTo(away))
+        assertFalse(Renames.undo(Renames.read(log)).complete)
+        assertTrue(away.renameTo(dir))
+        assertTrue(Renames.undo(Renames.read(log)).complete)
+        assertEquals("a", a.readText())
+    }
+
     @Test fun aDeletedFileDoesNotHoldUpTheOthers() = runBlocking<Unit> {
         val files = listOf("a", "b", "c").map { name -> folder.newFile(name).apply { writeText(name) } }
         val log = folder.root.resolve("log")
