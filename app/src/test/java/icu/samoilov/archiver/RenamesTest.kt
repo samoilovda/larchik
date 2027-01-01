@@ -2,7 +2,11 @@ package icu.samoilov.archiver
 
 import icu.samoilov.archiver.Renames.Problem.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -16,6 +20,28 @@ import java.time.ZoneId
 
 class RenamesTest {
     @get:Rule val folder = TemporaryFolder()
+
+    @Test fun recoveryWaitsForOpeningAndChecksAgainIfWorkStartsDuringRead() = runBlocking<Unit> {
+        val opening = Job()
+        val next = Job()
+        var work = opening
+        var reads = 0
+        val recovery = async(start = CoroutineStart.UNDISPATCHED) {
+            Renames.needsRecovery({ work }) {
+                assertTrue(work.isCompleted)
+                if (++reads == 1) { work = next; false } else true
+            }
+        }
+        assertEquals(0, reads)
+        assertFalse(recovery.isCompleted)
+        opening.complete()
+        yield()
+        assertEquals(1, reads)
+        assertFalse(recovery.isCompleted)
+        next.complete()
+        assertTrue(recovery.await())
+        assertEquals(2, reads)
+    }
 
     @Test fun privateNamesAreForbidden() = runBlocking<Unit> {
         val files = listOf(folder.newFolder("trash"), folder.newFile("x.part"))
@@ -67,6 +93,83 @@ class RenamesTest {
         assertFalse(files[1].exists())
         assertEquals("c", files[2].readText())
         assertTrue(done.complete)
+    }
+
+    @Test fun deletedFolderDoesNotHideFilesInOtherFolders() = runBlocking<Unit> {
+        val a = folder.newFolder("A").resolve("a").apply { writeText("one") }
+        val b = folder.newFolder("B").resolve("b").apply { writeText("two") }
+        val log = folder.root.resolve("log")
+        assertTrue(Renames.execute(Renames.plan(mapOf(a to "xa", b to "xb")), log).complete)
+        assertTrue(a.parentFile!!.deleteRecursively())
+        val undone = Renames.undo(Renames.read(log))
+        assertEquals("two", b.readText())
+        assertTrue(undone.complete)
+        assertFalse(Renames.pending(log))
+    }
+
+    @Test fun changedFileDoesNotBlockAnIndependentSwap() = runBlocking<Unit> {
+        val a = folder.newFile("a").apply { writeText("one") }
+        val b = folder.newFile("b").apply { writeText("two") }
+        val c = folder.newFile("c").apply { writeText("three") }
+        val log = folder.root.resolve("log")
+        val done = Renames.execute(Renames.plan(mapOf(a to "b", b to "a", c to "xc")), log)
+        val xc = c.resolveSibling("xc")
+        val saved = c.resolveSibling("saved")
+        assertTrue(xc.renameTo(saved))
+        xc.writeText("changed")
+        val partial = Renames.undo(Renames.read(log))
+        assertFalse(partial.complete)
+        assertEquals("one", a.readText())
+        assertEquals("two", b.readText())
+        assertEquals("changed", xc.readText())
+        assertEquals(listOf(done.moves[2], done.moves[5]), partial.moves)
+        assertEquals(partial.moves, Renames.read(log).moves)
+        assertTrue(xc.delete() && saved.renameTo(xc))
+        assertTrue(Renames.undo(Renames.read(log)).complete)
+        assertEquals("three", c.readText())
+        assertFalse(Renames.pending(log))
+    }
+
+    @Test fun absentCardKeepsOnlyItsOwnMovesUntilItReturns() = runBlocking<Unit> {
+        val card = folder.newFolder("card")
+        val a = card.resolve("a").apply { writeText("one") }
+        val b = folder.newFile("b").apply { writeText("two") }
+        val log = folder.root.resolve("log")
+        val done = Renames.execute(Renames.plan(mapOf(a to "xa", b to "xb")), log)
+        val away = card.resolveSibling("away")
+        assertTrue(card.renameTo(away))
+        val partial = Renames.undo(done, mounted = { !it.startsWith(card) })
+        assertFalse(partial.complete)
+        assertEquals("two", b.readText())
+        assertEquals(listOf(done.moves[0], done.moves[2]), partial.moves)
+        assertEquals(partial.moves, Renames.read(log).moves)
+        assertTrue(Renames.pending(log))
+        assertTrue(away.renameTo(card))
+        assertTrue(Renames.undo(Renames.read(log)).complete)
+        assertEquals("one", a.readText())
+        assertFalse(Renames.pending(log))
+    }
+
+    @Test fun interruptedUndoAfterSkippingAGroup() = runBlocking<Unit> {
+        val a = folder.newFile("a").apply { writeText("one") }
+        val b = folder.newFile("b").apply { writeText("two") }
+        val log = folder.root.resolve("log")
+        val done = Renames.execute(Renames.plan(mapOf(a to "xa", b to "xb")), log)
+        assertThrows(CancellationException::class.java) {
+            runBlocking {
+                Renames.undo(done) { step ->
+                    if (step.to.name == "xb") throw IOException()
+                    Files.move(step.to.toPath(), step.from.toPath())
+                    throw CancellationException()
+                }
+            }
+        }
+        val pending = Renames.read(log)
+        assertEquals(done.moves - done.moves[2], pending.moves)
+        assertTrue(Renames.undo(pending).complete)
+        assertEquals("one", a.readText())
+        assertEquals("two", b.readText())
+        assertFalse(Renames.pending(log))
     }
 
     @Test fun changedFileBlocksUndo() = runBlocking<Unit> {

@@ -160,6 +160,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     private var incoming: File? = null
     private var cleaned = false
+    private var recovered = false
 
     /**
      * @property home where extracted files go: next to the archive, or Downloads for one from another app.
@@ -351,12 +352,21 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             try {
                 val found = if (hasAccess) withContext(Dispatchers.IO) { Storage.cards(app).onEach { it.free = it.folder.usableSpace } } else emptyList()
                 val back = found.any { it !in cards }
+                if (back) recovered = false
                 cards = found
                 val pinned = pins
                 unavailable = withContext(Dispatchers.IO) { pinned.filterTo(mutableSetOf()) { !it.isDirectory || !it.canRead() } }
                 defaults = if (hasAccess) withContext(Dispatchers.IO) { Storage.quick(app) } else emptyList()
                 if (back && job?.isCompleted != false) sweep(unfinished)
-                if (hasAccess && (back || !cleaned)) { if (job?.isCompleted != false) tools.recover(); cleaned = true; storages().let { viewModelScope.launch { actions.cleanTrash(it) } } }
+                if (hasAccess && (back || !cleaned)) {
+                    cleaned = true
+                    val roots = storages()
+                    viewModelScope.launch { actions.cleanTrash(roots) }
+                }
+                if (hasAccess && !recovered) {
+                    tools.recover { job }
+                    recovered = true
+                }
                 if (hasAccess && panels.both.any { it.start }) {
                     val archives = withContext(Dispatchers.IO) { Storage.recent(app) }
                     recent = archives
@@ -805,7 +815,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                     val name = Storage.safe(page.item.name)
                     val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
                     val made = part.resolve("text").apply { writeBytes(Preview.toUtf8(name, page.text.whole)) }
-                    Storage.free(home, name.take(dot) + " (UTF-8)" + name.drop(dot)).also { Disk.checkDestination(it); check(made.renameTo(it)) { app.getString(R.string.no_place) } }
+                    Storage.free(home, name.take(dot) + " (UTF-8)" + name.drop(dot)).also { checkDestination(it); check(made.renameTo(it)) { app.getString(R.string.no_place) } }
                 }
                 media.added(target)
                 message = app.getString(R.string.saved, Storage.place(app, target))
@@ -911,9 +921,13 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     /** As with [openOutside], the copy stays until the archive is closed: the other app may take its time. */
     fun shareShown(item: Shown) {
-        item.file?.let { send(listOf(it)); return }
+        item.file?.let { shareSelected(listOf(it)); return }
         val (open, entry) = (archive ?: return) to (item.entry ?: return)
-        work(R.string.opening) { send(listOf(take(open.content, entry, opened.resolve(System.nanoTime().toString()).also { copies += it }) ?: throw ArchiveError(app.getString(R.string.no_file)))) }
+        val shown = viewing
+        work(R.string.opening) {
+            val file = take(open.content, entry, opened.resolve(System.nanoTime().toString()).also { copies += it })
+            if (active === this && archive === open && viewing === shown) send(listOf(file ?: throw ArchiveError(words(R.string.no_file))))
+        }
     }
 
     fun readAs(encoding: NameEncoding) {
@@ -1253,7 +1267,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                         if (total > 0) advance(Step((it * 100 / total).toInt(), it, total))
                     }
                     ensureActive()
-                    val out = Storage.free(home, "$name.sha256").also(Disk::checkDestination)
+                    val out = Storage.free(home, "$name.sha256").also(::checkDestination)
                     java.nio.file.Files.move(part.toPath(), out.toPath())
                     done = true
                     media.added(out)
@@ -1279,7 +1293,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 if (disk != null) Sums.check(disk).problemsFirst()
                 else {
                     val content = checkNotNull(open).content.copy(password = password)
-                    val part = temporary(app.cacheDir)
+                    val part = temporary()
                     try {
                         if (!part.mkdir()) throw ArchiveError(words(R.string.no_place))
                         val path = item.key
@@ -1383,7 +1397,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                     val missing = files.size - inside.walk().count { it.isFile }
                     if (missing != 0) throw ArchiveError(app.getString(R.string.not_renewed, app.getString(R.string.missing, missing)))
                     archiver.create(made, inside.listFiles().orEmpty().sortedWith(compareBy(Storage.natural) { it.name }), 5, password.takeIf { locked }) { advance(Step(50 + it.percent / 2)) }
-                    renewed(open).also { Disk.checkDestination(it); check(made.renameTo(it)) { app.getString(R.string.no_place) } }
+                    renewed(open).also { checkDestination(it); check(made.renameTo(it)) { app.getString(R.string.no_place) } }
                 }
                 archive = open.copy(content = content)
                 media.added(target)
@@ -1623,7 +1637,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                     else -> null
                 }
                 val to = if (inner != null && !flat) Storage.free(open.home, inner.name, folder = true) else target
-                Disk.checkDestination(to)
+                checkDestination(to)
                 check((inner ?: parts).renameTo(to)) { app.getString(R.string.no_place) }
                 media.added(to)
                 to to to.walk().filter { it.isFile }.sortedWith(compareBy<File> { it.toRelativeString(to).count { c -> c == '/' } }.thenBy(Storage.natural) { it.path }).toList()
@@ -1651,10 +1665,13 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         if (!withContext(NonCancellable + Dispatchers.IO) { home.isDirectory && Environment.getExternalStorageState(home) !in GONE }) throw ArchiveError(app.getString(R.string.no_place))
     }
 
-    /** Work goes on under a name of its own, so what is half done never looks done. It is written down for the case the app is killed. */
-    internal suspend fun temporary(home: File = app.cacheDir): File = withContext(Dispatchers.IO) {
-        Disk.checkDestination(home)
-        home.resolve("$TEMPORARY${java.util.UUID.randomUUID()}.part").also { remember(unfinished + it.path) }
+    internal val privateFolders by lazy { listOf(app.cacheDir, app.filesDir) }
+    private fun checkDestination(file: File) = Disk.checkDestination(file, privateFolders)
+
+    /** Remembers unfinished work across restarts. Only what the app keeps for itself ([own]) can go into its private folders. */
+    internal suspend fun temporary(home: File? = null, own: Boolean = false): File = withContext(Dispatchers.IO) {
+        if (home != null && !own) checkDestination(home)
+        (home ?: app.cacheDir).resolve("$TEMPORARY${java.util.UUID.randomUUID()}.part").also { remember(unfinished + it.path) }
     }
 
     private val unfinished: Set<String> get() = settings.getStringSet(UNFINISHED, null).orEmpty().toSet()
@@ -1698,24 +1715,41 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         else -> {}
     }
 
-    fun share() { result?.let { send(it.files) } }
+    fun share() { result?.let { shareSelected(it.files) } }
 
     /** Folders do not travel between apps, so the button is there for files only. */
-    fun shareSelected(files: List<File> = selected.map(::File)) { send(files) }
+    fun shareSelected(files: List<File> = selected.map(::File)) { viewModelScope.launch { send(files) } }
 
-    private fun send(files: List<File>) {
+    private suspend fun send(files: List<File>) {
         val all = toShare(files)
         if (all.isEmpty()) {
             if (files.isNotEmpty()) error = app.getString(R.string.share_limit, app.resources.getQuantityString(R.plurals.files, files.size, files.size), SHARED)
             return
         }
-        if (all.any { !it.isFile }) { error = app.getString(R.string.share_missing); return }
-        val uris = ArrayList(all.map { Storage.shareable(app, it) })
-        val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0]).setType(Storage.mime(files[0].name))
-        else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).setType("*/*")
-        send.clipData = ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
-        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        app.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        val panel = active
+        val same = panel.sameList()
+        val picked = selected
+        val done = result
+        val shown = viewing
+        val uris = withContext(Dispatchers.IO) {
+            all.mapTo(ArrayList()) {
+                ensureActive()
+                try {
+                    if (!it.isFile) return@withContext null
+                    Storage.shareable(app, it)
+                } catch (_: RuntimeException) { return@withContext null }
+            }
+        }
+        if (active !== panel || !same() || selected != picked || result !== done || viewing !== shown) return
+        if (uris == null) { error = words(R.string.share_missing); return }
+        if (!fitsShare(uris.map { it.toString() })) { error = words(R.string.share_long); return }
+        try {
+            val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0]).setType(Storage.mime(files[0].name))
+            else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).setType("*/*")
+            send.clipData = ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            app.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        } catch (_: Exception) { error = words(R.string.share_failed) }
     }
 
     internal fun trash(file: File): Trash.Thrown {
@@ -1899,7 +1933,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             Revision.Reason.Prefix, Revision.Reason.Overlap -> R.string.zip_layout
             Revision.Reason.Damaged, Revision.Reason.Verification -> R.string.list_damaged
         })
-        e is Disk.Reserved -> words(R.string.reserved_folder)
+        e is Disk.Reserved -> e.message?.let { words(R.string.zip_reserved, it) } ?: words(R.string.reserved_folder)
         e is java.nio.file.FileAlreadyExistsException -> words(R.string.exists)
         e is SourceChanged && busy != R.string.compressing -> words(R.string.copy_failed, e.file.name)
         e is SourceChanged -> app.getString(R.string.source_changed, e.file.name)

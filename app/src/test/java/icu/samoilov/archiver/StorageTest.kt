@@ -75,6 +75,13 @@ class StorageTest {
         assertTrue(ArchiverModel.toShare(files).isEmpty())
     }
 
+    @Test fun theEncodedAddressesMustFitTogether() {
+        val half = "a".repeat(32 * 1024)
+        assertTrue(fitsShare(listOf(half, half)))
+        assertFalse(fitsShare(listOf(half, half + "b")))
+        assertFalse(fitsShare(List(100) { "content://app/" + "%D0%B0".repeat(1000) + it }))
+    }
+
     @Test fun sharedPiecesInAnyOrder() {
         for ((first, next) in listOf("a.7z.001" to "a.7z.002", "a.part01.rar" to "a.part02.rar", "a.rar" to "a.r00", "a.zip" to "a.z01")) {
             val set = Storage.delivery(listOf(next, first))

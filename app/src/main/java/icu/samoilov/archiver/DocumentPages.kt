@@ -1,15 +1,24 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.ArchiveError
 import icu.samoilov.archiver.scan.Corner
 import icu.samoilov.archiver.scan.Looks
 import icu.samoilov.archiver.scan.Quad
 import icu.samoilov.archiver.scan.SheetSize
 import java.io.File
+import java.io.FileDescriptor
+import java.io.FileInputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+internal inline fun FileInputStream.readPdf(unchanged: () -> Boolean, changed: String, read: (FileDescriptor) -> Unit) {
+    if (!unchanged()) throw ArchiveError(changed)
+    read(fd)
+    if (!unchanged()) throw ArchiveError(changed)
+}
 
 // The renderer shares the file offset and owns the document until the viewer closes.
 internal fun FileChannel.pdfInput() = object : InputStream() {

@@ -10,6 +10,9 @@
     <string name="extract_found">Extraer resultados (%1$d)</string>
     <string name="share_limit">Has seleccionado %1$s. Puedes compartir hasta %2$d a la vez.</string>
     <string name="share_missing">Faltan archivos. No se envió nada.</string>
+    <string name="share_long">Las rutas son demasiado largas. Intenta compartir menos archivos.</string>
+    <string name="share_failed">No se pudo abrir el menú para compartir.</string>
+    <string name="zip_reserved">«%1$s» contiene archivos de uso interno de Larchik. Elige otra carpeta.</string>
     <plurals name="archives">
         <item quantity="one">%1$d archivo comprimido</item>
         <item quantity="many">%1$d archivos comprimidos</item>
