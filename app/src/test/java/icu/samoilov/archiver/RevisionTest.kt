@@ -23,6 +23,21 @@ class RevisionTest {
     private val entries = listOf("a", "a/b", "abc", "old").mapIndexed { i, path -> Entry(path, i == 0, 1, null, false, i) }
     private val archive = Archive(File("a.zip"), entries, null, null, false, Archive.Core.Rust)
 
+    @Test fun privateFilesStopTheWholeAddition() {
+        val dir = folder.newFolder("photos")
+        val hidden = dir.resolve(".album").apply { mkdir() }
+        val original = Revision(archive)
+        val part = hidden.resolve(".LaRchik-1.part").apply { writeText("private") }
+        val error = assertThrows(Disk.Reserved::class.java) { runBlocking { original.add("a", listOf(dir)) } }
+        assertEquals(dir.name, error.message)
+        assertThrows(Disk.Reserved::class.java) { runBlocking { original.replace("old", part) } }
+        assertTrue(part.renameTo(hidden.resolve(".photo")))
+        val change = runBlocking { original.add("a", listOf(dir)) }
+        assertTrue(change.rows.any { it.entry.path == "a/photos/.album/.photo" })
+        folder.newFolder("photos", ".larchik-trash")
+        assertThrows(Disk.Reserved::class.java) { runBlocking { original.replace("a", dir) } }
+    }
+
     @Test fun restoreOneChildOfARemovedFolder() = runBlocking<Unit> {
         val all = archive.copy(entries = entries + listOf("a/c", "a/sub/d", "a/sub/e").map { entries.last().copy(path = it) })
         val removed = Revision(all).remove("a")

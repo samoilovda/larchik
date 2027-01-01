@@ -98,10 +98,13 @@ class Revision private constructor(val archive: Archive, private val edits: List
     }
 
     private suspend fun change(path: String, root: File): Change {
-        require(path.split('/').none { it == ".." || it == "." || it.isEmpty() })
+        val parts = path.split('/')
+        require(parts.none { it == ".." || it == "." || it.isEmpty() })
+        if (parts.any(Disk::reserved) || !Disk.ordinary(root)) throw Disk.Reserved(root.name)
         val files = mutableListOf<Added>()
         val names = hashSetOf<String>()
         walk(root, { throw IOException(it.path) }) { file, info ->
+            if (Disk.reserved(file.name)) throw Disk.Reserved(root.name)
             val name = if (file == root) path else path + "/" + file.relativeTo(root).invariantSeparatorsPath
             if (!names.add(name.storageKey())) throw Refused(Reason.Duplicate)
             val stamp = if (info.isDirectory) null else file.stamp(info)

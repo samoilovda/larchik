@@ -2,6 +2,7 @@ package icu.samoilov.archiver
 
 import icu.samoilov.archiver.engine.RustCore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -97,6 +98,16 @@ object Renames {
     data class Move(val from: File, val to: File, internal val key: String)
     data class Done(val journal: File, val moves: List<Move>, val complete: Boolean, val error: IOException? = null)
 
+    internal suspend fun needsRecovery(work: () -> Job?, pending: suspend () -> Boolean): Boolean {
+        while (true) {
+            val job = work()
+            if (job != null && !job.isCompleted) { job.join(); continue }
+            val needed = pending()
+            // Work started during the read may have changed the journal.
+            if (work() === job) return needed
+        }
+    }
+
     internal suspend fun pending(journal: File): Boolean = withContext(Dispatchers.IO) {
         if (Files.notExists(journal.toPath())) return@withContext false
         val done = read(journal)
@@ -176,6 +187,15 @@ object Renames {
     suspend fun read(journal: File): Done = withContext(Dispatchers.IO) {
         val moves = mutableListOf<Move>()
         val at = hashMapOf<File, Int>()
+        val skipped = mutableListOf<Move>()
+        fun restore() {
+            while (skipped.isNotEmpty()) {
+                ensureActive()
+                val step = skipped.removeAt(skipped.lastIndex)
+                at[step.to] = moves.size
+                moves += step
+            }
+        }
         var complete = false
         var confirmed = false
         val text = journal.readText()
@@ -186,7 +206,11 @@ object Renames {
             if ((confirmed || line.startsWith('-')) && moves.isEmpty()) throw IOException(journal.path)
             when {
                 line == "=" -> complete = true
-                line == "<" -> complete = false
+                line == "<" -> { restore(); complete = false }
+                line.startsWith('>') -> {
+                    val count = line.drop(1).toIntOrNull()?.takeIf { it in 1..moves.size } ?: throw IOException(journal.path)
+                    repeat(count) { ensureActive(); skipped += moves.removeAt(moves.lastIndex) }
+                }
                 confirmed -> moves[moves.lastIndex] = moves.last().copy(key = line.drop(1))
                 line.startsWith('-') -> { moves.back(line.drop(1), at); complete = false }
                 else -> {
@@ -204,14 +228,26 @@ object Renames {
         if (!complete && !confirmed && last != null && Files.exists(last.from.toPath(), NOFOLLOW_LINKS) && info(last.from).matches(last.key) &&
             (!Files.exists(last.to.toPath(), NOFOLLOW_LINKS) || !info(last.to).matches(last.key)))
             moves.back(last.key, at)
+        restore()
         Done(journal, moves, complete)
     }
 
-    suspend fun undo(done: Done, before: (Move) -> Unit = {}): Done = withContext(Dispatchers.IO) {
+    suspend fun undo(done: Done, mounted: (File) -> Boolean = { true }, before: (Move) -> Unit = {}): Done = withContext(Dispatchers.IO) {
         val journal = done.journal
         val left = done.moves.toMutableList()
         val at = hashMapOf<File, Int>()
-        left.forEachIndexed { i, move -> currentCoroutineContext().ensureActive(); at[move.to] = i }
+        val links = hashMapOf<String, MutableList<String>>()
+        left.forEachIndexed { i, move ->
+            ensureActive()
+            at[move.to] = i
+            val from = move.from.path.storageKey()
+            val to = move.to.path.storageKey()
+            links.getOrPut(from) { mutableListOf() } += to
+            links.getOrPut(to) { mutableListOf() } += from
+        }
+        val blocked = hashSetOf<String>()
+        val skipped = mutableListOf<Move>()
+        var error: IOException? = null
         try {
             RandomAccessFile(journal, "rw").use { log ->
                 var end = log.length()
@@ -233,19 +269,38 @@ object Renames {
                 if (intents == left.size + 1) log.line("-")
                 else if (intents != left.size) throw IOException(journal.path)
                 log.line("<")
+                var skip = 0
                 while (left.isNotEmpty()) {
-                    currentCoroutineContext().ensureActive()
+                    ensureActive()
                     val step = left.last()
-                    before(step)
-                    currentCoroutineContext().ensureActive()
-                    // A file its owner has deleted since must not hold up the others for ever. A card that is out may still come back.
-                    val gone = Files.notExists(step.to.toPath(), NOFOLLOW_LINKS) && step.to.parentFile!!.isDirectory
-                    val actual = if (gone) step.key else move(step.to, step.from, step.key)
+                    if (blocked.isNotEmpty() && generateSequence(step.to) { it.parentFile }.any { it.path.storageKey() in blocked }) {
+                        skipped += left.removeAt(left.lastIndex)
+                        skip++
+                        continue
+                    }
+                    // Point the journal at the next move before touching the file. A new pass retries the skipped moves.
+                    if (skip > 0) { log.line(">$skip"); skip = 0 }
+                    val actual = try {
+                        before(step)
+                        ensureActive()
+                        if (Files.notExists(step.to.toPath(), NOFOLLOW_LINKS) && mounted(step.to)) step.key
+                        else move(step.to, step.from, step.key)
+                    } catch (e: IOException) {
+                        if (error == null) error = e
+                        // A swap or chain must stop together, even on case-insensitive storage.
+                        val todo = mutableListOf(step.to.path.storageKey())
+                        while (todo.isNotEmpty()) {
+                            ensureActive()
+                            val path = todo.removeAt(todo.lastIndex)
+                            if (blocked.add(path)) todo += links[path].orEmpty()
+                        }
+                        continue
+                    }
                     left.back(actual, at)
                     log.line("-$actual")
                 }
             }
-            Done(journal, left, true)
-        } catch (e: IOException) { Done(journal, left, false, e) }
+        } catch (e: IOException) { error = e }
+        Done(journal, left + skipped.asReversed(), error == null, error)
     }
 }

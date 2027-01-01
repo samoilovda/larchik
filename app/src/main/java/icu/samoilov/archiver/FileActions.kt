@@ -131,7 +131,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                 var pins = model.pins
                 val result = try {
                     withContext(Dispatchers.IO) {
-                        Disk.bring(files, into, part, copy, !copy, merge, report, { old, new -> pins = pins.moved(old, new) }, model.media::changed)
+                        Disk.bring(files, into, part, copy, !copy, merge, report, model.privateFolders, { old, new -> pins = pins.moved(old, new) }, model.media::changed)
                     }
                 } finally { model.movedPins(pins) }
                 done = true
@@ -202,7 +202,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
             model.work(R.string.rename, into = file.parentFile) {
                 val at = folder
                 val query = search
-                val renamed = try { withContext(Dispatchers.IO) { Disk.rename(file, name) } }
+                val renamed = try { withContext(Dispatchers.IO) { Disk.rename(file, name, model.privateFolders) } }
                 catch (_: IOException) { throw ArchiveError(app.getString(R.string.not_renamed)) }
                 if (!renamed) throw ArchiveError(app.getString(R.string.exists))
                 val target = file.resolveSibling(name)
