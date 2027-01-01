@@ -9,6 +9,8 @@
 #![deny(unsafe_code)]
 
 mod app;
+#[cfg(test)]
+mod attack;
 mod discover;
 mod http;
 mod json;
@@ -125,8 +127,12 @@ fn run(home: &Path, mut folder: PathBuf, mut lines: impl Iterator<Item = Vec<Str
     if damaged {
         say!("trouble", "pair", "some known devices were lost");
     }
-    let app: &'static App = Box::leak(Box::new(App::new(Limits::new(), home, identity, known, me, folder, lock_held.is_some())));
+    let app: &'static App = Box::leak(Box::new(App::new(Limits::new(), home, identity, known, me, folder)));
     app.look_at_folder();
+    if lock_held.is_some() {
+        let leftovers = app.home.recover();
+        spawn("clean", move || leftovers.clean(&app.identity.print.to_string()));
+    }
     {
         // Devices that are not here now can be unpaired as well: one of them may be lost.
         let mut state = lock(&app.state);

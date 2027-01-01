@@ -298,6 +298,10 @@ impl Body {
             if out.len() + count > most {
                 return refuse(413);
             }
+            if out.capacity() - out.len() < count {
+                // Doubling, but not past the limit: what is asked for beyond it would count against us as well.
+                out.reserve_exact(out.len().max(buffer.len()).min(most - out.len()));
+            }
             out.extend_from_slice(&buffer[..count]);
         }
     }

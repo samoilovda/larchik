@@ -377,6 +377,15 @@ pub fn cancel(app: &'static App, id: u32) {
     stop(app, parcel);
 }
 
+/// Nothing more goes to this device.
+pub fn cut_off(app: &'static App, print: &Print) {
+    let parcels: Vec<_> = lock(&app.state).outgoing.iter().filter(|parcel| parcel.to.print.as_ref() == Some(print)).cloned().collect();
+    for parcel in parcels {
+        parcel.line.close();
+        stop(app, parcel);
+    }
+}
+
 /// The line is cut. Mostly the parcel ends by itself at once, and if its thread hangs, here.
 pub fn stop(app: &'static App, parcel: Arc<Outgoing>) {
     spawn("cancel", move || {
@@ -403,7 +412,7 @@ fn offer(app: &App, items: &[Item]) -> String {
     Writer::new().raw("info", app.device().json(false)).raw("files", files.end()).end()
 }
 
-fn read_session(text: &str) -> Result<(String, HashMap<String, String>), Bad> {
+fn read_session(text: &str, most: usize) -> Result<(String, HashMap<String, String>), Bad> {
     let (mut session, mut tokens) = (None, None);
     let mut reader = Reader::new(text);
     reader.object(|r, key| {
@@ -411,7 +420,7 @@ fn read_session(text: &str) -> Result<(String, HashMap<String, String>), Bad> {
             "sessionId" => session = Some(r.string()?),
             "files" => {
                 let mut all = HashMap::new();
-                r.object(|r, id| {
+                r.list(most, |r, id| {
                     if let Some(token) = r.maybe_string()?.filter(|token| token.len() <= 512) {
                         all.insert(id.to_string(), token);
                     }
@@ -453,7 +462,7 @@ fn transfer(app: &App, parcel: &Outgoing, items: &[Item]) -> (&'static str, Stri
         } else {
             talk.get_mut().wire().idle = Duration::from_secs(2);
         }
-        let reply = Reply::read(&mut talk, 16 << 20).map_err(|error| sent.err().unwrap_or(error))?;
+        let reply = Reply::read(&mut talk, app.limits.json).map_err(|error| sent.err().unwrap_or(error))?;
         Ok((talk, shown, reply))
     })();
     let (first, shown, reply) = match asked {
@@ -469,9 +478,10 @@ fn transfer(app: &App, parcel: &Outgoing, items: &[Item]) -> (&'static str, Stri
         409 => return of("busy"),
         429 => return of("refused"),
         507 => return of("room"),
+        413 => return ("broken", "too many files".into()),
         code => return ("broken", format!("HTTP {code}")),
     }
-    let Ok((session, tokens)) = read_session(&reply.text) else { return ("broken", "not an answer".into()) };
+    let Ok((session, tokens)) = read_session(&reply.text, items.len()) else { return ("broken", "not an answer".into()) };
     *lock(&parcel.session) = Some(session.clone());
     let chosen: Vec<(usize, &String)> = (0..items.len()).filter_map(|i| tokens.get(&i.to_string()).map(|token| (i, token))).collect();
     if chosen.is_empty() {
@@ -655,10 +665,10 @@ mod tests {
 
     #[test]
     fn sessions_are_read_with_care() {
-        let (session, tokens) = read_session(r#"{"sessionId":"s","files":{"0":"t","1":null,"2":5},"more":[]}"#).unwrap();
+        let (session, tokens) = read_session(r#"{"sessionId":"s","files":{"0":"t","1":null,"2":5},"more":[]}"#, 3).unwrap();
         assert_eq!((session.as_str(), tokens.len(), tokens["0"].as_str()), ("s", 1, "t"));
         for bad in ["", "{}", "[]", r#"{"sessionId":5,"files":{}}"#, r#"{"sessionId":"s"}"#, r#"{"sessionId":"s","files":[]}"#, &format!(r#"{{"sessionId":"{}","files":{{}}}}"#, "s".repeat(600))] {
-            assert!(read_session(bad).is_err(), "{bad}");
+            assert!(read_session(bad, 3).is_err(), "{bad}");
         }
         assert_eq!(sent_name("и\u{306}\\a"), "й_a");
     }

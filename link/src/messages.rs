@@ -76,6 +76,8 @@ pub struct Announced {
     pub modified: Option<SystemTime>,
 }
 
+pub const TOO_MANY: Bad = Bad("too many files");
+
 /// What someone wants to send. A text typed into LocalSend comes as a file with a name of digits, and gets `words` instead.
 pub fn read_offer(text: &str, most: usize, words: &str) -> Result<(Device, Vec<Announced>), Bad> {
     let mut device = None;
@@ -89,8 +91,11 @@ pub fn read_offer(text: &str, most: usize, words: &str) -> Result<(Device, Vec<A
             device = Some(Device::read(r)?);
             Ok(())
         }
-        "files" => r.object(|r, id| {
-            if files.len() == most || id.is_empty() || id.len() > 256 {
+        "files" => r.list(usize::MAX, |r, id| {
+            if files.len() == most {
+                return Err(TOO_MANY);
+            }
+            if id.is_empty() {
                 return Err(Bad("the files"));
             }
             let (mut name, mut size, mut sha256, mut modified) = (None, None, None, None);

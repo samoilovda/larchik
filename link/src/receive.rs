@@ -5,7 +5,7 @@
 use crate::app::{App, Meter, lock, spawn};
 use crate::http::{Body, Request, Stream, Talk, refusal, refuse, reply, talk};
 use crate::json::{Bad, Reader, Writer};
-use crate::messages::{API, Announced, Device, PAIR, read_offer};
+use crate::messages::{API, Announced, Device, PAIR, TOO_MANY, read_offer};
 use crate::net::{Network, is_local};
 use crate::say;
 use crate::send::{self, Target};
@@ -235,8 +235,7 @@ fn answer(app: &'static App, talk: &mut Talk, who: &Guesswork) -> Answer {
             Ok(Some((200, app.device().json(false), false)))
         }
         "/prepare-upload" => {
-            let text = long_text(app, talk, &mut body)?;
-            let (code, text) = prepare(app, text, who, talk)?;
+            let (code, text) = prepare(app, &mut body, who, talk)?;
             Ok(Some((code, text, request.stays() && code == 200)))
         }
         "/upload" => {
@@ -275,30 +274,52 @@ fn hello(app: &'static App, who: &Guesswork, device: Device) {
         _ => {
             if !state.touch(who.from, &device) {
                 drop(state);
-                app.answers.ask(who.from, device);
+                app.answers.ask(who.from, device, false, app.limits.visits);
             }
         }
     }
 }
 
-fn long_text(app: &App, talk: &mut Talk, body: &mut Body) -> io::Result<String> {
-    const SHORT: u64 = 256 * 1024;
+const SHORT: u64 = 256 * 1024;
+
+/// Reads what is offered, and how long the text of it was. A long one costs memory and time before anybody knows what it is
+/// worth, so there is one at a time until it is read through, and it is a try from its first byte.
+fn read(app: &App, body: &mut Body, who: &Guesswork, talk: &mut Talk) -> io::Result<(Device, Vec<Announced>, usize)> {
     if body.length.is_some_and(|length| length > app.limits.json as u64) {
         return refuse(413);
     }
-    let _long = if body.length.is_none_or(|length| length > SHORT) {
-        match app.long.try_lock() {
-            Ok(long) => Some(long),
-            Err(_) => return refuse(409),
+    let is_long = body.length.is_none_or(|length| length > SHORT);
+    {
+        let mut state = lock(&app.state);
+        if !who.shown.as_ref().is_some_and(|shown| state.known.is_paired(shown)) {
+            let tries = state.tries.entry(who.from).or_insert(0);
+            if *tries >= app.limits.tries {
+                return refuse(429);
+            }
+            *tries += u32::from(is_long);
         }
+    }
+    let _long = if is_long {
+        let Ok(long) = app.long.try_lock() else {
+            // Not its fault.
+            if let Some(tries) = lock(&app.state).tries.get_mut(&who.from) {
+                *tries = tries.saturating_sub(1);
+            }
+            return refuse(409);
+        };
+        let wire = talk.get_mut().wire();
+        wire.until = wire.until.map(|until| until + app.limits.head * 3);
+        Some(long)
     } else {
         None
     };
-    if _long.is_some() {
-        let wire = talk.get_mut().wire();
-        wire.until = wire.until.map(|until| until + app.limits.head * 3);
+    let text = body.text(talk, app.limits.json)?;
+    let words = lock(&app.me).words.clone();
+    match read_offer(&text, app.limits.files, &words) {
+        Ok((device, files)) => Ok((device, files, if is_long { text.len() } else { 0 })),
+        Err(bad) if bad == TOO_MANY => refuse(413),
+        Err(_) => refuse(400),
     }
-    body.text(talk, app.limits.json)
 }
 
 pub struct Offer {
@@ -307,12 +328,18 @@ pub struct Offer {
     device: Device,
     /// What the certificate of who asked proved. Older LocalSend shows none.
     proved: Option<Print>,
-    /// Its name on the list, or "-".
-    peer: String,
+    /// Its name on the list.
+    pub peer: Option<u32>,
     files: Vec<Announced>,
+    /// The length of a long request: about as much memory as this takes while it is open.
+    weight: usize,
 }
 
 impl Offer {
+    fn peer_name(&self) -> String {
+        self.peer.map_or("-".into(), |peer| peer.to_string())
+    }
+
     /// One request and one parcel at a time for each. Who shows a certificate is not held up by others at the same address.
     fn is_from(&self, from: Ipv4Addr, proved: &Option<Print>) -> bool {
         if self.proved.is_some() || proved.is_some() { self.proved == *proved } else { self.from == from }
@@ -334,6 +361,12 @@ pub struct Question {
     verdict: Verdict,
 }
 
+impl Question {
+    pub fn offer(&self) -> &Offer {
+        &self.offer
+    }
+}
+
 struct Progress {
     /// Of each accepted file: 0 not begun, 1 coming, 2 dealt with.
     states: Vec<u8>,
@@ -342,6 +375,8 @@ struct Progress {
     over: bool,
     sockets: Vec<(usize, Arc<TcpStream>)>,
     touched: Instant,
+    /// How far it was the last time it had really moved.
+    mark: (u64, u64, Instant),
     tops: Tops,
 }
 
@@ -351,6 +386,7 @@ pub struct Incoming {
     session: String,
     /// By the id of the file: which one it is, and its token.
     accepted: HashMap<String, (usize, String)>,
+    bytes: u64,
     shelf: Arc<Shelf>,
     meter: Arc<Meter>,
     progress: Mutex<Progress>,
@@ -365,10 +401,14 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |all, (a, b)| all | (a ^ b)) == 0
 }
 
-fn prepare(app: &'static App, text: String, who: &Guesswork, talk: &mut Talk) -> io::Result<(u16, String)> {
-    let words = lock(&app.me).words.clone();
-    let (mut device, files) = bad(read_offer(&text, app.limits.files, &words))?;
-    drop(text);
+/// Bytes that fit in the folder beside what open parcels may still bring.
+fn left(state: &crate::app::State, free: u64, app: &App) -> u64 {
+    let coming: u64 = state.incoming.iter().map(|one| one.bytes.saturating_sub(one.meter.bytes.load(Ordering::Relaxed))).sum();
+    free.saturating_sub(app.limits.reserve).saturating_sub(coming)
+}
+
+fn prepare(app: &'static App, body: &mut Body, who: &Guesswork, talk: &mut Talk) -> io::Result<(u16, String)> {
+    let (mut device, files, weight) = read(app, body, who, talk)?;
     if device.print.as_ref() == Some(&app.identity.print) || who.shown.as_ref() == Some(&app.identity.print) {
         return refuse(403);
     }
@@ -380,30 +420,33 @@ fn prepare(app: &'static App, text: String, who: &Guesswork, talk: &mut Talk) ->
         device.secure = true;
     }
     let bytes: u64 = files.iter().map(|file| file.size).sum();
-    let fits = bytes < room(&lock(&app.folder).clone()).saturating_sub(app.limits.reserve);
+    let free = room(&lock(&app.folder).clone());
     let id = app.number();
     let offer;
     {
         let mut state = lock(&app.state);
         let paired = who.shown.as_ref().is_some_and(|shown| state.known.is_paired(shown));
         let busy = state.asking.iter().any(|question| question.offer.is_from(who.from, &who.shown)) || state.incoming.iter().any(|one| one.offer.is_from(who.from, &who.shown));
-        if busy || !paired && state.asking.len() + state.incoming.len() >= app.limits.at_once {
+        let fits = bytes < left(&state, free, app);
+        let held: usize = state.asking.iter().map(|question| &question.offer).chain(state.incoming.iter().map(|one| &one.offer)).map(|offer| offer.weight).sum();
+        if busy || !paired && (state.asking.len() + state.incoming.len() >= app.limits.at_once || weight > 0 && held + weight > app.limits.json * 2) {
             return refuse(409);
         }
         if !paired {
             // Declined, called off, unanswered or too big: after three in a row without a yes, this address does not get to the screen again.
             let tries = state.tries.entry(who.from).or_insert(0);
-            if *tries >= app.limits.tries {
+            if weight == 0 && *tries >= app.limits.tries {
                 return refuse(429);
             }
-            *tries += 1;
+            // A long one has been counted.
+            *tries += u32::from(weight == 0);
         }
         let peer = match &who.shown {
             Some(shown) => app.list(&mut state, who.from, device.clone(), Some(shown.clone()), false, false),
             // Only words, so it is taken for the one on the list just when all fits, and never for a paired one.
             None => state.peers.iter().find(|peer| peer.address == who.from && peer.print == device.print && !peer.print.as_ref().is_some_and(|print| state.known.is_paired(print))).map(|peer| peer.id),
         };
-        offer = Arc::new(Offer { id, from: who.from, device, proved: who.shown.clone(), peer: peer.map_or("-".into(), |peer| peer.to_string()), files });
+        offer = Arc::new(Offer { id, from: who.from, device, proved: who.shown.clone(), peer, files, weight });
         let proved = match &offer.proved {
             None => "none",
             Some(_) if paired => "paired",
@@ -412,7 +455,7 @@ fn prepare(app: &'static App, text: String, who: &Guesswork, talk: &mut Talk) ->
         };
         let code = offer.proved.as_ref().map(Print::code).unwrap_or_default();
         let number = id.to_string();
-        let mut lines = crate::say::line(&["offer", &number, &offer.peer, &offer.device.name, &code, proved, &offer.files.len().to_string(), &bytes.to_string()]);
+        let mut lines = crate::say::line(&["offer", &number, &offer.peer_name(), &offer.device.name, &code, proved, &offer.files.len().to_string(), &bytes.to_string()]);
         if !fits {
             lines += &crate::say::line(&["end", &number, "room", "0", &offer.files.len().to_string()]);
             crate::say::raw(&lines);
@@ -440,6 +483,8 @@ fn prepare(app: &'static App, text: String, who: &Guesswork, talk: &mut Talk) ->
         return Ok((204, String::new()));
     }
     let shelf = app.shelf();
+    // Other parcels may have been accepted since it was asked.
+    let free = room(&lock(&app.folder).clone());
     let incoming = {
         let mut state = lock(&app.state);
         // It may have been declined, or called off, while the folder was opened.
@@ -450,7 +495,12 @@ fn prepare(app: &'static App, text: String, who: &Guesswork, talk: &mut Talk) ->
             say!("end", id, "broken", 0, offer.files.len());
             return refuse(500);
         };
-        begin(app, &mut state, &offer, shelf, chosen.as_ref())
+        let bytes: u64 = offer.files.iter().enumerate().filter(|(i, _)| chosen.as_ref().is_none_or(|chosen| chosen.contains(&(i + 1)))).map(|(_, file)| file.size).sum();
+        if bytes >= left(&state, free, app) {
+            say!("end", id, "room", 0, offer.files.len());
+            return refuse(507);
+        }
+        begin(app, &mut state, &offer, shelf, chosen.as_ref(), bytes)
     };
     let mut tokens = Writer::new();
     for (id, (_, token)) in &incoming.accepted {
@@ -504,21 +554,19 @@ fn wait(app: &App, offer: &Arc<Offer>, talk: &mut Talk) -> io::Result<Option<Has
 }
 
 /// The only way to a session.
-fn begin(app: &App, state: &mut crate::app::State, offer: &Arc<Offer>, shelf: Arc<Shelf>, chosen: Option<&HashSet<usize>>) -> Arc<Incoming> {
+fn begin(app: &App, state: &mut crate::app::State, offer: &Arc<Offer>, shelf: Arc<Shelf>, chosen: Option<&HashSet<usize>>, bytes: u64) -> Arc<Incoming> {
     let mut accepted = HashMap::new();
-    let mut bytes = 0;
     for (i, file) in offer.files.iter().enumerate() {
         if chosen.is_none_or(|chosen| chosen.contains(&(i + 1))) {
             accepted.insert(file.id.clone(), (i, secret()));
-            bytes += file.size;
         }
     }
     let count = accepted.len();
-    say!("began", offer.id, "in", offer.peer, count, bytes);
-    let progress = Progress { states: vec![0; offer.files.len()], left: count, saved: 0, over: false, sockets: Vec::new(), touched: Instant::now(), tops: Tops::default() };
+    say!("began", offer.id, "in", offer.peer_name(), count, bytes);
+    let progress = Progress { states: vec![0; offer.files.len()], left: count, saved: 0, over: false, sockets: Vec::new(), touched: Instant::now(), mark: (0, 0, Instant::now()), tops: Tops::default() };
     let meter = Meter::new(offer.id);
     app.meters.add(&meter);
-    let incoming = Arc::new(Incoming { offer: offer.clone(), session: secret(), accepted, shelf, meter, progress: Mutex::new(progress) });
+    let incoming = Arc::new(Incoming { offer: offer.clone(), session: secret(), accepted, bytes, shelf, meter, progress: Mutex::new(progress) });
     state.incoming.push(incoming.clone());
     incoming
 }
@@ -581,6 +629,10 @@ fn upload(app: &App, request: &Request, body: &mut Body, talk: &mut Talk, socket
 }
 
 impl Incoming {
+    pub fn offer(&self) -> &Offer {
+        &self.offer
+    }
+
     fn save(&self, number: usize, body: &mut Body, talk: &mut Talk, count: &mut u64, full: &mut bool) -> io::Result<()> {
         let file = &self.offer.files[number];
         match body.length {
@@ -700,6 +752,32 @@ fn cancelled(app: &'static App, from: Ipv4Addr, session: &str) {
 pub fn cancel(app: &'static App, id: u32) {
     let found = lock(&app.state).incoming.iter().find(|one| one.offer.id == id).cloned();
     let Some(incoming) = found else { return };
+    call_off(app, incoming);
+}
+
+/// This device is not trusted any more: what it was about to send, or sends, stops before the next byte.
+pub fn cut_off(app: &'static App, print: &Print) {
+    let (asked, coming) = {
+        let mut state = lock(&app.state);
+        let is_its = |offer: &Offer| offer.proved.as_ref() == Some(print);
+        let mut asked = Vec::new();
+        state.asking.retain(|question| {
+            if is_its(&question.offer) {
+                asked.push(question.offer.clone());
+            }
+            !is_its(&question.offer)
+        });
+        (asked, state.incoming.iter().filter(|one| is_its(&one.offer)).cloned().collect::<Vec<_>>())
+    };
+    for offer in asked {
+        say!("end", offer.id, "cancelled", 0, offer.files.len());
+    }
+    for incoming in coming {
+        call_off(app, incoming);
+    }
+}
+
+fn call_off(app: &'static App, incoming: Arc<Incoming>) {
     if incoming.finish(app, "cancelled") {
         let device = &incoming.offer.device;
         let target = Target { address: incoming.offer.from, port: device.port, print: device.print.clone(), secure: device.secure };
@@ -707,13 +785,24 @@ pub fn cancel(app: &'static App, id: u32) {
     }
 }
 
+/// A connection that brings less than this in the time of `Limits::idle` is not sending, it is holding its place.
+const SLOWEST: (u64, u64) = (64 * 1024, 10);
+
 /// Once a second.
 pub fn reap(app: &App) {
     let idle: Vec<Arc<Incoming>> = lock(&app.state).incoming.clone();
     for incoming in idle {
         let left = {
-            let progress = lock(&incoming.progress);
-            progress.sockets.is_empty() && progress.touched.elapsed() > app.limits.idle
+            let mut progress = lock(&incoming.progress);
+            let (bytes, files) = (incoming.meter.bytes.load(Ordering::Relaxed), incoming.meter.files.load(Ordering::Relaxed));
+            let (old_bytes, old_files, since) = progress.mark;
+            if bytes >= old_bytes + SLOWEST.0 || files >= old_files + SLOWEST.1 {
+                progress.mark = (bytes, files, Instant::now());
+            } else if bytes < old_bytes {
+                // A file that broke off is taken out of the count.
+                progress.mark = (bytes, files, since);
+            }
+            progress.sockets.is_empty() && progress.touched.elapsed() > app.limits.idle || progress.mark.2.elapsed() > app.limits.idle
         };
         if left {
             incoming.finish(app, "broken");

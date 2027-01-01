@@ -9,7 +9,7 @@ GROUP = "224.0.0.167"
 API = "/api/localsend/v2"
 PAIR = "/api/larchik/v1/pair"
 # Short times, so that waiting for them is a matter of seconds. `group` is not the port of LocalSend: one may run here.
-LIMITS = dict(head=1500, read=1500, answer=20000, idle=1500, pair=20000, reserve=1 << 20, port=0)
+LIMITS = dict(head=1500, read=1500, answer=20000, idle=1500, pair=20000, reserve=1 << 20, port=0, rest=0, visits=100)
 
 
 class Nothing(AssertionError):

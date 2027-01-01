@@ -2,12 +2,12 @@
 import shutil, sys, time, traceback
 
 sys.dont_write_bytecode = True
-import pairing, transfer, weight
+import hostile, pairing, transfer, weight
 from rig import Rig
 
 program, folder, *names = sys.argv[1:]
 bad = 0
-for module in transfer, pairing, weight:
+for module in transfer, pairing, hostile, weight:
     for test in module.TESTS:
         name = f"{module.__name__}.{test.__name__}"
         if names and not any(part in name for part in names):

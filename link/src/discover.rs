@@ -13,12 +13,12 @@ use crate::say;
 use crate::send::{Target, meet};
 use crate::wire::{Line, is_late};
 use socket2::{Domain, Protocol, Socket, Type};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 167);
 
@@ -27,24 +27,56 @@ const SILENT: Duration = Duration::from_secs(35);
 
 /// Announcements may be forged by the thousand: four at a time get an answer, a few wait, the rest are dropped.
 #[derive(Default)]
-pub struct Answers(Mutex<VecDeque<(Ipv4Addr, Device)>>, Condvar);
+pub struct Answers(Mutex<Waiting>, Condvar);
+
+#[derive(Default)]
+struct Waiting {
+    queue: VecDeque<(Ipv4Addr, Device)>,
+    /// When we last went to a place somebody named.
+    gone: HashMap<(Ipv4Addr, u16), Vec<Instant>>,
+}
+
+/// Services of the system and printers: a printer puts on paper whatever it is told. No device of ours listens there.
+fn is_foreign(port: u16) -> bool {
+    port < 1024 || (9100..=9109).contains(&port)
+}
 
 impl Answers {
-    pub fn ask(&self, address: Ipv4Addr, device: Device) {
-        let mut queue = lock(&self.0);
-        if queue.len() < 32 && !queue.iter().any(|(waits, other)| *waits == address && other.port == device.port) {
-            queue.push_back((address, device));
-            self.1.notify_one();
+    /// Anyone can announce in the name of another address, so that we knock there. `listed` is a device that answered there
+    /// before: each has its own count, and all unknown ones of an address have one together.
+    pub fn ask(&self, address: Ipv4Addr, device: Device, listed: bool, visits: usize) {
+        if is_foreign(device.port) {
+            return;
         }
+        let mut now = lock(&self.0);
+        let Waiting { queue, gone } = &mut *now;
+        if queue.len() >= 32 || queue.iter().any(|(waits, other)| *waits == address && other.port == device.port) {
+            return;
+        }
+        let recent = |times: &Vec<Instant>| times.last().is_some_and(|last| last.elapsed() < Duration::from_secs(10));
+        if gone.len() >= 1000 {
+            gone.retain(|_, times| recent(times));
+            if gone.len() >= 1000 {
+                return;
+            }
+        }
+        let times = gone.entry((address, if listed { device.port } else { 0 })).or_default();
+        times.retain(|time| time.elapsed() < Duration::from_secs(10));
+        if times.len() >= visits {
+            return;
+        }
+        times.push(Instant::now());
+        queue.push_back((address, device));
+        self.1.notify_one();
     }
 
     fn next(&self) -> (Ipv4Addr, Device) {
-        let mut queue = lock(&self.0);
+        let mut now = lock(&self.0);
         loop {
-            if let Some(next) = queue.pop_front() {
+            if let Some(next) = now.queue.pop_front() {
                 return next;
             }
-            queue = self.1.wait(queue).unwrap_or_else(PoisonError::into_inner);
+            now = self.1.wait(now).unwrap_or_else(PoisonError::into_inner);
         }
     }
 }
@@ -161,7 +193,7 @@ fn listen(app: &'static App, networks: &[Network]) -> Option<Arc<AtomicBool>> {
                     if let Some((device, asks)) = hear(app, &data[..count], *from.ip()) {
                         let same = lock(&app.state).touch(*from.ip(), &device);
                         if asks || !same {
-                            app.answers.ask(*from.ip(), device);
+                            app.answers.ask(*from.ip(), device, same, app.limits.visits);
                         }
                     }
                 }

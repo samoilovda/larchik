@@ -1,8 +1,8 @@
 //! Writes received files. Nothing here follows or makes a link, and no name leads out of the folder.
 //!
 //! A file is written as `.larchik-link-…` in the folder of received files and moved to its name when it is whole. Android's
-//! shared storage has neither hard links nor a rename that refuses to replace, so the name is taken first with an empty file
-//! of our own, and that one is replaced.
+//! shared storage has neither hard links nor a rename that refuses to replace. There the name is taken first with an empty
+//! file of our own, and that one is replaced. So that a kill in between leaves no empty file, the name is noted before.
 
 use crate::names::numbered;
 use std::collections::HashMap;
@@ -41,6 +41,12 @@ mod held {
         pub fn rename(&self, old: &str, to: &Self, new: &str) -> io::Result<()> {
             sys::rename_in(&self.0, old, &to.0, new)
         }
+        pub fn rename_new(&self, old: &str, to: &Self, new: &str) -> io::Result<()> {
+            sys::rename_new(&self.0, old, &to.0, new)
+        }
+        pub fn has(&self, name: &str) -> bool {
+            sys::is_in(&self.0, name)
+        }
         pub fn remove(&self, name: &str) -> io::Result<()> {
             sys::remove_in(&self.0, name)
         }
@@ -71,6 +77,12 @@ mod held {
         pub fn rename(&self, old: &str, to: &Self, new: &str) -> io::Result<()> {
             fs::rename(self.0.join(old), to.0.join(new))
         }
+        pub fn rename_new(&self, _: &str, _: &Self, _: &str) -> io::Result<()> {
+            Err(ErrorKind::Unsupported.into())
+        }
+        pub fn has(&self, name: &str) -> bool {
+            fs::symlink_metadata(self.0.join(name)).is_ok()
+        }
         pub fn remove(&self, name: &str) -> io::Result<()> {
             fs::remove_file(self.0.join(name))
         }
@@ -91,6 +103,88 @@ pub fn room(path: &Path) -> u64 {
     // Not known. A full disk shows itself when writing.
     let _ = path;
     u64::MAX
+}
+
+/// What the next start has to clean up if this program is killed. Both files are in HOME and gone after an orderly end.
+struct Notes {
+    /// Folders something was received into, for there may be halves of files.
+    folders: PathBuf,
+    noted: Vec<PathBuf>,
+    /// The name that is being taken just now.
+    name: PathBuf,
+}
+
+static NOTES: Mutex<Option<Notes>> = Mutex::new(None);
+
+fn notes() -> MutexGuard<'static, Option<Notes>> {
+    NOTES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How far the time of an empty file may be from that of the note, to be ours. Memory sticks count in two seconds.
+const NEAR: Duration = Duration::from_secs(5);
+
+fn nanos(time: SystemTime) -> u128 {
+    time.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_nanos()
+}
+
+/// What a killed program left.
+pub struct Leftovers {
+    name: Option<(u128, PathBuf)>,
+    folders: Vec<PathBuf>,
+}
+
+/// Begins to take notes, and reads those of the program before. Only for the one that holds the lock of HOME.
+pub fn recover(home: &Path) -> Leftovers {
+    let mut new = Notes { folders: home.join("link-folders"), noted: Vec::new(), name: home.join("link-name") };
+    let path = |text: &str| PathBuf::from(crate::say::unescape(text));
+    let text = fs::read_to_string(&new.name).unwrap_or_default();
+    let name = text.lines().next().and_then(|line| line.split_once('\t')).and_then(|(time, text)| Some((time.parse().ok()?, path(text))));
+    // They stay in the notes: cleaning up may be cut short as well.
+    new.noted = fs::read_to_string(&new.folders).unwrap_or_default().lines().take(20).map(path).collect();
+    let folders = new.noted.clone();
+    *notes() = Some(new);
+    Leftovers { name, folders }
+}
+
+impl Leftovers {
+    /// A Mac may ask the person about the folders, so nothing waits for this.
+    pub fn clean(&self, print: &str) {
+        if let Some((then, path)) = &self.name {
+            // Ours only if it is still empty and as old as the note.
+            let ours = fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() == 0 && meta.modified().is_ok_and(|time| nanos(time).abs_diff(*then) < NEAR.as_nanos()));
+            if ours {
+                let _ = fs::remove_file(path);
+            }
+        }
+        for path in &self.folders {
+            // None is made for this.
+            if path.is_dir()
+                && let Ok(shelf) = Shelf::open(path, print)
+            {
+                shelf.tidy();
+            }
+        }
+    }
+}
+
+/// Before the first half of a file is made there.
+fn note_folder(path: &Path) {
+    if let Some(notes) = notes().as_mut()
+        && !notes.noted.iter().any(|noted| noted == path)
+    {
+        notes.noted.push(path.to_path_buf());
+        let text: String = notes.noted.iter().map(|path| crate::say::line(&[&path.to_string_lossy()])).collect();
+        let _ = fs::write(&notes.folders, text);
+    }
+}
+
+/// Before an empty file is made there, and None when it is not empty any more. A kill does not undo what was written, and
+/// for a power cut it would cost too much.
+fn note_name(path: Option<&Path>) {
+    if let Some(notes) = notes().as_ref() {
+        let text = path.map(|path| crate::say::line(&[&nanos(SystemTime::now()).to_string(), &path.to_string_lossy()]));
+        let _ = fs::write(&notes.name, text.unwrap_or_default());
+    }
 }
 
 /// Where files come to.
@@ -142,6 +236,10 @@ pub fn clear() {
             let _ = shelf.folder.remove(name);
         }
         halves.open.clear();
+        if let Some(notes) = notes().as_ref() {
+            let _ = fs::remove_file(&notes.folders);
+            let _ = fs::remove_file(&notes.name);
+        }
         return;
     }
 }
@@ -170,9 +268,10 @@ impl Shelf {
         list.next += 1;
         let number = list.next;
         let name = format!("{OWN}{}-{}-{number}", self.tag, std::process::id());
+        note_folder(&self.path);
         let file = self.folder.create(&name)?;
         list.open.insert(number, (self.clone(), name.clone()));
-        Ok(Half { shelf: self.clone(), number, name, file: Some(file) })
+        Ok(Half { shelf: self.clone(), number, name, file: Some(file), written: 0 })
     }
 }
 
@@ -182,11 +281,17 @@ pub struct Half {
     number: u64,
     name: String,
     file: Option<File>,
+    written: u64,
 }
+
+/// From this size on a file is on the disk, and not only on its way there, before it is said to be kept. It takes some 5 ms,
+/// which is nothing for a video and would be most of the time for 10,000 small files.
+const WORTH_IT: u64 = 1 << 20;
 
 impl Half {
     pub fn write(&mut self, data: &[u8]) -> io::Result<()> {
         use std::io::Write;
+        self.written += data.len() as u64;
         self.file.as_mut().ok_or(ErrorKind::BrokenPipe)?.write_all(data)
     }
 
@@ -195,6 +300,12 @@ impl Half {
         if let (Some(file), Some(time)) = (&self.file, modified) {
             // Not worth failing over: the file is fine without its date.
             let _ = file.set_modified(time);
+        }
+        if self.written >= WORTH_IT
+            && let Err(error) = self.file.as_ref().map_or(Ok(()), File::sync_all)
+            && !matches!(error.kind(), ErrorKind::InvalidInput | ErrorKind::Unsupported)
+        {
+            return Err(error);
         }
         self.file = None;
         // Ending waits for this, or it could leave the empty file that holds the name.
@@ -218,16 +329,38 @@ impl Half {
             folder = Some(next);
         }
         let to = folder.as_ref().unwrap_or(&shelf.folder);
-        let (name, _) = free(last, |name| to.create(name))?;
-        if let Err(error) = shelf.folder.rename(&self.name, to, &name) {
-            let _ = to.remove(&name);
-            return Err(error);
-        }
+        let name = match free(last, |name| shelf.folder.rename_new(&self.name, to, name)) {
+            Err(error) if error.kind() == ErrorKind::Unsupported => self.replace(to, last, &full)?,
+            named => named?.0,
+        };
         if let Some(halves) = halves.as_mut() {
             halves.open.remove(&self.number);
         }
         full.push(name);
         Ok(full)
+    }
+}
+
+impl Half {
+    /// Takes the name with an empty file and puts ours in its place.
+    fn replace(&self, to: &Folder, last: &str, full: &Path) -> io::Result<String> {
+        let taken = free(last, |name| {
+            // A file of the person's is not noted, be it empty or not.
+            if to.has(name) {
+                return Err(ErrorKind::AlreadyExists.into());
+            }
+            note_name(Some(&full.join(name)));
+            to.create(name)
+        });
+        let renamed = taken.and_then(|(name, _)| match self.shelf.folder.rename(&self.name, to, &name) {
+            Ok(()) => Ok(name),
+            Err(error) => {
+                let _ = to.remove(&name);
+                Err(error)
+            }
+        });
+        note_name(None);
+        renamed
     }
 }
 

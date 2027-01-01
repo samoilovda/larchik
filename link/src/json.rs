@@ -5,6 +5,9 @@
 use std::collections::HashSet;
 
 const DEPTH: u32 = 8;
+/// An object we read has a dozen keys. One with thousands is there to fill the memory.
+const KEYS: usize = 64;
+const KEY: usize = 256;
 
 #[derive(Debug, PartialEq)]
 pub struct Bad(pub &'static str);
@@ -52,7 +55,12 @@ impl<'a> Reader<'a> {
     }
 
     /// Calls `field` with each key. It has to read the value, or `skip` it.
-    pub fn object(&mut self, mut field: impl FnMut(&mut Self, &str) -> Result<()>) -> Result<()> {
+    pub fn object(&mut self, field: impl FnMut(&mut Self, &str) -> Result<()>) -> Result<()> {
+        self.list(KEYS, field)
+    }
+
+    /// An object with as many as `most` keys.
+    pub fn list(&mut self, most: usize, mut field: impl FnMut(&mut Self, &str) -> Result<()>) -> Result<()> {
         self.expect(b'{')?;
         self.deeper()?;
         let mut keys = HashSet::new();
@@ -61,6 +69,9 @@ impl<'a> Reader<'a> {
         } else {
             loop {
                 let key = self.string()?;
+                if keys.len() == most || key.len() > KEY {
+                    return Err(Bad("too many keys"));
+                }
                 self.expect(b':')?;
                 field(self, &key)?;
                 if !keys.insert(key) {
@@ -78,21 +89,26 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// Steps over a value and keeps nothing of it, so nobody is told of a key that comes twice in there.
     pub fn skip(&mut self) -> Result<()> {
         match self.peek()? {
-            b'{' => self.object(|reader, _| reader.skip()),
-            b'[' => {
+            open @ (b'{' | b'[') => {
+                let close = if open == b'{' { b'}' } else { b']' };
                 self.at += 1;
                 self.deeper()?;
-                if self.peek()? == b']' {
+                if self.peek()? == close {
                     self.at += 1;
                 } else {
                     loop {
+                        if open == b'{' {
+                            self.text(|_| {})?;
+                            self.expect(b':')?;
+                        }
                         self.skip()?;
                         if self.peek()? == b',' {
                             self.at += 1;
                         } else {
-                            self.expect(b']')?;
+                            self.expect(close)?;
                             break;
                         }
                     }
@@ -100,7 +116,7 @@ impl<'a> Reader<'a> {
                 self.depth -= 1;
                 Ok(())
             }
-            b'"' => self.string().map(drop),
+            b'"' => self.text(|_| {}),
             b't' => self.word("true"),
             b'f' => self.word("false"),
             b'n' => self.word("null"),
@@ -153,18 +169,23 @@ impl<'a> Reader<'a> {
     }
 
     pub fn string(&mut self) -> Result<String> {
-        self.expect(b'"')?;
         let mut out = Vec::new();
+        self.text(|part| out.extend_from_slice(part))?;
+        String::from_utf8(out).map_err(|_| Bad("not text"))
+    }
+
+    fn text(&mut self, mut put: impl FnMut(&[u8])) -> Result<()> {
+        self.expect(b'"')?;
         loop {
             let from = self.at;
             while matches!(self.text.get(self.at), Some(c) if *c >= b' ' && *c != b'"' && *c != b'\\') {
                 self.at += 1;
             }
-            out.extend_from_slice(&self.text[from..self.at]);
+            put(&self.text[from..self.at]);
             let sign = *self.text.get(self.at).ok_or(Bad("cut short"))?;
             self.at += 1;
             match sign {
-                b'"' => return String::from_utf8(out).map_err(|_| Bad("not text")),
+                b'"' => return Ok(()),
                 b'\\' => {
                     let c = match self.text.get(self.at).ok_or(Bad("cut short"))? {
                         b'b' => '\u{8}',
@@ -176,13 +197,13 @@ impl<'a> Reader<'a> {
                         b'u' => {
                             self.at += 1;
                             let c = self.unicode()?;
-                            out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+                            put(c.encode_utf8(&mut [0; 4]).as_bytes());
                             continue;
                         }
                         _ => return Err(Bad("an unknown escape")),
                     };
                     self.at += 1;
-                    out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+                    put(c.encode_utf8(&mut [0; 4]).as_bytes());
                 }
                 _ => return Err(Bad("a control character")),
             }
@@ -295,12 +316,15 @@ mod tests {
     fn turns_bad_text_away() {
         let deep = "[".repeat(100_000);
         let long = "1".repeat(50);
-        for bad in ["", "{", "[1,]", "{\"a\":1,}", "{\"a\":1,\"a\":2}", "{\"a\":{\"b\":1,\"b\":1}}", "{a:1}", "\"\\x\"", "\"\\u12\"", "\"\\u+123\"", "\"\n\"", "tru", "1 2", "--1", "NaN", "{\"a\" 1}", "[1", "\"\\", "\"\\ud800\\u", &deep, &long] {
+        for bad in ["", "{", "[1,]", "{\"a\":1,}", "{\"a\":1,\"a\" 2}", "{a:1}", "\"\\x\"", "\"\\u12\"", "\"\\u+123\"", "\"\n\"", "tru", "1 2", "--1", "NaN", "{\"a\" 1}", "[1", "\"\\", "\"\\ud800\\u", &deep, &long] {
             assert!(skip(bad).is_err(), "{}", &bad[..bad.len().min(20)]);
         }
         for good in ["[[[[[[[[]]]]]]]]", " {\"a\" : [1, 2.5e3, null] } ", "\"\"", "-0"] {
             assert!(skip(good).is_ok(), "{good}");
         }
+        let read = |text: &str, most| Reader::new(text).list(most, |r, _| r.skip());
+        assert!(read("{\"a\":1,\"b\":2}", 2).is_ok() && read("{\"a\":1,\"b\":2}", 1).is_err() && read("{\"a\":1,\"a\":2}", 2).is_err());
+        assert!(read(&format!("{{\"{}\":1}}", "k".repeat(KEY + 1)), 2).is_err());
         assert!(Reader::new("1.5").maybe_whole().is_err());
         assert!(Reader::new("99999999999999999999").maybe_whole().is_err());
         assert!(Reader::new("\"1\"").maybe_whole().is_err());

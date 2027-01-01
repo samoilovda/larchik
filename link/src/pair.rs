@@ -147,6 +147,7 @@ fn over(app: &App, pairing: &Pairing, off: &Off) {
     // Otherwise the person said no and has the answer, or another pairing took its place.
     if state.is_on(pairing) {
         state.pairing = None;
+        state.unmatched = Some(Instant::now());
         say!("unmatched", pairing.peer, off.word());
     }
 }
@@ -174,7 +175,7 @@ fn show(app: &App, pairing: &Pairing, digits: &str) -> Result<(), Off> {
     if !state.is_on(pairing) {
         return Err(Off::No);
     }
-    say!("code", pairing.peer, digits);
+    say!("code", pairing.peer, digits, if pairing.ours { "here" } else { "there" });
     Ok(())
 }
 
@@ -216,6 +217,7 @@ pub fn decide(app: &App, peer: u32, yes: bool) {
     }
     let before = pairing.answer.swap(NO, Ordering::Relaxed);
     state.pairing = None;
+    state.unmatched = Some(Instant::now());
     say!("unmatched", peer, Off::No.word());
     // The other side is told by a cut connection, but for B that is waited for: it still says so in words.
     if pairing.ours || before == YES {
@@ -343,6 +345,10 @@ pub fn serve(app: &'static App, talk: &mut Talk, mut body: Body, from: Ipv4Addr,
                 return refuse(409);
             }
         }
+        // The person may still look at the digits of the last one, and reach for "yes".
+        if state.unmatched.is_some_and(|then| then.elapsed() < app.limits.rest) {
+            return refuse(409);
+        }
         if state.failed[0] >= TRIES {
             return refuse(429);
         }
@@ -403,21 +409,29 @@ fn answer(app: &App, talk: &mut Talk, pairing: &Pairing, commitment: &[u8; 32], 
     Ok(())
 }
 
-pub fn unpair(app: &App, peer: u32) {
-    let mut state = lock(&app.state);
-    let mut print = state.peers.iter().find(|one| one.id == peer).and_then(|one| one.print.clone());
-    if print.is_none() {
-        // One that is not here now, known from `knows`.
-        let prints: Vec<Print> = state.known.paired.iter().map(|(print, _)| print.clone()).collect();
-        print = prints.into_iter().find(|print| app.name_of(&mut state, &print.to_string()) == peer);
-    }
-    if print.is_some_and(|print| state.known.unpair(&print)) {
-        if state.known.write(&app.home).is_err() {
-            say!("trouble", "pair", "cannot be forgotten for good");
+/// What it was sending or getting ends with it.
+pub fn unpair(app: &'static App, peer: u32) {
+    let print = {
+        let mut state = lock(&app.state);
+        let mut print = state.peers.iter().find(|one| one.id == peer).and_then(|one| one.print.clone());
+        if print.is_none() {
+            // One that is not here now, known from `knows`.
+            let prints: Vec<Print> = state.known.paired.iter().map(|(print, _)| print.clone()).collect();
+            print = prints.into_iter().find(|print| app.name_of(&mut state, &print.to_string()) == peer);
         }
-        say!("unpaired", peer);
-        state.show_all();
-    }
+        let Some(print) = print.filter(|print| state.known.unpair(print)) else {
+            say!("trouble", "unpair", "no such paired device");
+            return;
+        };
+        if state.known.write(&app.home).is_err() {
+            say!("trouble", "unpair", "cannot be forgotten for good");
+        }
+        print
+    };
+    crate::receive::cut_off(app, &print);
+    crate::send::cut_off(app, &print);
+    say!("unpaired", peer);
+    lock(&app.state).show_all();
 }
 
 #[cfg(test)]

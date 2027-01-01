@@ -106,6 +106,38 @@ pub fn rename_in(from: &File, old: &str, to: &File, new: &str) -> io::Result<()>
     done(unsafe { libc::renameat(from.as_raw_fd(), old.as_ptr(), to.as_raw_fd(), new.as_ptr()) })
 }
 
+/// As `rename_in`, and an error when something of the new name is there. `Unsupported` where the file system cannot promise
+/// it: on Android's shared storage, and on some memory sticks.
+pub fn rename_new(from: &File, old: &str, to: &File, new: &str) -> io::Result<()> {
+    #[cfg(feature = "test")]
+    if std::env::var("LARCHIK_LINK_TEST").is_ok_and(|limits| limits.contains("norename=1")) {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    let (old, new) = (text(old)?, text(new)?);
+    let (from, to) = (from.as_raw_fd(), to.as_raw_fd());
+    // SAFETY: as in `open`.
+    #[cfg(target_vendor = "apple")]
+    let result = unsafe { libc::renameatx_np(from, old.as_ptr(), to, new.as_ptr(), libc::RENAME_EXCL) };
+    // SAFETY: as in `open`. Bionic has it since Android 11, and there apps are allowed to call it.
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    let result = unsafe { libc::renameat2(from, old.as_ptr(), to, new.as_ptr(), libc::RENAME_NOREPLACE) };
+    #[cfg(not(any(target_vendor = "apple", target_os = "android", target_os = "linux")))]
+    return Err(io::ErrorKind::Unsupported.into());
+    done(result).map_err(|error| match error.raw_os_error() {
+        Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP) => io::ErrorKind::Unsupported.into(),
+        _ => error,
+    })
+}
+
+/// Anything of this name, a link too.
+pub fn is_in(folder: &File, name: &str) -> bool {
+    let Ok(name) = text(name) else { return false };
+    // SAFETY: stat is a plain struct of numbers, zeros are valid, and the call fills it.
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    // SAFETY: as in `open`, and `stat` outlives the call.
+    unsafe { libc::fstatat(folder.as_raw_fd(), name.as_ptr(), &mut stat, libc::AT_SYMLINK_NOFOLLOW) == 0 }
+}
+
 pub fn remove_in(folder: &File, name: &str) -> io::Result<()> {
     let name = text(name)?;
     // SAFETY: as in `open`.

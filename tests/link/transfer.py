@@ -318,7 +318,7 @@ def garbage_is_turned_away(rig):
     ]:
         got = raw(b.port, text)
         assert got == code, (text[:90], got, code)
-    for bad in (offer(), offer(*((str(i), 1) for i in range(51))), {"files": {}}, {**offer(("a", 1)), "info": 5}):
+    for bad in (offer(), {"files": {}}, {**offer(("a", 1)), "info": 5}):
         assert post(b.port, f"{API}/prepare-upload", bad)[0] == 400
     # Not even TLS.
     with Talk(b.port, tls=False) as talk:

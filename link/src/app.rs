@@ -11,7 +11,7 @@ use crate::say;
 use crate::send::Outgoing;
 use crate::store::Shelf;
 use crate::tls::{Identity, Print};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -38,6 +38,10 @@ pub struct Limits {
     pub idle: Duration,
     /// For a whole pairing.
     pub pair: Duration,
+    /// After one that failed, before others may begin the next: whoever cut it must not be on the screen in its place while
+    /// the person still looks at the digits.
+    pub rest: Duration,
+    /// The longest offer. 10,000 files with long names in Cyrillic fit, and no reader of it takes much more memory than this.
     pub json: usize,
     pub files: usize,
     pub connections: usize,
@@ -52,6 +56,8 @@ pub struct Limits {
     pub port: u16,
     /// Where announcements go.
     pub group_port: u16,
+    /// How many devices we go and see in ten seconds because an address announced them.
+    pub visits: usize,
     /// Opening a file to send takes so long. Only for tests.
     pub opening: Duration,
 }
@@ -66,8 +72,9 @@ impl Limits {
             answer: seconds(120),
             idle: seconds(60),
             pair: seconds(120),
-            json: 24 << 20,
-            files: 50_000,
+            rest: seconds(10),
+            json: 8 << 20,
+            files: 10_000,
             connections: 24,
             per_address: 8,
             tries: 3,
@@ -75,6 +82,7 @@ impl Limits {
             reserve: 64 << 20,
             port: crate::net::PORT,
             group_port: crate::net::PORT,
+            visits: 3,
             opening: Duration::ZERO,
         };
         #[cfg(feature = "test")]
@@ -86,10 +94,15 @@ impl Limits {
                 "answer" => limits.answer = Duration::from_millis(number),
                 "idle" => limits.idle = Duration::from_millis(number),
                 "pair" => limits.pair = Duration::from_millis(number),
+                "rest" => limits.rest = Duration::from_millis(number),
+                "tries" => limits.tries = number as u32,
+                "visits" => limits.visits = number as usize,
                 "json" => limits.json = number as usize,
                 "files" => limits.files = number as usize,
                 "reserve" => limits.reserve = number,
                 "port" => limits.port = number as u16,
+                // Seen to in `sys`.
+                "norename" => {}
                 "opening" => limits.opening = Duration::from_millis(number),
                 "group" => limits.group_port = number as u16,
                 _ => panic!("{name}"),
@@ -131,6 +144,8 @@ pub struct State {
     pub pairing: Option<Arc<Pairing>>,
     /// Pairings that came to nothing: begun by others, and by us.
     pub failed: [u32; 2],
+    /// When the last one did.
+    pub unmatched: Option<Instant>,
     pub scanning: bool,
 }
 
@@ -139,9 +154,8 @@ pub struct App {
     pub home: Home,
     pub identity: Identity,
     pub me: Mutex<Me>,
-    /// Where files come to, and that no other program with our key is writing there.
+    /// Where files come to.
     pub folder: Mutex<PathBuf>,
-    pub alone: bool,
     pub state: Mutex<State>,
     pub doors: Mutex<Vec<Door>>,
     pub port: AtomicU16,
@@ -156,16 +170,17 @@ pub struct App {
 }
 
 const MOST_PEERS: usize = 50;
+/// A computer with a LocalSend and a Larchik for each of its people. Otherwise one could keep all others off the list.
+const MOST_AT_ONE_ADDRESS: usize = 5;
 
 impl App {
-    pub fn new(limits: Limits, home: Home, identity: Identity, known: Known, me: Me, folder: PathBuf, alone: bool) -> Self {
+    pub fn new(limits: Limits, home: Home, identity: Identity, known: Known, me: Me, folder: PathBuf) -> Self {
         Self {
             limits,
             home,
             identity,
             me: Mutex::new(me),
             folder: Mutex::new(folder),
-            alone,
             state: Mutex::new(State { known, ..State::default() }),
             doors: Mutex::new(Vec::new()),
             port: AtomicU16::new(0),
@@ -192,17 +207,13 @@ impl App {
         }
     }
 
-    /// Says at once if the folder is no good, and cleans up what was left there when the program was killed. One that is
-    /// not there is made when the first file comes.
+    /// Says at once if the folder is no good. One that is not there is made when the first file comes.
     pub fn look_at_folder(&'static self) {
         spawn("folder", || {
             let folder = lock(&self.folder).clone();
             let there = std::fs::metadata(&folder).map_or_else(|error| error.kind() != std::io::ErrorKind::NotFound, |_| true);
-            if there
-                && let Some(shelf) = self.shelf()
-                && self.alone
-            {
-                shelf.tidy();
+            if there {
+                self.shelf();
             }
         });
     }
@@ -244,7 +255,9 @@ impl App {
             Some(at) => at,
             None => {
                 // Invented devices must not grow the list without end.
-                if state.peers.len() >= MOST_PEERS && !stays && !print.as_ref().is_some_and(|print| state.known.is_paired(print)) {
+                let paired = |state: &State, print: &Option<Print>| print.as_ref().is_some_and(|print| state.known.is_paired(print));
+                let here = state.peers.iter().filter(|peer| peer.address == address && !paired(state, &peer.print)).count();
+                if (state.peers.len() >= MOST_PEERS || here >= MOST_AT_ONE_ADDRESS) && !stays && !paired(state, &print) {
                     return None;
                 }
                 let id = self.name_of(state, &print.as_ref().map_or_else(|| format!("{address}:{}", device.port), Print::to_string));
@@ -265,11 +278,16 @@ impl App {
         Some(id)
     }
 
-    /// The short name of a device, the same as long as we run.
+    /// The short name of a device, the same as long as we run, or of an invented one until there are 5000 of them. One that is
+    /// listed, paired, or has something open with us is never forgotten.
     pub fn name_of(&self, state: &mut State, key: &str) -> u32 {
         if state.names.len() > 5000 {
-            let State { names, peers, .. } = state;
-            names.retain(|_, id| peers.iter().any(|peer| peer.id == *id));
+            let State { names, peers, known, asking, incoming, outgoing, pairing, .. } = state;
+            let mut keep: HashSet<u32> = peers.iter().map(|peer| peer.id).collect();
+            keep.extend(asking.iter().map(Question::offer).chain(incoming.iter().map(|one| one.offer())).filter_map(|offer| offer.peer));
+            keep.extend(outgoing.iter().map(|parcel| parcel.peer).chain(pairing.iter().map(|pairing| pairing.peer)));
+            let paired: HashSet<String> = known.paired.iter().map(|(print, _)| print.to_string()).collect();
+            names.retain(|key, id| keep.contains(id) || paired.contains(key));
         }
         *state.names.entry(key.to_string()).or_insert_with(|| self.number())
     }

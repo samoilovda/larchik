@@ -20,8 +20,10 @@ def larchik(name, identity, **more):
 def pair(a, b):
     peer = a.find(b)
     a.say("pair", peer)
-    _, _, code = a.get("code", peer)
-    _, other, same = b.get("code")
+    _, _, code, who = a.get("code", peer)
+    assert who == "here"
+    _, other, same, who = b.get("code")
+    assert who == "there"
     assert code == same and len(code) == 6
     return peer, other
 
@@ -146,7 +148,7 @@ def both_begin_at_once(rig):
     for _ in range(3):
         a.say("pair", peer)
         b.say("pair", other)
-        _, _, code = a.get("code", peer)
+        _, _, code, _ = a.get("code", peer)
         assert b.get("code", other)[2] == code
         a.say("match", peer, "yes")
         b.say("match", other, "yes")

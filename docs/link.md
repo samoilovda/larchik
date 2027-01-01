@@ -62,11 +62,11 @@ Lines are fields with tabs between them, escaped as in `core/src/proto.rs` (`\t`
                                              busy, refused (too many requests), cancelled, broken, room, changed (a file changed
                                              while it was sent), unreadable (a file here could not be read, the rest went), stranger (another certificate), silent (no answer).
                                              TEXT: `pin` after declined when the other side wants one, HTTP 500 and the like
-    code PEER NNNNNN                         to compare on both screens
+    code PEER NNNNNN here|there              to compare on both screens, and on which side it was begun
     paired PEER | unmatched PEER REASON      REASON: no (somebody said no), gone, late, busy, limit, stranger, broken
-    unpaired PEER
+    unpaired PEER                            after the `end … cancelled` of what was coming from it or asking, without a question too
     scanned COUNT                            the scan is over, and so many new ones were found, often 0
-    trouble WHAT TEXT                        find, scan, pair, folder, send: a command that did not work. For `send`: no such peer,
+    trouble WHAT TEXT                        find, scan, pair, folder, send: a command that did not work, `unpair` too. For `send`: no such peer,
                                              no such path, one parcel at a time
 
 PEER, OFFER and PARCEL are short names of the program's own, good until it ends.
@@ -81,16 +81,23 @@ PEER, OFFER and PARCEL are short names of the program's own, good until it ends.
   address, each with its own token, and under the certificate that asked if it showed one. Names are cleaned, folders in them too; nothing
   leaves FOLDER, and no link is followed or made. A file is written in FOLDER under `.larchik-link-…` and gets its name when it is whole, never
   over another. A SHA-256 is checked when there is one. What lands in FOLDER itself has no dot in front, and a folder is made anew,
-  "Photos (1)" when there is one: a parcel does not mix with what was there. What a killed program left half written goes at the next start.
+  "Photos (1)" when there is one: a parcel does not mix with what was there. What a killed program left half written goes at the next start,
+  in the folders of that time too: HOME has a list of them while the program runs. A file of 1 MB or more is on the disk before `kept`; smaller
+  ones are not waited for, and a power cut right after may take them.
 - **Sending.** A folder goes as names with "/" in them, as LocalSend does it. Links in it are left out, `.DS_Store`, `._*` and `.larchik-*` too, and empty
   folders do not exist for the protocol. An `.app` is a folder like others, and without its links it may not start on the other side.
   Names go in NFC. A file of each folder is opened before the other person is asked, since a Mac may have to ask the person here first.
 - **The end.** When stdin closes, commands already given are carried out and the program is gone within three seconds, whatever hangs.
+- **Who is listed.** At most five devices of one address that are not paired, unless the person looks for them. Announcements lead us to no port below
+  1024 and to no printer (9100 to 9109), and to one address three times in ten seconds at most.
 - **Finding.** It announces itself every four seconds at first, then every ten. What others announce is only words: a device is listed when
   a connection to it has shown the certificate it named. A Larchik adds `"larchik": 1` to what it says of itself; LocalSend passes over it.
 - **A Mac that refuses the local network** (macOS 15 and newer) is not told apart: sending fails with "no route to host", and so it does
   behind some VPNs and firewalls. The app gets `ready` all the same. When nobody is found it should point to the setting itself.
-- **Bounds.** At most 50,000 files in a parcel. Connections, requests, names, lengths and times all have a limit. After three unanswered or declined requests an address is not
+- **Bounds.** At most 10,000 files in a parcel and 8 MB for the list of them: more gets HTTP 413, and a Larchik that sends says
+  `broken`, `too many files`. Connections, requests, names, lengths and times all have a limit. A parcel that brings neither 64 KB nor ten files in
+  a minute is ended. Room is counted with what other open parcels may still bring. Whatever strangers send, all together cost less than 100 MB of
+  memory (`tests/link/hostile.py`): one long list is read at a time, and it counts as a request from its first byte. After three unanswered or declined requests an address is not
   asked about again until the next start, unless it is paired.
 
 ## Pairing
@@ -106,6 +113,8 @@ Prints are the 32 bytes of the SHA-256, nonces 32 random bytes, and the digits t
 digits: the nonces are fixed before either is seen. But it knows the digits of B before B shows them and may leave when they do not suit, so
 every pairing counts as a failure from the moment a nonce is out until both have said yes. After three failures there are none until the
 next start, counted apart for those begun here and those begun by others. When both begin at once, the request of the greater print stands.
+After a pairing that came to nothing others can begin none for ten seconds (`busy`), so that nobody cuts one and stands in its place while the
+person still looks at the digits. When `code` says `there`, the app should say that the other device asked.
 
 A paired device sends without being asked about, and only when it has proved its certificate in that very connection.
 

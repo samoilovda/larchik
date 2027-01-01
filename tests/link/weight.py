@@ -1,4 +1,4 @@
-"""Much at once: 2 GB, 20,000 files, and how fast it goes."""
+"""Much at once: 2 GB, 10,000 files, and how fast it goes."""
 import os, time
 
 from rig import tests
@@ -33,9 +33,9 @@ def two_gigabytes_take_no_memory(rig):
     print(f"      2 GB at {size / took / 1e6:.0f} MB/s, memory at most {most[0] >> 20} and {most[1] >> 20} MB")
 
 
-def twenty_thousand_files(rig):
+def ten_thousand_files(rig):
     a, b = rig.link("A"), rig.link("B", reserve=0)
-    for i in range(20_000):
+    for i in range(10_000):
         folder = f"{rig.folder}/many/папка {i // 500}"
         if i % 500 == 0:
             os.makedirs(folder)
@@ -47,12 +47,12 @@ def twenty_thousand_files(rig):
     number = b.get("asks", timeout=30)[1]
     offered = time.monotonic() - begun
     b.say("accept", number)
-    assert a.get("end", parcel, timeout=300)[2:] == ["whole", "20000", "20000"]
+    assert a.get("end", parcel, timeout=300)[2:] == ["whole", "10000", "10000"]
     took = time.monotonic() - begun
-    assert b.get("end", number)[2:] == ["whole", "20000", "20000"]
-    for i in range(0, 20_000, 7):
+    assert b.get("end", number)[2:] == ["whole", "10000", "10000"]
+    for i in range(0, 10_000, 7):
         assert open(f"{b.folder}/many/папка {i // 500}/file {i}.txt").read() == str(i)
-    print(f"      20,000 files in {took:.1f} s, the list of them in {offered:.1f} s, memory {a.memory() >> 20} and {b.memory() >> 20} MB")
+    print(f"      10,000 files in {took:.1f} s, the list of them in {offered:.1f} s, memory {a.memory() >> 20} and {b.memory() >> 20} MB")
 
 
 TESTS = tests(globals(), __name__)

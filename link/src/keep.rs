@@ -49,6 +49,10 @@ impl Home {
         Ok(Self(fs::canonicalize(path)?))
     }
 
+    pub fn recover(&self) -> crate::store::Leftovers {
+        crate::store::recover(&self.0)
+    }
+
     pub fn holds(&self, path: &Path) -> bool {
         path.starts_with(&self.0)
     }
