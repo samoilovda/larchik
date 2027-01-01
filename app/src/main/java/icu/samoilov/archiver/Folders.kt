@@ -63,3 +63,5 @@ internal fun visibleSelection(picked: Set<String>, visible: Map<File, FileInfo>,
     if (choosing) picked else picked.filterTo(mutableSetOf()) { File(it) in visible }
 
 internal fun notifyAfter(elapsed: Long, foreground: Boolean, cancelled: Boolean) = elapsed > 10_000 && !foreground && !cancelled
+
+internal fun resultFolder(place: File, cache: File) = place.takeUnless { it.startsWith(cache) }

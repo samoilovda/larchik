@@ -46,13 +46,13 @@ class WorkService : Service() {
             if (on) context.getSystemService(NotificationManager::class.java).cancel(RESULT)
         }
 
-        fun finished(context: Context, title: Int, failed: Boolean) {
+        fun finished(context: Context, title: Int, failed: Boolean, folder: Boolean) {
             val manager = context.getSystemService(NotificationManager::class.java)
             if (!manager.areNotificationsEnabled()) return
             manager.createNotificationChannel(NotificationChannel(FINISHED, context.getString(R.string.finished_channel),
                 NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) })
             val intent = Intent(context, MainActivity::class.java)
-            if (!failed) intent.action = OPEN
+            if (folder) intent.action = OPEN
             val open = PendingIntent.getActivity(context, RESULT, intent, PendingIntent.FLAG_IMMUTABLE)
             val operation = when (title) {
                 R.string.compressing -> R.string.compression
@@ -73,7 +73,7 @@ class WorkService : Service() {
                 .setContentText(context.getString(if (failed) R.string.work_failed else R.string.install_done))
                 .setContentIntent(open)
                 .setAutoCancel(true)
-            if (!failed) notice.addAction(Notification.Action.Builder(null, context.getString(R.string.open_folder), open).build())
+            if (folder) notice.addAction(Notification.Action.Builder(null, context.getString(R.string.open_folder), open).build())
             try { manager.notify(RESULT, notice.build()) } catch (_: SecurityException) { /* Permission was withdrawn. */ }
         }
         private const val CANCEL = "cancel"

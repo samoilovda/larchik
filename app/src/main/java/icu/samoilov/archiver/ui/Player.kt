@@ -52,6 +52,7 @@ internal fun PlayerScreen(model: ArchiverModel, view: Playback, snackbar: @Compo
     Surface(Modifier.fillMaxSize(), color = if (video) Color.Black else MaterialTheme.colorScheme.surface) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val low = maxHeight < 480.dp && maxWidth > maxHeight
+            val panel = minOf(320.dp, maxWidth / 2)
             if (video) Movie(p) { bars = !bars }
             if (visible) Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
                 Bar(p.item.name, { model.back() }) { Actions(model, p.item) }
@@ -64,7 +65,7 @@ internal fun PlayerScreen(model: ArchiverModel, view: Playback, snackbar: @Compo
                     !p.ready -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                     low -> Row(Modifier.fillMaxSize().navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { if (!video) Album(p) }
-                        Controls(p, Modifier.widthIn(max = 440.dp).fillMaxWidth(.56f))
+                        Controls(p, Modifier.width(panel))
                     }
                     else -> {
                         Box(Modifier.weight(1f)) { if (!video) Album(p) }

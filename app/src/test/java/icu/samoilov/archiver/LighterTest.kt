@@ -24,6 +24,24 @@ class LighterTest {
         assertEquals(1, sampleSize(600, 800, 1600))
     }
 
+    @Test fun transparentPixelsEvenInWebpChoosePng() {
+        val webp = File("background.webp")
+        val opaque = intArrayOf(-1, 0xff000000.toInt())
+        assertEquals("background.jpg", photoName(webp, transparent(opaque)))
+        for (alpha in listOf(0, 1, 127, 254))
+            assertEquals("background.png", photoName(webp, transparent(opaque + (alpha shl 24))))
+    }
+
+    @Test fun decodingAndTurningMustFitBeforeAllocatingEitherBitmap() {
+        val heap = 256L shl 20
+        assertFalse(fitsPhoto(20000, 10000, 1, heap))
+        assertFalse(fitsPhoto(20000, 10000, 1, 4096L shl 20))
+        assertFalse(fitsPhoto(Int.MAX_VALUE, Int.MAX_VALUE, 1, heap))
+        assertFalse(fitsPhoto(4000, 3000, 1, 128L shl 20))
+        assertTrue(fitsPhoto(4000, 3000, 1, heap))
+        assertTrue(fitsPhoto(20000, 10000, sampleSize(20000, 10000, 1600), heap))
+    }
+
     @Test fun originalBytesCannotBringBackLocationOrRotation() {
         val keep = PhotoSize(remove = false)
         assertTrue(keep.original(true, false, 100, 101))

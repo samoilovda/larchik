@@ -67,6 +67,7 @@
     <string name="photos">Photos</string>
     <string name="archive_files">Archives</string>
     <string name="apk_filter">APK</string>
+    <string name="lighter_too_large">%1$s is too large. Try a smaller size.</string>
     <string name="large_files">Over 100\u00a0MB</string>
     <string name="last_week">Last 7 days</string>
     <string name="search_below">Search by name in %1$s and its subfolders</string>

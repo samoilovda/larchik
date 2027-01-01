@@ -67,6 +67,7 @@
     <string name="photos">Фото</string>
     <string name="archive_files">Архивы</string>
     <string name="apk_filter">APK</string>
+    <string name="lighter_too_large">Фото %1$s слишком большое. Выбери размер поменьше.</string>
     <string name="large_files">Больше 100\u00a0МБ</string>
     <string name="last_week">За 7 дней</string>
     <string name="search_below">Поиск по имени в папке «%1$s» и вложенных папках</string>

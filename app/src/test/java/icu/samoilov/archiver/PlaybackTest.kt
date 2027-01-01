@@ -6,6 +6,9 @@ import icu.samoilov.archiver.ui.Screen
 import icu.samoilov.archiver.ui.command
 import org.junit.Assert.*
 import org.junit.Test
+import icu.samoilov.archiver.ArchiverModel.Shown
+import icu.samoilov.archiver.engine.Entry
+import java.io.File
 
 class PlaybackTest {
     @Test fun searchKeepsTheOrderOfSiblingsAndSkipsFolders() {
@@ -15,6 +18,22 @@ class PlaybackTest {
         assertEquals(listOf("x/b.m4v", "x/w.3gp", "x/f.mov"), order("x/w.3gp", true))
         assertEquals(listOf("y/b.ogg"), order("y/b.ogg", false))
         assertEquals(listOf("a.mp3", "b.wav"), tracks(listOf("a.mp3", "dir/b.ogg", "b.wav"), "b.wav", false) { it })
+    }
+
+    @Test fun sharePinsOnlyTheExtractedTrackAndRejectsStaleClicks() {
+        val folder = File("opened/1")
+        val first = folder.resolve("10/a.mp3")
+        val second = folder.resolve("11/b.mp3")
+        val items = listOf(first, second).mapIndexed { i, f -> Shown(Entry(f.name, false, 8, null, false, i)) }
+        val view = Playback(items, 0, first, folder, false)
+        assertEquals(first, view.share(items[0]))
+        view.source = second
+        view.at = 1
+        assertNull(view.share(items[0]))
+        assertTrue(first in view.shared)
+        assertFalse(second in view.shared)
+        assertEquals(second, view.share(items[1]))
+        assertEquals(setOf(first, second), view.shared)
     }
 
     @Test fun extensionsOpenInTheViewer() {

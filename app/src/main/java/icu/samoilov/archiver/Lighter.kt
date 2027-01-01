@@ -33,17 +33,21 @@ private fun Bitmap.transparent(cancel: () -> Unit): Boolean {
     for (y in 0 until height) {
         cancel()
         getPixels(row, 0, width, 0, y, width, 1)
-        if (row.any { it ushr 24 < 255 }) return true
+        if (transparent(row)) return true
     }
     return false
 }
 
+internal class LargePhoto : IOException()
+
 private fun PhotoSize.encode(file: File, options: BitmapFactory.Options, orientation: Int, out: OutputStream, cancel: () -> Unit): Boolean {
     val size = pixels(options.outWidth, options.outHeight)
+    if (!fitsPhoto(options.outWidth, options.outHeight, options.inSampleSize, Runtime.getRuntime().maxMemory())) throw LargePhoto()
+    options.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
     val source = BitmapFactory.decodeFile(file.path, options) ?: throw IOException()
     try {
         cancel()
-        val png = options.outMimeType == "image/png" && source.transparent(cancel)
+        val png = source.transparent(cancel)
         val matrix = Matrix().apply {
             setScale(size.width.toFloat() / source.width, size.height.toFloat() / source.height)
             when (orientation) {
@@ -90,8 +94,13 @@ private fun PhotoSize.make(file: File, target: File?, cancel: () -> Unit): Pair<
             false
         } else encode(file, options, orientation, out, cancel)
     }
+    fun stripped() = try { write(true) } catch (_: BadProfile) {
+        cancel()
+        count = 0
+        write(false)
+    }
     val lossless = jpeg && !turned && remove && limit == 0
-    val png = write(lossless)
+    val png = if (lossless) stripped() else write(false)
     cancel()
     if (!remove && target != null) exif.copyTags(target)
     val made = target?.length() ?: count
@@ -111,7 +120,7 @@ private fun PhotoSize.make(file: File, target: File?, cancel: () -> Unit): Pair<
     }
     if (same && !turned && jpeg && remove && !lossless && made > old) {
         count = 0
-        write(true)
+        stripped()
     }
     return photoName(file, png) to (target?.length() ?: count)
 }
@@ -149,6 +158,7 @@ internal fun ArchiverModel.lighten(files: List<File>, size: PhotoSize, share: Bo
                     val name = try {
                         processing.withLock { size.make(file, next) { ensureActive() }.first }
                     } catch (e: CancellationException) { throw e }
+                    catch (_: LargePhoto) { throw ArchiveError(words(R.string.lighter_too_large, file.name)) }
                     catch (_: Exception) { throw ArchiveError(words(R.string.lighter_failed, file.name)) }
                     ensureActive()
                     val target = Storage.free(output, name)

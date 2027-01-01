@@ -123,6 +123,15 @@ class FoldersTest {
         assertEquals(picked, visibleSelection(picked, emptyMap(), true))
     }
 
+    @Test fun noFolderActionForSharedCopiesOrOldNotificationsPointingAtThem() {
+        val cache = File("/data/app/cache")
+        val opened = cache.resolve("opened")
+        assertNull(resultFolder(opened, cache))
+        assertNull(resultFolder(opened.resolve("123"), cache))
+        val saved = File("/storage/emulated/0/opened")
+        assertEquals(saved, resultFolder(saved, cache))
+    }
+
     @Test fun notifyOnlyAfterLongWorkInBackground() {
         assertTrue(notifyAfter(10001, foreground = false, cancelled = false))
         assertFalse(notifyAfter(10000, foreground = false, cancelled = false))

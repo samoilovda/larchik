@@ -4,7 +4,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
-private val icc = "ICC_PROFILE\u0000".toByteArray()
+private val jfif = "JFIF\u0000".toByteArray()
 private val adobe = "Adobe".toByteArray()
 
 /** Remove metadata between scans too. Stuffed FFs and restart markers belong to the scan. */
@@ -26,6 +26,8 @@ internal fun stripJpeg(input: InputStream, out: OutputStream, cancel: () -> Unit
     out.write(0xff)
     out.write(0xd8)
     val segment = ByteArray(65533)
+    val profile = JpegProfile()
+    var density = false
     var scan = false
     var image = false
     var components = 0
@@ -73,13 +75,28 @@ internal fun stripJpeg(input: InputStream, out: OutputStream, cancel: () -> Unit
         }
         scan = mark == 0xda || scan && mark == 0xdc
         if (mark == 0xda) {
+            profile.checkComplete()
             val channels = segment[0].toInt() and 255
             valid(channels in 1..components && n == 4 + 2 * channels)
             image = true
         }
-        val colour = mark == 0xe2 && n >= icc.size + 2 && icc.indices.all { segment[it] == icc[it] } ||
-            mark == 0xee && n == 12 && adobe.indices.all { segment[it] == adobe[it] }
-        if (mark == 0xfe || mark in 0xe1..0xef && !colour) continue
+        when (mark) {
+            0xe0 -> {
+                if (density || image || n < 14 || !jfif.indices.all { segment[it] == jfif[it] }) continue
+                density = true
+                out.write(byteArrayOf(-1, -32, 0, 16))
+                out.write(jfif)
+                out.write(byteArrayOf(1, 2))
+                out.write(segment[7].toInt().takeIf { it in 0..2 } ?: 0)
+                out.write(segment, 8, 4)
+                out.write(0)
+                out.write(0)
+                continue
+            }
+            0xe2 -> { profile.add(segment, n, image, out, cancel); continue }
+            0xee -> if (n != 12 || !adobe.indices.all { segment[it] == adobe[it] }) continue
+            0xfe, in 0xe1..0xef -> continue
+        }
         out.write(0xff)
         out.write(mark)
         out.write(length shr 8)

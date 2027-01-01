@@ -21,6 +21,13 @@ internal class Playback(val items: List<Shown>, start: Int, file: File, override
     var position: Int? = null
     var play = true
     var changing by mutableStateOf(false)
+    val shared = mutableSetOf<File>()
+
+    fun share(shown: Shown): File? {
+        if (shown !== item) return null
+        shared += source
+        return source
+    }
 }
 
 // 3GP carries both. In an archive we only find out when we take this entry out.
@@ -78,7 +85,7 @@ internal fun ArchiverModel.skip(view: Playback, step: Int, password: String? = a
             view.at = index
             if (entry != null && open != null) {
                 active.archive = open.copy(content = open.content.copy(password = password))
-                withContext(Dispatchers.IO) { previous.delete() }
+                if (previous !in view.shared) withContext(Dispatchers.IO) { previous.delete() }
             }
             return
         }

@@ -65,6 +65,7 @@
     <string name="photos">Fotos</string>
     <string name="archive_files">Comprimidos</string>
     <string name="apk_filter">APK</string>
+    <string name="lighter_too_large">La foto %1$s es demasiado grande. Elige un tamaño menor.</string>
     <string name="large_files">Más de 100\u00a0MB</string>
     <string name="last_week">Últimos 7 días</string>
     <string name="search_below">Buscar por nombre en %1$s y sus subcarpetas</string>

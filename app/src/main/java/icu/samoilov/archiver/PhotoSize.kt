@@ -24,4 +24,12 @@ internal fun sampleSize(width: Int, height: Int, limit: Int): Int {
     return sample
 }
 
+internal fun transparent(row: IntArray) = row.any { it ushr 24 < 255 }
+
+// Leave half the heap for the app and codec. Even on large heaps cap each ARGB bitmap at 64 MiB.
+internal fun fitsPhoto(width: Int, height: Int, sample: Int, heap: Long): Boolean {
+    val pixels = ((width - 1L) / sample + 1) * ((height - 1L) / sample + 1)
+    return pixels <= minOf(heap / 4, 64L shl 20) / 4
+}
+
 internal fun photoName(file: File, png: Boolean) = Storage.safe(file.nameWithoutExtension.ifBlank { file.name }) + if (png) ".png" else ".jpg"

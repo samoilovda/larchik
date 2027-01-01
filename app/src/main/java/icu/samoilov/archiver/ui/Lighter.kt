@@ -43,14 +43,14 @@ internal fun LighterDialog(model: ArchiverModel, files: List<File>) {
         if (current()) model.lighten(files, options, share)
     }
     val count = pluralStringResource(R.plurals.lighter_count, files.size, files.size)
-    val estimate by key(files, options) { produceState<Pair<Long, Long>?>(null) {
+    val estimate by key(files, options) { produceState<Result<Pair<Long, Long>>?>(null) {
         delay(150)
-        try { value = estimate(files, options) }
+        try { value = Result.success(estimate(files, options)) }
         catch (e: CancellationException) { throw e }
-        catch (_: Exception) { value = -1L to 0L }
-        catch (_: OutOfMemoryError) { value = -1L to 0L }
+        catch (e: Exception) { value = Result.failure(e) }
+        catch (e: OutOfMemoryError) { value = Result.failure(e) }
     } }
-    val sizes = estimate
+    val sizes = estimate?.getOrNull()
     val settings = @Composable {
         Text(stringResource(R.string.lighter), style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.lighter_side), style = MaterialTheme.typography.labelLarge)
@@ -69,8 +69,9 @@ internal fun LighterDialog(model: ArchiverModel, files: List<File>) {
             Text(stringResource(R.string.lighter_remove))
         }
         Text(when {
-            sizes == null -> count
-            sizes.first < 0 -> stringResource(R.string.lighter_failed, files.first().name)
+            estimate == null -> count
+            estimate?.exceptionOrNull() is LargePhoto -> stringResource(R.string.lighter_too_large, files.first().name)
+            sizes == null -> stringResource(R.string.lighter_failed, files.first().name)
             else -> stringResource(R.string.lighter_estimate, count, size(context, sizes.first), size(context, sizes.second))
         }, Modifier.padding(vertical = 12.dp))
         val button = Modifier.fillMaxWidth().heightIn(min = 48.dp)

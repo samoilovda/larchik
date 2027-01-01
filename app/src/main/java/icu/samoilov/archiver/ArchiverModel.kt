@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Environment
 import android.os.LocaleList
@@ -84,8 +85,9 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     internal fun words(@StringRes id: Int, vararg args: Any) = app.getString(id, *args)
 
-    internal val opened = app.cacheDir.resolve("opened")
-    private val received = app.cacheDir.resolve("shared")
+    private val cache = app.cacheDir
+    internal val opened = cache.resolve("opened")
+    private val received = cache.resolve("shared")
     val root: File = Environment.getExternalStorageDirectory()
     internal val media = Media(app)
     internal val installs = Installations(app, this, ::tidy)
@@ -264,14 +266,44 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     data class Gaps(val names: List<String>, val again: () -> Unit, val anyway: () -> Unit)
     var gaps by mutableStateOf<Gaps?>(null)
 
+    private val sharedTracks = mutableSetOf<File>()
+
+    private fun rememberShares() {
+        // Remember just the folder. Track names can come from an encrypted archive.
+        settings.edit().putStringSet("sharedTracks", sharedTracks.mapTo(mutableSetOf()) { it.name }).apply()
+    }
+
+    private suspend fun stillShared(folder: File): Boolean = withContext(Dispatchers.IO) {
+        folder.walk().any { file ->
+            ensureActive()
+            if (!file.isFile) return@any false
+            try {
+                val uri = Storage.shareable(app, file)
+                val send = Intent(Intent.ACTION_SEND).setType(Storage.mime(file.name))
+                app.packageManager.queryIntentActivities(send, 0).any { receiver ->
+                    ensureActive()
+                    val uid = receiver.activityInfo.applicationInfo.uid
+                    app.checkUriPermission(uri, -1, uid, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { true }
+        }
+    }
+
     init {
         if (!settings.contains("hidden")) settings.edit().putBoolean("hidden", hidden).apply()
         WorkService.onCancel = ::cancel
-        // Copies are of no use to a new start. What is there now goes, what comes meanwhile stays.
+        // A receiving activity can outlive our process. Keep its folder through startup and tidy().
         val old = listOf(opened, received, app.cacheDir.resolve("tar")).flatMap { it.listFiles().orEmpty().toList() }.filterNot(installs::holds)
+        val sent = settings.getStringSet("sharedTracks", null).orEmpty()
+        val tracks = old.filter { it.parentFile == opened && it.name in sent }
+        sharedTracks += tracks
         val left = unfinished
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { old.forEach { it.deleteRecursively() } }
+            for (folder in tracks) if (!stillShared(folder)) sharedTracks -= folder
+            if (sent.isNotEmpty()) rememberShares()
+            val unused = old - sharedTracks
+            withContext(Dispatchers.IO) { unused.forEach { it.deleteRecursively() } }
             sweep(left)
         }
     }
@@ -503,7 +535,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     /** On storage people see, not in the app's own cache. */
     private fun ours(file: File) = file.startsWith(root) || cards.any { file.startsWith(it.folder) }
 
-    internal val lastFolder get() = settings.getString("resultFolder", null)?.let(::File) ?: root
+    internal val lastFolder get() = settings.getString("resultFolder", null)?.let { resultFolder(File(it), cache) } ?: root
 
     internal fun shortcut(at: File = root, choose: Boolean = false, trash: Boolean = false) {
         if (busy != null) {
@@ -679,7 +711,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     private fun tidy() {
         if (busy != null) return
         val archives = panels.both.flatMap { generateSequence(it.archive) { open -> open.outer }.toList() }
-        val needed = (archives.map { it.source } + creating?.sources.orEmpty()).mapNotNull { it.parentFile }.toSet() + listOfNotNull(incoming, viewing?.folder, documents.book?.dir) + panels.both.flatMap { it.copies }
+        val needed = (archives.map { it.source } + creating?.sources.orEmpty()).mapNotNull { it.parentFile }.toSet() + listOfNotNull(incoming, viewing?.folder, documents.book?.dir) + panels.both.flatMap { it.copies } + sharedTracks
         val tars = archives.map { it.content.file.parentFile }.toSet()
         // Files taken out to be looked at, maybe from under a password, go with the archive they came from.
         val left = received.listFiles().orEmpty().toList() + opened.listFiles().orEmpty().toList()
@@ -923,9 +955,16 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** As with [openOutside], the copy stays until the archive is closed: the other app may take its time. */
     fun shareShown(item: Shown) {
         item.file?.let { send(listOf(it)); return }
+        if (playable(item.name)) {
+            // The archive at this path may no longer be the one we played.
+            val view = viewing as? Playback ?: return
+            val file = view.share(item) ?: return
+            if (view.folder != null && sharedTracks.add(view.folder)) rememberShares()
+            send(listOf(file))
+            return
+        }
         val (open, entry) = (archive ?: return) to (item.entry ?: return)
         work(R.string.opening) { send(listOf(take(open.content, entry, opened.resolve(System.nanoTime().toString()).also { copies += it }) ?: throw ArchiveError(app.getString(R.string.no_file)))) }
     }
@@ -946,6 +985,12 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             selected = visibleSelection(selected, active.search?.info ?: active.page.info, choosing)
         if (closed is Document) viewModelScope.launch { closed.pages.close() }
         val folder = closed.folder ?: return
+        // A recipient may still be reading after the player and the archive close.
+        if (closed is Playback && folder in sharedTracks) {
+            val last = closed.source
+            if (last !in closed.shared) viewModelScope.launch(Dispatchers.IO) { last.delete() }
+            return
+        }
         // After the picture on its way, or it would come out into a folder already deleted.
         viewModelScope.launch { taking.withLock { withContext(Dispatchers.IO) { folder.deleteRecursively() } } }
     }
@@ -1905,8 +1950,9 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                     val done = result?.takeUnless { it === before }
                     val place = if (done?.created == true) done.place.parentFile else done?.place
                     if (done != null && (done.failed.isNotEmpty() || !done.created && done.note != null)) failed = true
-                    if (!failed) settings.edit().putString("resultFolder", (place ?: home).path).apply()
-                    WorkService.finished(app, title, failed)
+                    val folder = if (failed) null else resultFolder(place ?: home, cache)
+                    if (!failed) settings.edit().putString("resultFolder", folder?.path).apply()
+                    WorkService.finished(app, title, failed, folder != null)
                 }
                 changed()
             }
