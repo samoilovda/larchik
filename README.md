@@ -75,6 +75,8 @@ Music goes on with the screen off and behind other apps. The lock screen, the sh
 
 The pencil above a picture crops it or paints over what others should not see. The covered part cannot be recovered from the new file, and details of the shot do not get into it. The original stays. Pictures can be printed too.
 
+A long page is usually kept as several screenshots. Select them (up to 20) and choose **Join into one picture**: what repeats and the bars that stay in place are left out. Where nothing overlaps, the pictures stand one under another, and Larchik says so.
+
 Select photos and choose **Lighter copies**. Pick a size and quality, then share the copies or save them in **Lighter** in the current folder. The originals stay untouched. Location and camera details are removed by default. Choose **As it is** to remove data from upright JPEGs without recompressing them.
 
 
