@@ -38,12 +38,13 @@ object Disk {
 
     private const val FORBIDDEN = "\"*:<>?|\\/"
 
-    internal class Reserved : IllegalArgumentException()
+    internal class Reserved(folder: String? = null) : IllegalArgumentException(folder)
     internal fun reserved(name: String) = name.startsWith(".larchik-", true)
     internal fun ordinary(file: File) = generateSequence(file) { it.parentFile }.none { reserved(it.name) }
 
-    internal fun checkDestination(file: File) {
-        if (!ordinary(file) || !ordinary(file.canonicalFile)) throw Reserved()
+    internal fun checkDestination(file: File, privateFolders: List<File> = emptyList()) {
+        val real = file.canonicalFile
+        if (!ordinary(file) || !ordinary(real) || privateFolders.any { file.startsWith(it) || real.startsWith(it.canonicalFile) }) throw Reserved()
     }
 
     /** What phone storage and memory cards take. The dot and the space at the end are lost on cards. */
@@ -57,9 +58,9 @@ object Disk {
     internal fun attributes(file: File) = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
 
     /** @return false when the name is taken. */
-    fun rename(file: File, name: String): Boolean {
+    fun rename(file: File, name: String, privateFolders: List<File> = emptyList()): Boolean {
         require(allowed(name)) { "name" }
-        checkDestination(file.absoluteFile.parentFile!!)
+        checkDestination(file.absoluteFile.parentFile!!, privateFolders)
         if (name == file.name) return true
         val target = file.resolveSibling(name)
         // Phone storage takes note.txt and Note.txt for one file, and that one is free to change its own letters.
@@ -105,7 +106,7 @@ object Disk {
     private fun merges(source: File, target: File, info: BasicFileAttributes = attributes(source)) = there(target) && info.isDirectory && attributes(target).isDirectory && !Files.isSameFile(source.toPath(), target.toPath())
 
     /** What goes where when folders become one. Nothing gives way: of two different files with one name both stay. */
-    private class Plan {
+    private class Plan(val privateFolders: List<File>) {
         val moves = mutableListOf<Pair<File, File>>()
         /** Files that are there already, to the last byte. */
         val same = mutableListOf<Pair<Item, File>>()
@@ -120,6 +121,7 @@ object Disk {
         val info = if (merge) attributes(source) else null
         when {
             info != null && merges(source, target, info) -> {
+                checkDestination(target, plan.privateFolders)
                 plan.folders += Item(source, "", info) to target
                 (source.listFiles() ?: throw IOException("${source.name}: cannot be read")).sorted().forEach { plan(it, target, true, plan) }
             }
@@ -167,15 +169,18 @@ object Disk {
         return files.filter { file -> generateSequence(file.parentFile) { it.parentFile }.none { it in all } }
     }
 
-    internal suspend fun bring(sources: List<File>, into: File, part: File, keep: Boolean, atOnce: Boolean, merge: Boolean, progress: (Long) -> Unit, movedFolder: (File, File) -> Unit = { _, _ -> }, changed: (File?, File) -> Unit = { _, _ -> }): Done {
-        checkDestination(into)
+    internal suspend fun bring(
+        sources: List<File>, into: File, part: File, keep: Boolean, atOnce: Boolean, merge: Boolean, progress: (Long) -> Unit,
+        privateFolders: List<File> = emptyList(), movedFolder: (File, File) -> Unit = { _, _ -> }, changed: (File?, File) -> Unit = { _, _ -> },
+    ): Done {
+        checkDestination(into, privateFolders)
         sources.forEach { require(!within(into, it)) { "into itself" } }
         // What goes with its folder does not go once more.
         @Suppress("NAME_SHADOWING") val sources = roots(sources).toSet()
         val done = mutableListOf<File>()
         val left = mutableListOf<String>()
         var copied = 0L
-        val plan = Plan()
+        val plan = Plan(privateFolders)
         for (source in sources) {
             if (!keep && Files.isSameFile(source.parentFile!!.toPath(), into.toPath())) { done += source; continue }
             val folders = plan.folders.size
