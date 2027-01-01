@@ -7,19 +7,25 @@
 //! archiver-core revise SOURCE TARGET   stdin: empty password, "version TAB version", then "keep TAB index TAB key" or "add TAB path TAB name"
 //! archiver-core create TARGET LEVEL SIZE   stdin: password, then a path on each line
 //!     Level 0 only stores. SIZE cuts the archive into TARGET.001, TARGET.002 and so on, 0 does not.
+//! archiver-core grep LIMIT             stdin: the words to find, then a path on each line; see grep.rs
 //!
 //! The app names the files itself: it knows the encodings, this program only reports the bytes.
 //! See `proto.rs` for the output and the exit codes.
 #![deny(unsafe_code)]
 
 mod create;
+mod docs;
+mod find;
+mod grep;
 mod out;
 mod parallel;
 mod proto;
 mod revise;
 mod sevenz;
 mod tarball;
+mod text;
 mod time;
+mod xml;
 mod zipped;
 
 use proto::{Fail, Input};
@@ -88,7 +94,11 @@ fn run() -> Result<bool, Fail> {
             create::create(Path::new(target), level, size, &input.password, &input.lines)?;
             Ok(true)
         }
-        _ => Err(Fail::Broken("usage: archiver-core list|extract|test|create|revise".into())),
+        ["grep", limit] => {
+            let limit = limit.parse().map_err(|_| Fail::Broken("bad limit".into()))?;
+            grep::run(limit, &input.password, &input.lines)
+        }
+        _ => Err(Fail::Broken("usage: archiver-core list|extract|test|create|revise|grep".into())),
     }
 }
 
