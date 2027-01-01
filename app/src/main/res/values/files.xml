@@ -164,4 +164,5 @@
     <string name="doc_continue">Continue</string>
     <string name="doc_delete">Delete</string>
     <string name="doc_signatures">The electronic signature of this document will stop being valid. Its mark on the page stays only as a picture.</string>
+    <string name="keep_file">Save to Downloads</string>
 </resources>

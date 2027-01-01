@@ -217,6 +217,7 @@ private fun BookScreen(model: ArchiverModel, view: Reading, book: Book, outline:
                 More {
                     item(R.string.read_look, Icons.Outlined.TextFields) { appearance = true }
                     item(R.string.share, Icons.Outlined.Share) { model.shareShown(view.item) }
+                    if (model.borrowed(view.item)) item(R.string.keep_file, Icons.Outlined.SaveAlt) { model.keep(view.item) }
                     view.item.entry?.let { entry -> item(R.string.extract_shown, Icons.Outlined.SaveAlt) { model.extractShown(entry) } }
                     item(R.string.open_outside, Icons.AutoMirrored.Outlined.OpenInNew) { model.openOutside(view.item) }
                 }

@@ -164,4 +164,5 @@
     <string name="doc_continue">Continuar</string>
     <string name="doc_delete">Eliminar</string>
     <string name="doc_signatures">La firma electrónica de este documento dejará de ser válida. En la página solo quedará su imagen.</string>
+    <string name="keep_file">Guardar en Descargas</string>
 </resources>

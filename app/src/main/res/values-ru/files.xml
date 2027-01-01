@@ -168,4 +168,5 @@
     <string name="doc_continue">Продолжить</string>
     <string name="doc_delete">Удалить</string>
     <string name="doc_signatures">Электронная подпись этого документа станет недействительной. На странице останется только её изображение.</string>
+    <string name="keep_file">Сохранить в «Загрузки»</string>
 </resources>

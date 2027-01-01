@@ -229,7 +229,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val matches = mutableStateMapOf<Int, List<PdfMatch>>()
         var highlight by mutableStateOf<PdfMatch?>(null)
         var searching by mutableStateOf(false)
-        val home get() = item.file?.parentFile ?: Storage.downloads
+        val home get() = item.file?.parentFile.takeIf { folder == null } ?: Storage.downloads
     }
 
     /** @property problems a line for each, none when all is well. @property unsure the archive has no sums to tell a spoilt file by */
@@ -660,12 +660,14 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val search = inside
         search?.finish()
         if (!still() || inside !== search) return@work
+        val original = withContext(Dispatchers.IO) { Storage.original(app, uri, root)?.takeIf { Preview.shows(it.name) } }
+        if (original != null) { showIncoming(original, null, null); return@work }
         val file = withContext(Dispatchers.IO) {
             val part = temporary()
             try {
                 val copy = Storage.copyShared(app, listOf(uri), part, viewType = type.orEmpty()).second.single()
                 // FileProvider can lend copies from opened to another reader.
-                val home = if (readable(copy.name)) opened else received
+                val home = if (Preview.shows(copy.name)) opened else received
                 home.mkdirs()
                 val dir = home.resolve(System.nanoTime().toString())
                 ensureActive()
@@ -674,14 +676,77 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             } finally { discard(part, true) }
         }
         if (!still() || inside !== search) return@work
+        if (Preview.shows(file.name)) { showIncoming(file, file.parentFile, uri.toString()); return@work }
         inside = null
         incoming = file.parentFile
-        if (readable(file.name)) {
-            stopViewing()
-            cancelPicking()
-            about = false
-            viewing = Reading(Shown(file), file, file.parentFile, uri = uri.toString())
-        } else inspectFile(file, Storage.downloads)
+        inspectFile(file, Storage.downloads)
+    }
+
+    /** What another app asked to show. Going back from it leads to that app. */
+    internal var visiting by mutableStateOf<Viewing?>(null); private set
+
+    /** @param folder with the copy, null when it is the file itself */
+    private suspend fun showIncoming(file: File, folder: File?, uri: String?) {
+        val still = documents.current()
+        incoming = folder
+        if (uri != null) documents.origins[file] = uri
+        val next = try {
+            val around = if (folder != null) listOf(file) else withContext(Dispatchers.IO) {
+                file.parentFile?.listFiles().orEmpty().filter { ensureActive(); it.isFile && (hidden || !it.isHidden || it == file) }.sortedWith(compareBy(Storage.natural) { it.name }).ifEmpty { listOf(file) }
+            }
+            viewOf(file, around, folder, uri)
+        } catch (e: Throwable) {
+            if (folder != null) withContext(NonCancellable + Dispatchers.IO) { folder.deleteRecursively() }
+            throw e
+        }
+        if (!still()) {
+            (next as? Document)?.pages?.close()
+            throw CancellationException()
+        }
+        if (next == null) return
+        stopViewing()
+        inside = null
+        cancelPicking()
+        tools.close()
+        about = false
+        viewing = next
+        visiting = next
+    }
+
+    private suspend fun viewOf(file: File, around: List<File>, folder: File?, uri: String? = null): Viewing? = when {
+        readable(file.name) -> Reading(Shown(file), file, folder, uri = uri)
+        playable(file.name) -> playback(Shown(file), file, folder, files = around)
+        Preview.isPicture(file.name) -> {
+            val pictures = around.filter { Preview.isPicture(it.name) && !it.isDirectory }.ifEmpty { listOf(file) }
+            Pictures(pictures.map(::Shown), pictures.indexOf(file).coerceAtLeast(0), folder)
+        }
+        Preview.isPdf(file.name) -> document(Shown(file), file, folder)
+        else -> page(Shown(file), file, folder)
+    }
+
+    /** A copy from another app goes away with its page, unless it is kept. */
+    internal fun borrowed(item: Shown) = item.file?.startsWith(app.cacheDir) == true
+    internal fun keep(item: Shown) {
+        val file = item.file ?: return
+        val home = Storage.downloads
+        work(R.string.saving, into = home) {
+            checkPlace(home)
+            val part = temporary(home)
+            try {
+                val target = withContext(Dispatchers.IO) {
+                    documents.checkSpace(home, file.length())
+                    part.mkdirs()
+                    val made = part.resolve("file")
+                    file.inputStream().use { input -> made.outputStream().use { output ->
+                        val bytes = ByteArray(1 shl 18)
+                        while (true) { ensureActive(); val n = input.read(bytes); if (n < 0) break; output.write(bytes, 0, n) }
+                    } }
+                    Storage.free(home, Storage.safe(file.name)).also { java.nio.file.Files.move(made.toPath(), it.toPath()) }
+                }
+                media.added(target)
+                message = app.getString(R.string.saved, Storage.place(app, target))
+            } finally { discard(part, false) }
+        }
     }
 
     /** Files another app shared: an archive opens, the rest is to be compressed. */
@@ -839,7 +904,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     fun saveUtf8() {
         val page = viewing as? Page ?: return
         if (page.text.broken) { message = app.getString(R.string.text_broken); return }
-        val home = if (page.item.entry != null) archive?.home else page.file.parentFile
+        val home = if (page.item.entry != null) archive?.home else if (borrowed(page.item)) Storage.downloads else page.file.parentFile
         if (home == null) return
         work(R.string.saving, into = home) {
             checkPlace(home)
@@ -967,7 +1032,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun shareShown(item: Shown) {
-        item.file?.let { shareSelected(listOf(it)); return }
+        item.file?.takeUnless { borrowed(item) && playable(item.name) }?.let { shareSelected(listOf(it)); return }
         if (playable(item.name)) {
             // The archive at this path may no longer be the one we played.
             val view = viewing as? Playback ?: return
@@ -996,6 +1061,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         documents.leave()
         val closed = viewing ?: return
         viewing = null
+        visiting = null
         if (closed is Pictures && archive == null && result == null && comparison == null)
             selected = visibleSelection(selected, active.search?.info ?: active.page.info, choosing)
         if (closed is Document) viewModelScope.launch { closed.pages.close() }
@@ -1046,7 +1112,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     private fun show(file: File): Boolean = if (file.appFile()) false else try {
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Storage.shareable(app, file), Storage.mime(file.name))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val target = if (readable(file.name)) Intent.createChooser(intent, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+        val target = if (Preview.shows(file.name)) Intent.createChooser(intent, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
             arrayOf(android.content.ComponentName(app, MainActivity::class.java))) else intent
         app.startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true

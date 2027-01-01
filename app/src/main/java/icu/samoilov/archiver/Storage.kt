@@ -299,7 +299,7 @@ object Storage {
                     cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(cursor::getString)
                 }
             sizes += bytes
-            if (viewType != null) readingName(incomingName(raw), viewType.ifBlank { context.contentResolver.getType(uri) })
+            if (viewType != null) (viewType.ifBlank { context.contentResolver.getType(uri) }).let { viewName(readingName(incomingName(raw), it), it, ::extensionOf) }
             else if (into != null) incomingName(raw) else raw?.substringAfterLast('/')?.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file"
         }
         val free = (into ?: context.cacheDir).usableSpace

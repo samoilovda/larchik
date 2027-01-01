@@ -326,7 +326,7 @@ internal class Documents(private val app: Application, private val model: Archiv
         return pages
     }
 
-    private fun checkSpace(home: File, need: Long) {
+    internal fun checkSpace(home: File, need: Long) {
         val free = home.usableSpace
         if (free < need) throw ArchiveError(model.words(R.string.no_space, Storage.size(app, need), Storage.size(app, free)))
     }
@@ -409,9 +409,13 @@ internal class Documents(private val app: Application, private val model: Archiv
         return ArchiverModel.Document(item, pages, folder, file, key, page.coerceIn(0, pages.count - 1))
     }
 
+    /** Copies from other apps, and the links they came by: the same file comes again under another name in the cache. */
+    val origins = java.util.concurrent.ConcurrentHashMap<File, String>()
+
     private fun positionKey(item: ArchiverModel.Shown, file: File, open: ArchiverModel.OpenArchive?): String? {
         val chain = generateSequence(open) { it.outer }.toList()
         return when {
+            origins.containsKey(file) -> JSONArray(listOf(origins[file], file.length())).toString()
             item.file != null -> JSONArray(listOf(file.path, file.length(), file.lastModified())).toString()
             item.entry?.encrypted == true || chain.any { it.content.password != null || it.content.entries.any { entry -> entry.encrypted } } -> null
             else -> chain.lastOrNull()?.source?.let {

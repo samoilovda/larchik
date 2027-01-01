@@ -59,6 +59,7 @@ internal fun Actions(model: ArchiverModel, item: ArchiverModel.Shown, more: @Com
     Tool(Icons.Outlined.Share, stringResource(R.string.share)) { model.shareShown(item) }
     // A file of the phone is where it should be already.
     item.entry?.let { entry -> Tool(Icons.Outlined.SaveAlt, stringResource(R.string.extract_shown)) { model.extractShown(entry) } }
+    if (model.borrowed(item)) Tool(Icons.Outlined.SaveAlt, stringResource(R.string.keep_file)) { model.keep(item) }
     More {
         more()
         item(R.string.open_outside, Icons.AutoMirrored.Outlined.OpenInNew) { model.openOutside(item) }

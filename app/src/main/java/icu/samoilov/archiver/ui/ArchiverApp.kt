@@ -35,7 +35,11 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         LaunchedEffect(model.message) { model.message?.let { snackbar.showSnackbar(it); model.message = null } }
         BackHandler(enabled = handleBack(model.canGoBack, model.busy != null, Build.VERSION.SDK_INT)) {
             when {
-                model.busy == null -> model.back(both)
+                model.busy == null -> {
+                    val visit = model.visiting != null && model.visiting === model.viewing && model.documents.book == null
+                    model.back(both)
+                    if (visit && model.viewing == null) leave()
+                }
                 !model.canGoBack -> leave()
                 model.busy == R.string.opening -> model.cancel()
             }
