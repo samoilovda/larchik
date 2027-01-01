@@ -67,6 +67,21 @@ The button at the top switches between the list, the detailed list and a grid of
 
 **What takes room** in the folder menu counts folders and shows the largest files. **Find duplicates** compares files byte by byte. You mark the extra ones yourself, one of each group always stays, and the rest go to the trash. Select several files and choose **Rename** to change their names together: replace text, add to the beginning or the end, number them or use the date. The new names are shown before anything happens, and the old ones can be brought back from the same screen. If renaming is interrupted, Larchik brings the old names back at the next start.
 
+## Tools
+
+What is needed now and then is on the **Tools** screen, in the menu of a folder and of selected files.
+
+- **X-ray** tells the format by the contents, not by the name, and points out what deserves a look: a program posing as a document, scripts in a PDF, macros, the place a photo was taken, the permissions and the signer of an APK. It is no antivirus: nothing found does not mean the file is safe.
+- **Search inside files**: words in texts, Word, Excel and PowerPoint documents, books, and inside archives. PDFs are searched on Android 15 and newer. A match opens at its line.
+- **Tidy up** proposes archives already unpacked beside them (size and CRC32 of every file are compared), APKs of installed apps, sets with a part missing and old unfinished downloads. Everything goes to the trash and comes back with one button.
+- **Protect from damage** makes a `.par2` file beside. A damaged or lost file is restored from it into a new folder. Tap the `.par2` to check the files.
+- **Save what is left** looks for familiar files in a broken archive or image by their contents.
+- **Sum up the log** shows which errors repeat and, for two logs, what has changed.
+
+**Make a parcel** in the menu of selected files removes the place and details from photos, writes a text across them, fits a size, and makes a PDF, a ZIP or a 7z with a password and in pieces. The settings can be kept as a recipe, without the password. Videos, RAW photos and documents keep their details, and the screen says so.
+
+Other apps can take a file straight out of an archive: the system window for choosing files has a **Larchik** section. Files with a password are not shown there.
+
 ## Sound, video and smaller photos
 
 Open a recording or video in a folder, search results or an archive. Sound continues with the next track in the same folder, in list order. Press **Space** to pause or play, **← / →** to jump 10 seconds, **Ctrl+← / →** to change files and **Esc** to go back. Tap a video to show or hide the controls. Double-tap either side to jump 10 seconds. Larchik remembers your place in files longer than ten minutes, except in protected archives.
