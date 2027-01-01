@@ -25,7 +25,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import icu.samoilov.archiver.*
 import icu.samoilov.archiver.R
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 
 @Composable
@@ -184,7 +186,10 @@ private fun Controls(p: Player, modifier: Modifier) {
                     if (view.items.size > 1) Tool(Icons.Outlined.Shuffle, stringResource(R.string.player_shuffle), checked = view.shuffled) { Sound.shuffle() }
                     val again = stringResource(when (view.repeat) { Sound.Repeat.Off -> R.string.repeat_off; Sound.Repeat.All -> R.string.repeat_all; Sound.Repeat.One -> R.string.repeat_one })
                     Tool(if (view.repeat == Sound.Repeat.One) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat, again, checked = view.repeat != Sound.Repeat.Off) { Sound.repeat() }
-                    if (view.top != null) Tool(Icons.Outlined.AccountTree, stringResource(R.string.player_deep), checked = view.deep) { Sound.deep() }
+                    val inner by key(view.top) { produceState(view.deep) {
+                        value = withContext(Dispatchers.IO) { view.top?.listFiles { it -> it.isDirectory && !it.name.startsWith(".") }?.isNotEmpty() == true }
+                    } }
+                    if (view.top != null && (inner || view.deep)) Tool(Icons.Outlined.AccountTree, stringResource(R.string.player_deep), checked = view.deep) { Sound.deep() }
                 }
                 Sleep()
             }
