@@ -1,8 +1,9 @@
 //! Writes received files. Nothing here follows or makes a link, and no name leads out of the folder.
 //!
-//! A file is written as `.larchik-link-…` in the folder of received files and moved to its name when it is whole. Android's
-//! shared storage has neither hard links nor a rename that refuses to replace. There the name is taken first with an empty
-//! file of our own, and that one is replaced. So that a kill in between leaves no empty file, the name is noted before.
+//! A file is written as `.larchik-link-…` in the folder of received files and moved to its name when it is whole,
+//! with a rename that refuses to replace. The shared storage of Android 11 has no such rename and no hard links. There the name
+//! is taken first with an empty file of our own, and that one is replaced. So that a kill in between leaves no empty file, the
+//! name is noted before.
 
 use crate::names::numbered;
 use std::collections::HashMap;

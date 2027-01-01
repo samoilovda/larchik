@@ -145,7 +145,7 @@ pub fn rename_in(from: &File, old: &str, to: &File, new: &str) -> io::Result<()>
 }
 
 /// As `rename_in`, and an error when something of the new name is there. `Unsupported` where the file system cannot promise
-/// it: on Android's shared storage, and on some memory sticks.
+/// it: on the shared storage of Android 11 (16 can), and on some memory sticks.
 pub fn rename_new(from: &File, old: &str, to: &File, new: &str) -> io::Result<()> {
     #[cfg(feature = "test")]
     if std::env::var("LARCHIK_LINK_TEST").is_ok_and(|limits| limits.contains("norename=1")) {

@@ -229,7 +229,7 @@ def parcels_do_not_share_the_same_room(rig):
 
 
 def a_kill_leaves_no_empty_file(rig, rounds=25):
-    """Where the name has to be taken before the file can get it, as on Android."""
+    """Where the name has to be taken before the file can get it, as on Android 11."""
     for i in range(1500):
         rig.file(f"many/{i}", b"full")
     seen = 0
