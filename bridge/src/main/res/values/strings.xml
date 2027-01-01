@@ -45,7 +45,7 @@
     <string name="keep_open">Keep this screen open until the end.</string>
     <string name="reading">Reading the files…</string>
     <string name="sent">Sent to %1$s: %2$s</string>
-    <string name="sent_part">The transfer to %1$s broke off. Sent %2$d of %3$d.</string>
+    <string name="sent_part">Not all files reached %1$s: %2$d of %3$d were sent.</string>
     <string name="refused">%1$s declined.</string>
     <string name="busy">%1$s is busy with another transfer. Try again later.</string>
     <string name="locked">%1$s asks for a PIN. Bridge cannot enter it: turn the PIN off in LocalSend there.</string>
@@ -65,6 +65,12 @@
     <string name="too_many">At most %1$d files at a time. Pack them into an archive first.</string>
     <string name="no_key">Android could not create a key, so there is nothing to encrypt with. Bridge does not work here.</string>
     <string name="more">and %1$d more</string>
+    <string name="sent_some">Sent to %1$s: %2$d of %3$d. The other device did not take the rest.</string>
+    <string name="took_none">%1$s answered that there is nothing to transfer. No files were sent.</string>
+    <string name="failed">%1$s could not take the files. There may be too little space on it.</string>
+    <string name="too_often">%1$s takes no more requests for now. Reopen the app there and try again.</string>
+    <string name="stranger_later">The transfer stopped: another device began to answer instead of %1$s. Sent before that: %2$d of %3$d.</string>
+    <string name="queued">The new files can be sent after this transfer.</string>
     <plurals name="files">
         <item quantity="one">%d file</item>
         <item quantity="other">%d files</item>

@@ -8,7 +8,7 @@ Larchik has no internet permission on purpose. Everything that touches the netwo
 
 - **Only while its screen is open.** Leaving the screen stops the server and any transfer, and the app says so.
 - **Receiving**: every request shows who asks, the file names and the total size, and waits for Accept. Files go to `Download/Larchik`. A taken name gets a number. Whole files stay if a transfer breaks off, unfinished ones are removed.
-- **Sending**: share files to Bridge from any app, or use it from Larchik's tools. Pick a device from the list.
+- **Sending**: share files to Bridge from any app, or use it from Larchik's tools. Pick a device from the list. The other side may take only some of the files, and Bridge says how many. Files shared during a transfer wait for its end.
 - **Finding devices**: Bridge announces itself every four seconds, and others answer over HTTPS. Hearing the announcements of others takes a multicast permission that Bridge does not have, so it may not see a device that does not answer. Then search the whole network or type the address.
 
 ## For Larchik and other callers
@@ -20,7 +20,8 @@ Start the activity with `icu.samoilov.archiver.addon.FILES`, or `ACTION_SEND` / 
 - The connection is encrypted. When sending, the certificate has to match the fingerprint the device announced, or nothing is sent.
 - The server listens on private IPv4 addresses of local networks only, and not on mobile data or a VPN. Others are turned away.
 - After Accept the sender can write only the files it named, no longer than announced, from the same address, each with its own token. Names are cleaned, lengths, counts and times are bounded, and a SHA-256 is checked when there is one.
-- A device declined three times is not asked about again until the screen is reopened.
+- After three requests in a row without a yes (declined, called off, unanswered or too big) an address gets no further ones on the screen until it is reopened.
+- A device that says it uses encryption but gives no usable fingerprint is not listed. An announcement cannot turn a listed encrypted device into an unencrypted one.
 
 ## What it does not protect from
 

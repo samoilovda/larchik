@@ -6,6 +6,7 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLSocket
@@ -30,11 +31,13 @@ internal class Client(private val identity: Identity, private val clock: Schedul
 
     /**
      * [within] bounds the whole call, for the short ones nobody watches. Our own certificate goes along when asked for,
-     * so that another Bridge can tell who it is.
+     * so that another Bridge can tell who it is. An encrypted peer without a fingerprint is refused: any certificate would do.
+     * Only a [first] meeting, where the user named the address, goes without.
      */
-    fun call(peer: Peer, path: String, line: Line = Line(), wait: Int = 10_000, connect: Int = 5000, within: Long? = null, length: Long = 0, type: String = "application/json", body: (OutputStream) -> Unit = {}): Answer {
+    fun call(peer: Peer, path: String, line: Line = Line(), wait: Int = 10_000, connect: Int = 5000, within: Long? = null, first: Boolean = false, length: Long = 0, type: String = "application/json", body: (OutputStream) -> Unit = {}): Answer {
         if (!allowed(peer.address)) throw IOException("not a local address")
-        val end = within?.let { clock.schedule({ line.close() }, it, TimeUnit.MILLISECONDS) }
+        if (peer.device.secure && peer.device.fingerprint.isEmpty() && !first) throw IOException("no fingerprint")
+        val end = try { within?.let { clock.schedule({ line.close() }, it, TimeUnit.MILLISECONDS) } } catch (_: RejectedExecutionException) { throw IOException("closed") }
         val raw = Socket()
         try {
             line.hold(raw)
@@ -64,14 +67,14 @@ internal class Client(private val identity: Identity, private val clock: Schedul
         } finally { end?.cancel(false); quietly(raw) }
     }
 
-    fun post(peer: Peer, path: String, json: Any?, line: Line = Line(), wait: Int = 10_000, connect: Int = 5000, within: Long? = null): Answer {
+    fun post(peer: Peer, path: String, json: Any?, line: Line = Line(), wait: Int = 10_000, connect: Int = 5000, within: Long? = null, first: Boolean = false): Answer {
         val body = json?.let { Json.write(it).toByteArray() } ?: ByteArray(0)
-        return call(peer, API + path, line, wait, connect, within, body.size.toLong()) { it.write(body) }
+        return call(peer, API + path, line, wait, connect, within, first, body.size.toLong()) { it.write(body) }
     }
 
-    /** Says hello and learns who is there. With a fingerprint unknown before, the one in the answer is taken from the certificate, not from the words. */
-    fun meet(me: Device, peer: Peer, connect: Int = 3000): Peer? = try {
-        val answer = post(peer, "/register", me.json(), wait = 4000, connect = connect, within = 6000)
+    /** Says hello and learns who is there. At a [first] meeting the fingerprint is not known before; it is always taken from the certificate, not from the words. */
+    fun meet(me: Device, peer: Peer, connect: Int = 3000, first: Boolean = false): Peer? = try {
+        val answer = post(peer, "/register", me.json(), wait = 4000, connect = connect, within = 6000, first = first)
         if (answer.code != 200) null else Device.read(Json.read(answer.text)).let { told ->
             Peer(peer.address, told.copy(fingerprint = answer.shown ?: told.fingerprint, port = peer.device.port, secure = peer.device.secure))
         }

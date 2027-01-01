@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import icu.samoilov.archiver.bridge.net.Offer
 import icu.samoilov.archiver.bridge.net.Peer
+import icu.samoilov.archiver.bridge.net.key
 import icu.samoilov.archiver.bridge.net.safeText
 import icu.samoilov.archiver.bridge.net.shortCode
 import kotlinx.coroutines.delay
@@ -163,7 +164,7 @@ private fun Send(model: BridgeModel, leave: () -> Unit) {
         if (model.status == Status.NoNetwork) item("none") { Panel { Heading(stringResource(R.string.no_network)); Quiet(stringResource(R.string.no_network_text)) } }
         else if (model.status == Status.NoKey) item("none") { Quiet(stringResource(R.string.no_key)) }
         else {
-            items(model.peers, { "${it.peer.address.hostAddress} ${it.peer.device.fingerprint}" }) { seen ->
+            items(model.peers, { it.peer.key }) { seen ->
                 PeerCard(model, seen.peer, !model.reading) { if (seen.peer.device.secure) model.send(seen.peer) else plain = seen.peer }
             }
             item("looking") { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(12.dp)); Quiet(stringResource(R.string.looking)) } }
@@ -259,6 +260,7 @@ private fun Progress(model: BridgeModel, going: Going) {
     // Going back would close the window and with it the connection. That takes the button.
     BackHandler { android.widget.Toast.makeText(context, R.string.finish_first, android.widget.Toast.LENGTH_SHORT).show() }
     Frame(stringResource(R.string.app_name), null, { OutlinedButton(model::cancel, Modifier.fillMaxWidth()) { Text(stringResource(R.string.cancel)) } }) {
+        message(model)
         item { Heading(stringResource(if (!going.out) R.string.receiving else if (going.accepted) R.string.sending else R.string.waiting, going.peer), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         item {
             Panel {
@@ -269,6 +271,7 @@ private fun Progress(model: BridgeModel, going: Going) {
                 }
             }
         }
+        if (model.queued) item { Quiet(stringResource(R.string.queued)) }
         item { Quiet(stringResource(R.string.keep_open)) }
     }
 }

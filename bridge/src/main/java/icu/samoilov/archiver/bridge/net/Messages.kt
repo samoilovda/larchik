@@ -22,7 +22,7 @@ internal data class Device(val alias: String, val model: String?, val type: Stri
             val print = (map["fingerprint"] as? String).orEmpty()
             return Device(safeText((map["alias"] as? String).orEmpty()).ifEmpty { "?" }, (map["deviceModel"] as? String)?.let { safeText(it, 40) }?.ifEmpty { null },
                 (map["deviceType"] as? String)?.takeIf { it in setOf("mobile", "desktop", "web", "headless", "server") },
-                if (secure) normal(print) else print.filter { it.isLetterOrDigit() || it in "-_" }.take(64), port.toInt(), secure)
+                normal(print).ifEmpty { if (secure) "" else print.filter { it.isLetterOrDigit() || it in "-_" }.take(64) }, port.toInt(), secure)
         }
     }
 }

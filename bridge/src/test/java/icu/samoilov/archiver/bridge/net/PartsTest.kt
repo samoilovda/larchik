@@ -64,4 +64,26 @@ class PartsTest {
             """"1":{"fileName":"a","size":${Long.MAX_VALUE}},"2":{"fileName":"b","size":1}""", """"1":{"fileName":"a","size":99999999999999999999}""", (1..4).joinToString { """"$it":{"fileName":"a","size":1}""" }))
             assertThrows(bad.take(60), Json.Bad::class.java) { read(bad) }
     }
+
+    @Test fun aDeviceIsListedOnce() {
+        val print = "ab".repeat(32)
+        fun seen(stays: Boolean = false, port: Int = PORT, secure: Boolean = true, by: String = print, host: Int = 2) = Seen(Peer(InetAddress.getByName("10.0.0.$host"), Device("a", null, null, by, port, secure)), 0, stays)
+        fun List<Seen>.keys() = map { it.peer.key }
+        // Found on one port by itself, then typed with another: the same device.
+        val typed = listOf(seen(host = 3), seen()).with(seen(true, port = 1234), first = true)
+        assertEquals(2, typed.size)
+        assertEquals(1234, typed[0].peer.device.port)
+        assertEquals(2, typed.with(seen(true, port = 1234), first = true).keys().toSet().size)
+        assertTrue("an announcement does not make it leave", typed.with(seen())[0].stays)
+        // A new certificate at a typed address takes the place of the old one.
+        assertEquals(listOf("cd".repeat(32)), listOf(seen()).with(seen(true, by = "cd".repeat(32)), first = true).map { it.peer.device.fingerprint })
+        // Encryption is not given up because a datagram says so, however it writes the fingerprint.
+        val plain = Device.read(mapOf("fingerprint" to print.uppercase(), "protocol" to "http"))
+        assertEquals(print, plain.fingerprint)
+        assertTrue(listOf(seen()).with(Seen(Peer(InetAddress.getByName("10.0.0.2"), plain), 9, false)).single().run { peer.device.secure && at == 0L })
+        assertEquals(2, listOf(seen()).with(seen(true, secure = false, by = "x"), first = true).size)
+        val full = (1..60).fold(emptyList<Seen>()) { list, i -> list.with(seen(by = "$i", secure = false)) }
+        assertEquals(50, full.size)
+        assertEquals(51, full.with(seen(true, host = 3), first = true).size)
+    }
 }
