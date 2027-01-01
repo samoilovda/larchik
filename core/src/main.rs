@@ -8,6 +8,7 @@
 //! archiver-core create TARGET LEVEL SIZE   stdin: password, then a path on each line
 //!     Level 0 only stores. SIZE cuts the archive into TARGET.001, TARGET.002 and so on, 0 does not.
 //! archiver-core grep LIMIT             stdin: the words to find, then a path on each line; see grep.rs
+//! archiver-core logs FILE [OLD]        what a log says in short, compared with an older one; see logs.rs
 //!
 //! The app names the files itself: it knows the encodings, this program only reports the bytes.
 //! See `proto.rs` for the output and the exit codes.
@@ -17,6 +18,7 @@ mod create;
 mod docs;
 mod find;
 mod grep;
+mod logs;
 mod out;
 mod parallel;
 mod proto;
@@ -98,7 +100,11 @@ fn run() -> Result<bool, Fail> {
             let limit = limit.parse().map_err(|_| Fail::Broken("bad limit".into()))?;
             grep::run(limit, &input.password, &input.lines)
         }
-        _ => Err(Fail::Broken("usage: archiver-core list|extract|test|create|revise|grep".into())),
+        ["logs", file, ref old @ ..] if old.len() <= 1 => {
+            logs::run(Path::new(file), old.first().map(Path::new))?;
+            Ok(true)
+        }
+        _ => Err(Fail::Broken("usage: archiver-core list|extract|test|create|revise|grep|logs".into())),
     }
 }
 
