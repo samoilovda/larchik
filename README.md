@@ -82,6 +82,17 @@ What is needed now and then is on the **Tools** screen, in the menu of a folder 
 
 Other apps can take a file straight out of an archive: the system window for choosing files has a **Larchik** section. Files with a password are not shown there.
 
+**HTML** in a parcel puts up to 40 MB of files into one page with a password. It opens in a browser, without Larchik and without a network. Send the password separately: whoever can change the page on its way can change its code too. An iPhone may only show a preview, without the field for the password.
+
+**Go on reading on another device**, in the menu of a book on the shelf, carries pages and bookmarks over in a small file. The books are not in it: the other device knows them by name and size.
+
+## Addons
+
+They are separate APKs. Larchik accepts only those signed with its own key and lists them under Tools and About.
+
+- **Larchik Safe** (`safe/`): an encrypted `.larchik` file and snapshots of folders. The addon has no permissions, it is a program that Larchik runs. A later snapshot takes room only for what is new. The format is in [docs/safe-format.md](docs/safe-format.md). The safe is on trial: an independent review found no way to break it, but do not keep an only copy of anything in it. A forgotten password cannot be recovered.
+- **Bridge** (`bridge/`): sends files over Wi-Fi and speaks the LocalSend protocol. Only it has the internet permission. It works while its screen is open and takes nothing without a tap. What it does and does not protect from is in [bridge/README.md](bridge/README.md).
+
 ## Sound, video and smaller photos
 
 Open a recording or video in a folder, search results or an archive. Sound continues with the next track in the same folder, in list order. Press **Space** to pause or play, **← / →** to jump 10 seconds, **Ctrl+← / →** to change files and **Esc** to go back. Tap a video to show or hide the controls. Double-tap either side to jump 10 seconds. Larchik remembers your place in files longer than ten minutes, except in protected archives.
@@ -125,6 +136,7 @@ With nothing selected, actions use the item under the cursor. Right-click for ac
 | Rust core | `core/` | reads 7z, ZIP and tar, creates 7z and ZIP |
 | 7-Zip 26.07 | `third_party/7zip`, changed by `native/patches` | reads everything else, RAR included |
 | PDF | `pdf/` | reads, combines and stamps pages |
+| Addons | `safe/`, `bridge/`, `Addons.kt` | the engine of the safe and sending over Wi-Fi, each an APK of its own |
 | The app | `app/` | Kotlin and Jetpack Compose: screens, encodings, files, work in the background |
 
 Both cores are separate programs, so an archive that breaks one does not take the app down. The Rust core makes no links and writes nothing outside the target folder.
@@ -137,7 +149,7 @@ You need the Android SDK with NDK 28.2.13676358, JDK 25, and Rust from rustup wi
 git clone --recurse-submodules https://github.com/samoilovda/larchik && cd larchik
 ```
 ```bash
-native/build-7zz.sh && native/build-core.sh && native/build-docs.sh && ./gradlew assembleRelease
+native/build-7zz.sh && native/build-core.sh && native/build-docs.sh && native/build-safe.sh && ./gradlew assembleRelease
 ```
 
 The APK is signed with your debug key, so it does not install over the one from the releases.

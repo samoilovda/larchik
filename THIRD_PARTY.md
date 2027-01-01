@@ -11,7 +11,7 @@ Larchik's own code is under the [MIT licence](LICENSE). These parts are not:
 | [lopdf](https://github.com/J-F-Liu/lopdf) 0.48, used by the separate PDF program | `pdf/Cargo.lock` | MIT |
 | Other Rust crates, Kotlin, AndroidX, Jetpack Compose, Material Icons | fetched when building | MIT, Apache 2.0, BSD, zlib and the like |
 
-The full texts are in [licenses.txt](app/src/main/assets/licenses.txt), and the app shows them under "About".
+The full texts are in [licenses.txt](app/src/main/assets/licenses.txt), and the app shows them under "About". Those of the addon Safe are in [its own file](safe/src/main/assets/licenses.txt) inside its APK. Bridge has nothing beyond Kotlin, AndroidX, Jetpack Compose and Material Icons.
 
 **The unRAR restriction.** The code of the RAR decoder may not be used to develop a RAR (WinRAR) compatible archiver. Larchik only unpacks RAR.
 
