@@ -59,7 +59,7 @@ pub fn create(target: &Path, level: u32, size: u64, password: &str, sources: &[S
 
 /// Files of one name from different folders all stay: report.pdf, report (2).pdf. Phones and Windows
 /// take Report.pdf for the same name.
-fn own_name(name: &str, folder: bool, taken: &mut HashSet<String>) -> String {
+pub fn own_name(name: &str, folder: bool, taken: &mut HashSet<String>) -> String {
     let (stem, extension) = match name.rfind('.') {
         Some(at) if at > 0 && !folder => name.split_at(at),
         _ => (name, ""),

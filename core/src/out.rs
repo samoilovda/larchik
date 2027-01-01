@@ -45,6 +45,11 @@ impl Out {
         })
     }
 
+    /// For who learns the entries on the way.
+    pub fn want(&mut self, index: usize, name: String) {
+        self.wanted.insert(index, name);
+    }
+
     pub fn only_tests(&self) -> bool {
         self.root.is_none()
     }
