@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,7 +53,7 @@ internal fun PaintScreen(model: ArchiverModel, p: Painting, snackbar: @Composabl
     var color by remember { mutableStateOf(Color.Black) }
     val picture by produceState<Result<ImageBitmap>?>(null, p) { value = withContext(Dispatchers.IO) { Preview.picture(p.file) }?.let { Result.success(it) } ?: Result.failure(Exception()) }
     Scaffold(topBar = {
-        TopAppBar(title = { Text(stringResource(R.string.paint), maxLines = 1) },
+        TopAppBar(title = { Text(stringResource(R.string.paint_title), maxLines = 1) },
             navigationIcon = { Tool(Icons.Outlined.Close, stringResource(R.string.cancel)) { model.back() } },
             actions = {
                 IconButton(p::undo, enabled = p.changed) { Icon(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.doc_undo)) }
@@ -85,9 +86,11 @@ internal fun PaintScreen(model: ArchiverModel, p: Painting, snackbar: @Composabl
 
 /** One finger draws, two bring closer and move. */
 @Composable
-private fun Board(p: Painting, image: ImageBitmap, tool: Kind, color: Color) = BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp)) {
+private fun Board(p: Painting, image: ImageBitmap, tool: Kind, color: Color) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val room = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
-    val fit = minOf(room.width / image.width, room.height / image.height)
+    // The handles of the frame need some room around the picture.
+    val around = with(LocalDensity.current) { 32.dp.toPx() }
+    val fit = minOf((room.width - around) / image.width, (room.height - around) / image.height).coerceAtLeast(.01f)
     var zoom by remember { mutableFloatStateOf(1f) }
     var shift by remember { mutableStateOf(Offset.Zero) }
     var drawing by remember { mutableStateOf<List<Offset>>(emptyList()) }

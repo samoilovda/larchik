@@ -286,6 +286,8 @@ private fun Scroll(model: ArchiverModel, view: ArchiverModel.Document, look: Pdf
         ready(Turner(view.pages.count, { page(reading()) }, { to, down ->
             scope.launch {
                 val index = sheetOf(to, spread)
+                // What has been found may stand aside of a page brought closer.
+                if (view.searching) { zoom = 1f; left = 0f }
                 list.scrollToItem(index)
                 if (down > 0) {
                     val size = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size ?: 0
