@@ -100,8 +100,8 @@
     </plurals>
     <string name="change_zip">Crear una copia con cambios</string>
     <string name="end_changes">Terminar de editar</string>
-    <string name="drop_question">¿Descartar los cambios?</string>
-    <string name="drop_changes">Descartar</string>
+    <string name="drop_question">¿Salir sin guardar?</string>
+    <string name="drop_changes">Salir</string>
     <string name="changed_name">%1$s (modificado)</string>
     <string name="add_files">Añadir archivos</string>
     <string name="save_copy">Guardar la copia</string>
