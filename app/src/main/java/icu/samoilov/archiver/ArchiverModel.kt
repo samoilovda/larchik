@@ -251,7 +251,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     init {
         if (!settings.contains("hidden")) settings.edit().putBoolean("hidden", folders.hidden).apply()
-        WorkService.onCancel = ::cancel
+        WorkService.onCancel = { if (busy != null) cancel() else link.cancel() }
         Sound.start(app)
         Shelf.start(app)
         // A receiving activity can outlive our process. Keep its folder through startup and tidy().

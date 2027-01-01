@@ -106,7 +106,8 @@ class WorkService : Service() {
         }
 
         fun stop(context: Context) {
-            beside?.let { start(context, it); return }
+            // The service stays as it is, and Android would not let a hidden app start it again.
+            beside?.let { title = it; shown = -1; if (running) progress(context, 0) else start(context, it); return }
             wanted = false
             // Stopped between startForegroundService and startForeground, it would crash the app: then it stops itself.
             if (running) context.stopService(Intent(context, WorkService::class.java))

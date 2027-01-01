@@ -164,7 +164,7 @@ internal class Link(private val app: Application, private val model: ArchiverMod
         writer.execute { try { old.outputStream.close() } catch (_: IOException) {} }
     }
 
-    fun close() { stop(); writer.shutdown() }
+    fun close() { stop(); WorkService.also(app, null); writer.shutdown() }
 
     private fun say(vararg fields: String) {
         val to = process ?: return
@@ -175,6 +175,7 @@ internal class Link(private val app: Application, private val model: ArchiverMod
     private fun take(line: String) {
         val (next, news) = near.take(line)
         near = next
+        if (model.busy == null) near.parcels.firstOrNull { it.bytes > 0 }?.let { WorkService.progress(app, (it.done * 100 / it.bytes).toInt().coerceIn(0, 100)) }
         when (news) {
             is Near.News.Kept -> model.media.added(File(news.path))
             is Near.News.End -> { model.message = describe(news); if (!news.parcel.out && news.done > 0) model.changed() }
@@ -230,6 +231,7 @@ internal class Link(private val app: Application, private val model: ArchiverMod
         say(if (yes) "accept" else "decline", offer.id)
         near = near.copy(offers = near.offers.filter { it.id != offer.id })
     }
+    fun cancel() = near.parcels.forEach(::cancel)
     fun cancel(parcel: Near.Parcel) = say("cancel", parcel.id)
     fun scan() = say("scan")
     fun find(address: String) = say("find", address.trim())

@@ -59,10 +59,10 @@ private fun icon(peer: Near.Peer) = if (peer.mobile) Icons.Outlined.PhoneAndroid
 internal fun LinkScreen(model: ArchiverModel, tool: LinkView, snackbar: @Composable () -> Unit) {
     val link = model.link
     val near = link.near
-    val context = LocalContext.current
     var typing by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf<Near.Peer?>(null) }
+    val bad = stringResource(R.string.bad_name)
     val ready = near.status == Near.Status.Ready
     Scaffold(
         topBar = {
@@ -128,7 +128,7 @@ internal fun LinkScreen(model: ArchiverModel, tool: LinkView, snackbar: @Composa
             }
         }
     }
-    if (naming) NameDialog(R.string.link_name, link.name, { naming = false }) { if (it.isBlank()) context.getString(R.string.bad_name) else { link.name(it); null } }
+    if (naming) NameDialog(R.string.link_name, link.name, { naming = false }) { if (it.isBlank()) bad else { link.name(it); null } }
     if (typing) Typing({ typing = false }, link::find)
     leaving?.let { peer ->
         AlertDialog(
