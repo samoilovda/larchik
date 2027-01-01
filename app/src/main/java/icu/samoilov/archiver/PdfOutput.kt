@@ -9,10 +9,9 @@ import icu.samoilov.archiver.scan.SheetSize
 import java.io.File
 import kotlin.math.roundToInt
 
-internal fun File.renderer(): PdfRenderer {
-    val fd = ParcelFileDescriptor.open(this, ParcelFileDescriptor.MODE_READ_ONLY)
-    return try { PdfRenderer(fd) } catch (e: Throwable) { fd.close(); throw e }
-}
+internal fun File.renderer() = ParcelFileDescriptor.open(this, ParcelFileDescriptor.MODE_READ_ONLY).renderer()
+
+internal fun ParcelFileDescriptor.renderer() = try { PdfRenderer(this) } catch (e: Throwable) { close(); throw e }
 
 internal fun PdfRenderer.Page.render(size: SheetSize): Bitmap {
     val bitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)

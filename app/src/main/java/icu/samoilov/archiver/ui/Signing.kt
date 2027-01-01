@@ -75,23 +75,24 @@ internal fun ColumnScope.Signing(model: ArchiverModel, b: Book) {
             }
         }
     }
-    Box(Modifier.weight(1f).fillMaxWidth().padding(8.dp), Alignment.Center) {
-        when (mode) {
-            R.string.doc_draw -> DrawInk(lines, color)
-            R.string.doc_type -> Text(text, Modifier.background(Color.White).padding(12.dp), color, maxLines = 1,
-                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(10.sp, 48.sp))
-            else -> source?.let { Image(it.asImageBitmap(), stringResource(mode), Modifier.fillMaxSize().background(Color.White)) }
+    EditorBody({ area ->
+        Box(area.padding(8.dp), Alignment.Center) {
+            when (mode) {
+                R.string.doc_draw -> DrawInk(lines, color)
+                R.string.doc_type -> Text(text, Modifier.background(Color.White).padding(12.dp), color, maxLines = 1,
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(10.sp, 48.sp))
+                else -> source?.let { Image(it.asImageBitmap(), stringResource(mode), Modifier.fillMaxSize().background(Color.White)) }
+            }
         }
-    }
-    Bottom {
-        Strip {
+    }) { side ->
+        Strip(side) {
             if (mode == R.string.doc_draw) {
                 Tool(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.doc_undo)) { if (lines.isNotEmpty()) lines.removeAt(lines.lastIndex) }
                 Action(R.string.doc_clear) { lines.clear() }
             }
-            FilterChip(!blue, { blue = false }, { Text(stringResource(R.string.doc_black)) })
+            FilterChip(!blue, { blue = false }, { Text(stringResource(R.string.doc_black)) }, Modifier.heightIn(min = 48.dp))
             Spacer(Modifier.width(6.dp))
-            FilterChip(blue, { blue = true }, { Text(stringResource(R.string.doc_blue)) })
+            FilterChip(blue, { blue = true }, { Text(stringResource(R.string.doc_blue)) }, Modifier.heightIn(min = 48.dp))
             if (saved == null) Row(Modifier.heightIn(min = 48.dp).clickable { keep = !keep }.semantics { selected = keep }, verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(keep, null, Modifier.padding(8.dp))
                 Text(stringResource(R.string.doc_remember))
@@ -176,21 +177,22 @@ private fun ColumnScope.Placement(model: ArchiverModel, b: Book, view: ArchiverM
         if (mark == null) Tool(Icons.Outlined.Add, stringResource(R.string.doc_place)) { add() }
         else Tool(Icons.Outlined.DeleteOutline, stringResource(R.string.doc_delete_ink)) { marks.remove(n) }
     }
-    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color.DarkGray), Alignment.Center) {
-        val w = constraints.maxWidth
-        val h = constraints.maxHeight
-        val page by key(index, w, h) { produceState<ImageBitmap?>(null) { value = view.pages.page(index, w, h, 1f) } }
-        page?.let { image ->
-            val ratio = minOf(maxWidth / image.width, maxHeight / image.height)
-            val width = image.width * ratio
-            val height = image.height * ratio
-            Box(Modifier.size(width, height)) {
-                Image(image, stringResource(R.string.page, n), Modifier.fillMaxSize())
-                if (mark != null) key(n) { Stamp(ink.asImageBitmap(), mark) { marks[n] = it } }
+    EditorBody({ area ->
+        BoxWithConstraints(area.background(Color.DarkGray), Alignment.Center) {
+            val w = constraints.maxWidth
+            val h = constraints.maxHeight
+            val page by key(index, w, h) { produceState<ImageBitmap?>(null) { value = view.pages.page(index, w, h, 1f) } }
+            page?.let { image ->
+                val ratio = minOf(maxWidth / image.width, maxHeight / image.height)
+                val width = image.width * ratio
+                val height = image.height * ratio
+                Box(Modifier.size(width, height)) {
+                    Image(image, stringResource(R.string.page, n), Modifier.fillMaxSize())
+                    if (mark != null) key(n) { Stamp(ink.asImageBitmap(), mark) { marks[n] = it } }
+                }
             }
         }
-    }
-    Bottom {
+    }) { _ ->
         if (mark != null) Text(stringResource(R.string.doc_resize), style = MaterialTheme.typography.bodySmall)
         Button({ saving = true }, Modifier.fillMaxWidth(), enabled = marks.isNotEmpty()) { Text(stringResource(R.string.doc_save)) }
     }

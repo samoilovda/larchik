@@ -151,9 +151,14 @@ pub fn extract(file: File, password: &str, out: &mut Out) -> Result<(), Fail> {
     files.sort_by_key(|&(_, _, encrypted, ..)| !encrypted);
     let locked = files.iter().filter(|(_, _, encrypted, ..)| *encrypted).count();
     let mut key_works = locked == 0;
+    // AES checks two bytes of the password before the data: one wrong password in 65536 gets through for a file.
+    let (mut damaged, mut refused) = (false, false);
     for (tried, (index, modified, encrypted, aes, size)) in files.into_iter().enumerate() {
-        if tried == locked && !key_works {
-            return Err(Fail::Password);
+        if tried == locked {
+            key_works |= damaged && !refused;
+            if !key_works {
+                return Err(Fail::Password);
+            }
         }
         let options = ZipReadOptions::new().password(Some(password.as_bytes()));
         let why = match archive.by_index_with_options(index, options) {
@@ -164,15 +169,17 @@ pub fn extract(file: File, password: &str, out: &mut Out) -> Result<(), Fail> {
                 }
                 Err(Miss::Stop(fail)) => return Err(fail),
                 Err(Miss::Read(error)) => {
-                    // AES checks the password before the data. The old encryption lets one wrong
-                    // password in 256 through, and then the data is noise.
-                    key_works |= encrypted && aes;
+                    // The old encryption lets one wrong password in 256 through, and then the data is noise.
+                    damaged |= encrypted && aes;
                     error.to_string()
                 }
             },
-            Err(error) => error.to_string(),
+            Err(error) => {
+                refused |= encrypted;
+                error.to_string()
+            }
         };
         out.problem(index, &why);
     }
-    if key_works { Ok(()) } else { Err(Fail::Password) }
+    if key_works || damaged && !refused { Ok(()) } else { Err(Fail::Password) }
 }
