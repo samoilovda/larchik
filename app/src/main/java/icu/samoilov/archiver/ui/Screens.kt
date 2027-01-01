@@ -673,6 +673,15 @@ fun AboutScreen(copy: (String) -> Unit, back: () -> Unit) {
                     }
                     Icon(Icons.Outlined.ContentCopy, null)
                 }
+                Text(stringResource(R.string.settings), Modifier.padding(start = 16.dp, top = 16.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                var music by remember { mutableStateOf(icu.samoilov.archiver.Music.shown(context)) }
+                Row(Modifier.fillMaxWidth().toggleable(music, role = Role.Switch) { music = it; icu.samoilov.archiver.Music.show(context, it) }.padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                        Text(stringResource(R.string.music_switch))
+                        Text(stringResource(R.string.music_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(music, null)
+                }
                 Text(stringResource(R.string.addons), Modifier.padding(start = 16.dp, top = 16.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 if (addons?.isEmpty() == true) Text(stringResource(R.string.addons_none), Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 for (addon in addons.orEmpty()) ListItem({ Text(addon.label) }, supportingContent = { Text(listOfNotNull(addon.version, addon.about).joinToString(" · ")) })

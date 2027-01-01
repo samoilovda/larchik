@@ -68,7 +68,7 @@
     <string name="detailed">Подробный список</string>
     <string name="choose">Выбрать %1$s</string>
     <string name="locked">Закрыт паролем</string>
-    <string name="about">О приложении</string>
+    <string name="about">Настройки и о приложении</string>
     <string name="version">Версия %1$s. Разрешения на интернет нет: наружу ничего не уходит.</string>
     <string name="licenses">Компоненты и лицензии</string>
     <string name="names_title">Как читать имена файлов</string>

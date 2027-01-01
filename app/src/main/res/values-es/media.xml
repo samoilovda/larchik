@@ -87,4 +87,8 @@
     <string name="kilohertz">%1$d kHz</string>
     <string name="decibels">%1$s dB</string>
     <string name="tone_kept">El ajuste se guarda para este dispositivo. Los demás tienen el suyo y se activa solo.</string>
+    <string name="settings">Ajustes</string>
+    <string name="music_icon">Música</string>
+    <string name="music_switch">Icono «Música» entre las aplicaciones</string>
+    <string name="music_hint">Abre el reproductor directamente, en la última pista. Es el mismo Larchik, no otra aplicación.</string>
 </resources>

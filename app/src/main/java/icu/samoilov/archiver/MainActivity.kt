@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
 
     private fun take(intent: Intent) {
         when (intent.action) {
+            "icu.samoilov.archiver.MUSIC" -> model.showing.openMusic()
+            Intent.ACTION_MAIN -> if (intent.component?.className == Music.NAME) model.showing.openMusic() else model.showing.leaveMusic()
             "icu.samoilov.archiver.DOWNLOADS" -> model.shortcut(Storage.downloads)
             "icu.samoilov.archiver.TRASH" -> model.shortcut(trash = true)
             "icu.samoilov.archiver.COMPRESS" -> model.shortcut(choose = true)

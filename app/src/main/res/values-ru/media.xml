@@ -89,4 +89,8 @@
     <string name="kilohertz">%1$d кГц</string>
     <string name="decibels">%1$s дБ</string>
     <string name="tone_kept">Настройка запомнится для этого устройства. У других она своя и включится сама.</string>
+    <string name="settings">Настройки</string>
+    <string name="music_icon">Музыка</string>
+    <string name="music_switch">Значок «Музыка» среди приложений</string>
+    <string name="music_hint">Открывает плеер сразу, на последнем треке. Это тот же Ларчик, а не второе приложение.</string>
 </resources>

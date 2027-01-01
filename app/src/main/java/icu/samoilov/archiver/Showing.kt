@@ -82,6 +82,30 @@ internal class Showing(private val app: Application, private val model: Archiver
         }
     }
 
+    /**
+     * By the icon for music: what sounds now, or what was listened to last, or the folder for music from its beginning.
+     * It stays silent until it is asked to play. Going back leads out of the app, as from what another app has sent.
+     */
+    internal fun openMusic() {
+        if (unfinishedEdit()) return
+        val shown = model.viewing
+        if (model.busy == null && shown is Playback && shown.folder == null && !shown.video && shown === Sound.view) { visiting = shown; model.about = false; model.tools.close(); return }
+        model.shortcut(model.lastFolder)
+        model.viewModelScope.launch {
+            val now = Sound.view?.takeIf { it.folder == null && !it.video }
+            val view = now ?: Sound.recalled()?.let { playback(it.top, it.deep, it.file, it.position) }
+                ?: playback(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), true)
+            if (!model.folders.hasAccess || model.busy != null || model.viewing != null) return@launch
+            if (view == null) { model.message = app.getString(R.string.no_music); return@launch }
+            if (view !== Sound.view) view.play = false
+            model.viewing = view
+            visiting = view
+        }
+    }
+
+    /** By the icon of Larchik itself: whoever has come by the other one wants the files now. The music plays on. */
+    internal fun leaveMusic() { if (model.viewing is Playback && visiting === model.viewing && (model.viewing as Playback).folder == null) stopViewing() }
+
     /** The folder for music with all its folders, at random, from where it was left. */
     internal fun playMusic() {
         val music = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)

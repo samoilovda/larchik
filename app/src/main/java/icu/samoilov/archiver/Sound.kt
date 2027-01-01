@@ -75,6 +75,10 @@ internal object Sound {
     private var crossed: Player? = null
     private var crossing = false
 
+    /** Reads what [last] was. */
+    private var recall: Job? = null
+    suspend fun recalled(): Last? { recall?.join(); return last }
+
     fun start(context: Context) {
         if (::app.isInitialized) return
         app = context.applicationContext
@@ -84,7 +88,7 @@ internal object Sound {
         val file = settings.getString("file", null)?.let(::File) ?: return
         val top = settings.getString("top", null)?.let(::File) ?: return
         val found = Last(file, top, settings.getBoolean("deep", false), settings.getInt("position", 0))
-        process.launch { if (withContext(Dispatchers.IO) { file.isFile } && player == null) last = found }
+        recall = process.launch { if (withContext(Dispatchers.IO) { file.isFile } && player == null) last = found }
     }
 
     /** Starts [view], in place of what sounded before. */
