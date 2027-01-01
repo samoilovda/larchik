@@ -55,4 +55,5 @@
     <string name="paint_brush_hint">Pinta lo que quieres ocultar. Con dos dedos, más cerca.</string>
     <string name="print">Imprimir</string>
     <string name="paint_title">Editar</string>
+    <string name="finish_edit">Primero guarda los cambios o sal sin guardar.</string>
 </resources>

@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -58,6 +59,9 @@ internal fun decodePhoto(file: File, most: Long = MOST): Bitmap = ImageDecoder.d
     if (all > most) sqrt(most.toDouble() / all).let { decoder.setTargetSize((w * it).toInt().coerceAtLeast(1), (h * it).toInt().coerceAtLeast(1)) }
 }
 
+/** An HDR photo carries a second, smaller picture of how bright it is: what is painted over would still be seen in it. */
+private fun Bitmap.plain() { if (Build.VERSION.SDK_INT >= 34) gainmap = null }
+
 /** The dots below the paint are replaced, not hidden: there is nothing to uncover in the new file. */
 private fun Bitmap.cover(covers: List<Cover>) {
     val canvas = Canvas(this)
@@ -104,11 +108,13 @@ internal fun ArchiverModel.savePainting(p: Painting) {
                 val lossless = whole.hasAlpha() || !p.file.name.substringAfterLast('.').lowercase().let { it == "jpg" || it == "jpeg" || it == "heic" || it == "heif" }
                 try {
                     ensureActive()
+                    whole.plain()
                     whole.cover(state.covers)
                     val (l, t, r, b) = dots(state.crop, whole.width, whole.height)
                     val out = Bitmap.createBitmap(whole, l, t, r - l, b - t)
                     try {
                         ensureActive()
+                        out.plain()
                         val done = made.outputStream().use { out.compress(if (lossless) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 95, it) }
                         if (!done) throw IOException()
                     } finally { if (out !== whole) out.recycle() }

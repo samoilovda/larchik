@@ -123,7 +123,12 @@ class PdfPages private constructor(private val renderer: PdfRenderer, private va
     }
 
     /** How far down its page something is, as a fraction. */
-    internal fun down(hit: PdfMatch): Float = (hit.boxes.firstOrNull()?.top ?: 0f) / (sizes[hit.page]?.second ?: return 0f)
+    internal suspend fun down(hit: PdfMatch): Float = turn.withLock {
+        val top = hit.boxes.firstOrNull()?.top ?: return 0f
+        if (closed) 0f else withContext(Dispatchers.IO) {
+            try { top / (sizes[hit.page] ?: opened(hit.page) { sizes[hit.page]!! }).second } catch (_: Exception) { 0f }
+        }
+    }
 
     suspend fun close() = withContext(NonCancellable + Dispatchers.IO) {
         turn.withLock {

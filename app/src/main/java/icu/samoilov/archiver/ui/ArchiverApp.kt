@@ -91,8 +91,8 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
                     model.about -> AboutScreen(model.actions::copy) { model.about = false }
                     picker != null -> PickerScreen(model, picker, host)
                     tool != null -> ToolScreen(model, tool, host)
-                    viewing is ArchiverModel.Pictures -> PicturesScreen(model, viewing, host)
-                    viewing is ArchiverModel.Document -> DocumentScreen(model, viewing, host)
+                    viewing is ArchiverModel.Pictures -> key(viewing) { PicturesScreen(model, viewing, host) }
+                    viewing is ArchiverModel.Document -> key(viewing) { DocumentScreen(model, viewing, host) }
                     viewing is Playback -> key(viewing) { PlayerScreen(model, viewing, host) }
                     viewing is Reading -> key(viewing) { ReadingScreen(model, viewing, host) }
                     viewing is ArchiverModel.Page -> PageScreen(model, viewing, host)

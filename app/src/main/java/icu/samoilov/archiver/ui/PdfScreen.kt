@@ -99,6 +99,7 @@ internal fun DocumentScreen(model: ArchiverModel, view: ArchiverModel.Document, 
     var page by remember { mutableIntStateOf(view.page) }
     var turner by remember { mutableStateOf<Turner?>(null) }
     val count = view.pages.count
+    val scope = rememberCoroutineScope()
     DisposableEffect(turner) {
         keys.pager = turner
         onDispose { keys.pager = null }
@@ -137,7 +138,8 @@ internal fun DocumentScreen(model: ArchiverModel, view: ArchiverModel.Document, 
             val spread = if (maxWidth > maxHeight) look.spread else Spread.Off
             val sheets = remember(spread) { sheets(count, spread) }
             val arrive = { now: Int -> page = now }
-            key(look.scroll, spread, turns) {
+            // Another width or other margins make other heights: the place is found anew.
+            key(look.scroll, spread, turns, look.crop, constraints.maxWidth) {
                 if (look.scroll) Scroll(model, view, look, sheets, spread, turns, { bars = !bars }, bars, arrive) { turner = it }
                 else Leafing(model, view, look, sheets, spread, turns, { bars = !bars }, arrive) { turner = it }
             }
@@ -145,7 +147,7 @@ internal fun DocumentScreen(model: ArchiverModel, view: ArchiverModel.Document, 
         }
         if (bars || view.searching) LarchikTheme(isSystemInDarkTheme() || look.night) { Surface {
             Box(Modifier.navigationBarsPadding().imePadding()) {
-                if (Build.VERSION.SDK_INT >= 35 && view.searching) PdfSearch(model, view) { turner?.go(it.page, view.pages.down(it)) }
+                if (Build.VERSION.SDK_INT >= 35 && view.searching) PdfSearch(model, view) { scope.launch { turner?.go(it.page, view.pages.down(it)) } }
                 else Strip {
                     Tool(Icons.AutoMirrored.Outlined.List, stringResource(R.string.contents_marks)) { contents = true }
                     Tool(Icons.Outlined.ChromeReaderMode, stringResource(R.string.pdf_look)) { looks = true }
@@ -253,11 +255,14 @@ private fun Scroll(model: ArchiverModel, view: ArchiverModel.Document, look: Pdf
     var zoom by remember { mutableFloatStateOf(1f) }
     var settled by remember { mutableFloatStateOf(1f) }
     var left by remember { mutableFloatStateOf(0f) }
+    var tallest by remember { mutableFloatStateOf(usual) }
     LaunchedEffect(zoom) { delay(250); settled = zoom }
     val scope = rememberCoroutineScope()
 
     fun bring(by: Float, at: Offset, pan: Offset = Offset.Zero) {
-        val next = (zoom * by).coerceIn(1f, 6f)
+        // Compose cannot hold a page that is both very wide and very tall.
+        val most = if (tallest > 7f) (8000f / width).coerceIn(1f, 6f) else 6f
+        val next = (zoom * by).coerceIn(1f, most)
         val ratio = next / zoom
         zoom = next
         // What is between the fingers stays between them.
@@ -277,9 +282,12 @@ private fun Scroll(model: ArchiverModel, view: ArchiverModel.Document, look: Pdf
     LaunchedEffect(list) {
         snapshotFlow { Triple(reading(), list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) }.collectLatest { (at, top, offset) ->
             arrive(page(at))
-            delay(300)
             val size = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == top }?.size ?: return@collectLatest
-            model.documents.rememberPage(view, page(at), page(top), offset.toFloat() / size.coerceAtLeast(1))
+            view.page = page(at)
+            view.top = page(top)
+            view.down = offset.toFloat() / size.coerceAtLeast(1)
+            delay(300)
+            model.documents.rememberPage(view, view.page, view.top, view.down)
         }
     }
     DisposableEffect(list) {
@@ -289,10 +297,12 @@ private fun Scroll(model: ArchiverModel, view: ArchiverModel.Document, look: Pdf
                 // What has been found may stand aside of a page brought closer.
                 if (view.searching) { zoom = 1f; left = 0f }
                 list.scrollToItem(index)
-                if (down > 0) {
+                val slot = if (turns == 0 && down > 0) view.pages.sheet(sheets[index], look.crop)?.slots?.firstOrNull { it.page == to } else null
+                if (slot != null) {
+                    val part = ((down - slot.crop.top) / (slot.crop.bottom - slot.crop.top)).coerceIn(0f, 1f)
                     val size = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size ?: 0
                     // A little of what stands before is left in sight.
-                    list.scrollToItem(index, (down * size - height * .12f).roundToInt().coerceAtLeast(0))
+                    list.scrollToItem(index, (part * size - height * .12f).roundToInt().coerceAtLeast(0))
                 }
             }
         }) { command ->
@@ -347,7 +357,12 @@ private fun Scroll(model: ArchiverModel, view: ArchiverModel.Document, look: Pdf
             items(sheets.size) { index ->
                 val sheet by produceState(if (index == sheetOf(view.top, spread)) known else null, look.crop) { value = Result.success(view.pages.sheet(sheets[index], look.crop)) }
                 val shape = sheet?.getOrNull()?.shape() ?: usual
-                Box(Modifier.fillMaxWidth().aspectRatio(1 / shape).background(if (look.night) Color(0xff141414) else Color(0xffe6e6e6)), Alignment.Center) {
+                LaunchedEffect(shape) { if (shape > tallest) tallest = shape }
+                Box(Modifier.layout { inner, room ->
+                    val high = (room.maxWidth * shape).roundToInt().coerceIn(1, if (room.maxWidth > 8000) 60_000 else 250_000)
+                    val placed = inner.measure(Constraints.fixed(room.maxWidth, high))
+                    layout(room.maxWidth, high) { placed.place(0, 0) }
+                }.background(if (look.night) Color(0xff141414) else Color(0xffe6e6e6)), Alignment.Center) {
                     sheet?.let { Sheet(view, it.getOrNull(), ((if (side) width * shape else width.toFloat()) * settled).roundToInt(), look.night, turns, page(index)) }
                 }
             }

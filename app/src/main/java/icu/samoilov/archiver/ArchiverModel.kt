@@ -696,7 +696,17 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     internal fun openRestored(file: File) = active.open(file, if (file.startsWith(app.cacheDir)) Storage.downloads else file.parentFile ?: root, null, null)
 
-    fun openUri(uri: Uri, type: String? = null) = work(R.string.opening) {
+    /** What another app sends must not sweep away a drawing or pages not saved yet. */
+    private fun unfinishedEdit(): Boolean {
+        val book = documents.book
+        val open = painting?.changed == true || book != null && (book.list.canUndo || book.scan && book.list.pages.isNotEmpty() || book.hasInk)
+        if (open) error = app.getString(R.string.finish_edit)
+        return open
+    }
+
+    fun openUri(uri: Uri, type: String? = null) { if (!unfinishedEdit()) openIncoming(uri, type) }
+
+    private fun openIncoming(uri: Uri, type: String?) = work(R.string.opening) {
         val still = documents.current()
         val search = inside
         search?.finish()
@@ -793,7 +803,9 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     /** Files another app shared: an archive opens, the rest is to be compressed. */
     fun receive(uris: List<Uri>) = receive(uris, compress = false)
 
-    internal fun receive(uris: List<Uri>, compress: Boolean) = work(R.string.opening) {
+    internal fun receive(uris: List<Uri>, compress: Boolean) { if (!unfinishedEdit()) takeIn(uris, compress) }
+
+    private fun takeIn(uris: List<Uri>, compress: Boolean) = work(R.string.opening) {
         val (plan, sources) = copyIn(uris, compress)
         creating = null
         cancelPicking()
@@ -1072,8 +1084,14 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The copy stays after its page is closed, for as long as the other app may read it. */
+    private fun lend(item: Shown) {
+        val folder = viewing?.folder ?: return
+        if (borrowed(item) && sharedTracks.add(folder)) rememberShares()
+    }
+
     fun shareShown(item: Shown) {
-        item.file?.takeUnless { borrowed(item) && playable(item.name) }?.let { shareSelected(listOf(it)); return }
+        item.file?.takeUnless { borrowed(item) && playable(item.name) }?.let { lend(item); shareSelected(listOf(it)); return }
         if (playable(item.name)) {
             // The archive at this path may no longer be the one we played.
             val view = viewing as? Playback ?: return
@@ -1110,10 +1128,10 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         if (closed is Document) viewModelScope.launch { closed.pages.close() }
         val folder = closed.folder ?: return
         // A recipient may still be reading after the player and the archive close.
-        if (closed is Playback && folder in sharedTracks) {
-            val last = closed.source
+        if (folder in sharedTracks) {
+            val last = (closed as? Playback)?.source
             viewModelScope.launch {
-                if (last !in closed.shared) withContext(Dispatchers.IO) { last.delete() }
+                if (last != null && last !in closed.shared) withContext(Dispatchers.IO) { last.delete() }
                 // Nobody was chosen, or the one who was has finished.
                 if (!stillShared(folder)) {
                     sharedTracks -= folder
@@ -1129,6 +1147,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     fun openOutside(item: Shown) {
         item.entry?.let { openOutside(it); return }
+        lend(item)
         if (item.file?.let(::show) == false) message = app.getString(R.string.no_app)
     }
 

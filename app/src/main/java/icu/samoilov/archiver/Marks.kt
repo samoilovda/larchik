@@ -64,7 +64,7 @@ internal object Shelf {
     /** One look at the first page is not reading yet. */
     fun put(item: Item) {
         val known = items.any { it.file == item.file }
-        if (!known && (item.percent == 0 && item.page == 0 || item.pages != null && item.pages < SHORT)) return
+        if (!known && (if (item.pages == null) item.percent == 0 else item.page == 0 || item.pages < SHORT)) return
         write((listOf(item) + items.filter { it.file != item.file }).take(MOST))
     }
 

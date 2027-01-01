@@ -33,6 +33,7 @@ import java.text.NumberFormat
 @Composable
 internal fun PlayerScreen(model: ArchiverModel, view: Playback, snackbar: @Composable () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var taken by remember { mutableStateOf(false) }
     LaunchedEffect(view, lifecycle) {
         // After a long pause behind other apps there may be no player any more.
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -42,6 +43,7 @@ internal fun PlayerScreen(model: ArchiverModel, view: Playback, snackbar: @Compo
             }
             view.origin = model.documents.origins[view.source]
             Sound.take(view)
+            taken = true
         }
     }
     DisposableEffect(view, lifecycle) {
@@ -52,7 +54,15 @@ internal fun PlayerScreen(model: ArchiverModel, view: Playback, snackbar: @Compo
         onDispose { lifecycle.removeObserver(observer) }
     }
     val p = Sound.player?.takeIf { it.view === view }
-    if (p == null) Surface(Modifier.fillMaxSize(), color = if (view.video) Color.Black else MaterialTheme.colorScheme.surface) {}
+    if (p == null) Surface(Modifier.fillMaxSize(), color = if (view.video) Color.Black else MaterialTheme.colorScheme.surface) {
+        // Closed from the shade while this screen was open.
+        if (taken) Column {
+            Bar(view.item.name, { model.back() })
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                FilledIconButton({ view.play = true; Sound.take(view) }, Modifier.size(56.dp)) { Icon(Icons.Outlined.PlayArrow, stringResource(R.string.player_play)) }
+            }
+        }
+    }
     else key(p) { PlayerScreen(model, view, p, snackbar) }
 }
 

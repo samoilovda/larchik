@@ -56,4 +56,5 @@
     <string name="paint_brush_hint">Закрась пальцем то, что скрыть. Двумя пальцами — ближе.</string>
     <string name="print">Напечатать</string>
     <string name="paint_title">Правка</string>
+    <string name="finish_edit">Сначала сохрани правку или выйди из неё.</string>
 </resources>

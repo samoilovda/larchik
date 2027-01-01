@@ -33,8 +33,8 @@ internal class Playback(items: List<Shown>, start: Int, file: File, override val
     var auto = false
     var archive: ArchiverModel.OpenArchive? = null
     var origin: String? = null
-    /** Takes the next one out of the archive. */
-    var fromArchive: ((Int) -> Unit)? = null
+    /** Takes the next one out of the archive. False when the app is busy with something else. */
+    var fromArchive: ((Int) -> Boolean)? = null
 
     /** What goes [step] after the one at [from], null at the end. */
     fun next(from: Int, step: Int): Int? = following(from, step, items.size, order, repeat == Sound.Repeat.All)
@@ -110,12 +110,12 @@ internal suspend fun playback(top: File, deep: Boolean, first: File? = null, pos
     view
 }
 
-internal fun ArchiverModel.skip(view: Playback, step: Int, password: String? = archive?.content?.password) {
-    if (viewing !== view || view.changing || busy != null) return
+internal fun ArchiverModel.skip(view: Playback, step: Int, password: String? = archive?.content?.password): Boolean {
+    if (viewing !== view || view.changing || busy != null) return false
     val current = documents.current()
-    val open = archive ?: return
-    val folder = view.folder ?: return
-    val retry = { key: String -> skip(view, step, key) }
+    val open = archive ?: return false
+    val folder = view.folder ?: return false
+    val retry = { key: String -> skip(view, step, key); Unit }
     view.changing = true
     work(R.string.opening, retry, finish = { view.changing = false; Sound.moved(view) }) {
         var index = view.at
@@ -138,4 +138,5 @@ internal fun ArchiverModel.skip(view: Playback, step: Int, password: String? = a
             return@work
         }
     }
+    return true
 }

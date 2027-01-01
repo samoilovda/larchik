@@ -103,6 +103,9 @@ internal object Sound {
         SoundService.stop(app)
     }
 
+    /** Put out by the person: it is not to start by itself when the screen comes back. */
+    private fun silence() { val old = view; stop(); old?.play = false }
+
     /** The bar with what sounds is put away for good. */
     fun forget() {
         stop()
@@ -170,7 +173,12 @@ internal object Sound {
         leave?.pause()
         view.play = true
         view.auto = ended
-        view.fromArchive?.let { it(step); return }
+        view.fromArchive?.let {
+            if (it(step)) return
+            view.play = false
+            if (ended) changed() else leave?.play()
+            return
+        }
         view.changing = true
         changed()
         process.launch {
@@ -270,7 +278,7 @@ internal object Sound {
     private object Buttons : MediaSession.Callback() {
         override fun onPlay() { player?.play() }
         override fun onPause() { player?.pause() }
-        override fun onStop() = stop()
+        override fun onStop() = silence()
         override fun onSkipToNext() = skip(1)
         override fun onSkipToPrevious() = skip(-1)
         override fun onSeekTo(pos: Long) { player?.seek(pos.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()) }
@@ -304,7 +312,7 @@ internal object Sound {
             TOGGLE -> player?.toggle()
             NEXT -> skip(1)
             PREVIOUS -> skip(-1)
-            CLOSE -> stop()
+            CLOSE -> silence()
         }
     }
 
