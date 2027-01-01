@@ -37,7 +37,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         BackHandler(enabled = handleBack(model.canGoBack, model.busy != null, Build.VERSION.SDK_INT)) {
             when {
                 model.busy == null -> {
-                    val visit = model.visiting != null && model.visiting === model.viewing && model.documents.book == null
+                    val visit = model.painting == null && model.visiting != null && model.visiting === model.viewing && model.documents.book == null
                     model.back(both)
                     if (visit && model.viewing == null) leave()
                 }
@@ -65,6 +65,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         val keys = remember { Keys() }
         val screen = when {
             book != null -> Screen.Editor
+            model.painting != null -> Screen.Blocked
             tool != null || model.about || picker != null || model.choosing -> Screen.Blocked
             viewing is ArchiverModel.Pictures -> Screen.Pictures
             viewing is ArchiverModel.Document -> if (viewing.searching) Screen.Blocked else Screen.Pdf
@@ -86,6 +87,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
                 .keyboard(model, keys, model.panels.visible(both).size == 2, screen)) {
                 when {
                     book != null -> key(book) { DocumentEditor(model, book) }
+                    model.painting != null -> model.painting?.let { key(it) { PaintScreen(model, it, host) } }
                     model.about -> AboutScreen(model.actions::copy) { model.about = false }
                     picker != null -> PickerScreen(model, picker, host)
                     tool != null -> ToolScreen(model, tool, host)

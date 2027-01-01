@@ -45,4 +45,14 @@
     <string name="close_player">Закрыть проигрыватель</string>
     <string name="play_folder">Слушать папку</string>
     <string name="no_sounds">Здесь нет музыки и записей</string>
+    <string name="paint">Обрезать и закрасить</string>
+    <string name="paint_suffix">(правка)</string>
+    <string name="paint_crop">Обрезать</string>
+    <string name="paint_patch">Закрасить прямоугольником</string>
+    <string name="paint_brush">Закрасить кистью</string>
+    <string name="paint_white">Белый</string>
+    <string name="paint_crop_hint">Тяни рамку за края. Двумя пальцами — ближе.</string>
+    <string name="paint_patch_hint">Проведи по тому, что скрыть. Двумя пальцами — ближе.</string>
+    <string name="paint_brush_hint">Закрась пальцем то, что скрыть. Двумя пальцами — ближе.</string>
+    <string name="print">Напечатать</string>
 </resources>

@@ -8,10 +8,7 @@ import android.graphics.ImageDecoder
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,7 +28,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +37,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
 import icu.samoilov.archiver.ArchiverModel
+import icu.samoilov.archiver.Bookmark
+import icu.samoilov.archiver.Marks
 import icu.samoilov.archiver.Preview
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Reading
@@ -182,12 +180,19 @@ private fun BookScreen(model: ArchiverModel, view: Reading, book: Book, outline:
             else page.highlight(null, 0)
         }
         LaunchedEffect(page) {
-            snapshotFlow { page.place }.collectLatest { delay(400); model.documents.rememberBook(key, it.saved) }
+            snapshotFlow { page.place }.collectLatest {
+                delay(400)
+                model.documents.rememberBook(key, it.saved)
+                model.documents.shelve(view.item, book.title.ifBlank { view.item.name }, outline.percent(it))
+            }
         }
         DisposableEffect(page) { onDispose { model.documents.rememberBook(key, page.place.saved) } }
     }
     val css = look.style()
     val title = book.title.ifBlank { view.item.name }
+    val context = LocalContext.current
+    val marks = remember(key) { Marks(context, key) }
+    val progress = stringResource(R.string.read_progress)
     Scaffold(Modifier.imePadding(), topBar = {
         if (query != null) {
             LaunchedEffect(Unit) { focus.requestFocus() }
@@ -212,7 +217,19 @@ private fun BookScreen(model: ArchiverModel, view: Reading, book: Book, outline:
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.read_progress, outline.percent(page?.place ?: start)), style = MaterialTheme.typography.bodySmall)
                 }
-                Tool(Icons.AutoMirrored.Outlined.List, stringResource(R.string.read_contents)) { contents = true }
+                if (marks.allowed && page != null) {
+                    val place = page.place
+                    // Nearly the same place is the same bookmark.
+                    val mark = marks.all.firstOrNull { Place.restore(it.place, book.parts.size).near(place) }
+                    Tool(if (mark == null) Icons.Outlined.BookmarkBorder else Icons.Outlined.Bookmark,
+                        stringResource(if (mark == null) R.string.mark_add else R.string.mark_remove), checked = mark != null) {
+                        if (mark != null) marks.remove(mark) else {
+                            val chapter = book.chapters.getOrNull(outline.chapter(page.address))?.title.orEmpty()
+                            marks.add(Bookmark(place.saved, listOf(progress.format(outline.percent(place)), chapter).filter { it.isNotBlank() }.joinToString(" · ")))
+                        }
+                    }
+                }
+                Tool(Icons.AutoMirrored.Outlined.List, stringResource(R.string.contents_marks)) { contents = true }
                 Tool(Icons.Outlined.Search, stringResource(R.string.text_find)) { find() }
                 More {
                     item(R.string.read_look, Icons.Outlined.TextFields) { appearance = true }
@@ -250,31 +267,15 @@ private fun BookScreen(model: ArchiverModel, view: Reading, book: Book, outline:
             }
         }
     }
-    if (contents && page != null) Contents(book, outline.chapter(page.address), { contents = false }) {
-        contents = false
-        page.go(it)
-    }
+    if (contents && page != null) ContentsSheet(
+        marks.all.map { mark ->
+            val to = Place.restore(mark.place, book.parts.size)
+            Line(mark.title, 0, null) { page.go(book.parts[to.part].address, to.fraction) } to { marks.remove(mark) }
+        },
+        book.chapters.map { Line(it.title, it.depth, null) { page.go(it.address) } }, outline.chapter(page.address)) { contents = false }
     if (appearance) AppearanceSheet(look, { appearance = false }) { appearance = false; apply(it) }
     outside?.let { BrowserQuestion(model, it) { outside = null } }
     image?.let { Picture(book, title, it) { image = null } }
-}
-
-@Composable
-private fun Contents(book: Book, current: Int, close: () -> Unit, go: (String) -> Unit) {
-    ModalBottomSheet(close) {
-        Text(stringResource(R.string.read_contents), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
-        LazyColumn(state = rememberLazyListState(current)) {
-            items(book.chapters.size) { i ->
-                val chapter = book.chapters[i]
-                Row(Modifier.fillMaxWidth().semantics { selected = current == i }.clickable { go(chapter.address) }
-                    .heightIn(min = 48.dp).padding(start = (16 + chapter.depth.coerceAtMost(8) * 12).dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    if (i == current) Icon(Icons.Outlined.Check, null, Modifier.padding(end = 8.dp))
-                    Text(chapter.title.ifBlank { (i + 1).toString() })
-                }
-            }
-        }
-    }
 }
 
 @Composable

@@ -25,4 +25,20 @@
     <string name="read_large">Документ слишком большой для просмотра.</string>
     <string name="read_depth">В документе слишком много уровней вложенности.</string>
     <string name="read_broken">Файл повреждён или записан не целиком.</string>
+    <string name="contents_marks">Оглавление и закладки</string>
+    <string name="marks">Закладки</string>
+    <string name="mark_add">Поставить закладку</string>
+    <string name="mark_remove">Убрать закладку</string>
+    <string name="no_contents">В этом файле нет оглавления</string>
+    <string name="pdf_look">Как показывать</string>
+    <string name="pdf_scroll">Лентой, по ширине экрана</string>
+    <string name="pdf_leaf">По одной странице</string>
+    <string name="pdf_crop">Обрезать поля</string>
+    <string name="pdf_night">Ночной вид</string>
+    <string name="pdf_wide">Когда экран повёрнут набок</string>
+    <string name="pdf_single">Одна страница</string>
+    <string name="pdf_pairs">Две страницы рядом</string>
+    <string name="pdf_cover">Две рядом, обложка отдельно</string>
+    <string name="shelf">Читаю</string>
+    <string name="shelf_remove">Убрать с полки</string>
 </resources>

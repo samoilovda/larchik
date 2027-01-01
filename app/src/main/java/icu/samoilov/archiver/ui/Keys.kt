@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -178,7 +177,7 @@ internal class Keys {
     var field: FocusRequester? = null
     var search: FocusRequester? = null
     var list: KeyList? = null
-    var pager: PagerState? = null
+    var pager: Turner? = null
     var text: ((Command) -> Unit)? = null
     var player: ((Command) -> Unit)? = null
     var findingText = false
@@ -407,7 +406,7 @@ private fun Keys.execute(model: ArchiverModel, action: Command, shift: Boolean, 
         if (screen == Screen.Text || screen == Screen.Reading && text != null) text?.invoke(action)
         else if (action == Command.Escape) back()
         else if (screen == Screen.Player) player?.invoke(action)
-        else pager?.let { it.requestScrollToPage(action.move(it.currentPage, it.pageCount - 1, 1)) }
+        else pager?.move?.invoke(action)
         return
     }
     val open = archive

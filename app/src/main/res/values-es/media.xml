@@ -44,4 +44,14 @@
     <string name="close_player">Cerrar el reproductor</string>
     <string name="play_folder">Escuchar la carpeta</string>
     <string name="no_sounds">Aquí no hay música ni grabaciones</string>
+    <string name="paint">Recortar y tapar</string>
+    <string name="paint_suffix">(editada)</string>
+    <string name="paint_crop">Recortar</string>
+    <string name="paint_patch">Tapar con un rectángulo</string>
+    <string name="paint_brush">Tapar con pincel</string>
+    <string name="paint_white">Blanco</string>
+    <string name="paint_crop_hint">Arrastra los bordes del marco. Con dos dedos, más cerca.</string>
+    <string name="paint_patch_hint">Pasa el dedo por lo que quieres ocultar. Con dos dedos, más cerca.</string>
+    <string name="paint_brush_hint">Pinta lo que quieres ocultar. Con dos dedos, más cerca.</string>
+    <string name="print">Imprimir</string>
 </resources>

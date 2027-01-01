@@ -4,7 +4,6 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -20,35 +19,19 @@ import icu.samoilov.archiver.PdfMatch
 import icu.samoilov.archiver.R
 import kotlinx.coroutines.*
 
-@Composable
-internal fun PdfTools(model: ArchiverModel, view: ArchiverModel.Document, pager: PagerState, bar: Boolean) {
-    LaunchedEffect(view, pager) {
-        snapshotFlow { pager.currentPage }.collect { model.documents.rememberPage(view, it) }
-    }
-    if (bar || view.searching) Surface {
-        if (Build.VERSION.SDK_INT >= 35 && view.searching) PdfSearch(model, view, pager)
-        else Strip {
-            Action(R.string.doc_pages) { model.documents.open(listOf(view.file)) }
-            Action(R.string.doc_sign) { model.documents.open(listOf(view.file), true) }
-            if (Build.VERSION.SDK_INT >= 35) Tool(Icons.Outlined.Search, stringResource(R.string.doc_find)) { view.searching = true }
-        }
-    }
-}
-
 @RequiresApi(35)
 @Composable
-private fun PdfSearch(model: ArchiverModel, view: ArchiverModel.Document, pager: PagerState) {
+internal fun PdfSearch(model: ArchiverModel, view: ArchiverModel.Document, go: (PdfMatch) -> Unit) {
     var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var index by remember { mutableIntStateOf(0) }
     val results = remember { mutableStateListOf<PdfMatch>() }
-    val scope = rememberCoroutineScope()
     fun show(i: Int) {
         if (results.isEmpty()) return
         index = i.mod(results.size)
         val hit = results[index]
         view.highlight = hit
-        scope.launch { pager.scrollToPage(hit.page) }
+        go(hit)
     }
     fun clear() {
         results.clear()

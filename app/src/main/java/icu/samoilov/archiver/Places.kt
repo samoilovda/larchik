@@ -32,18 +32,23 @@ internal object Places {
         return key to (key?.let { playback(context).getInt(it, 0) } ?: 0)
     }
 
+    /** A page and how far down it, in one number: the numbers of older versions are pages alone. */
+    fun pageMark(page: Int, down: Float) = page.coerceIn(0, 0xFFFFF) or ((down.coerceIn(0f, 1f) * 1000).toInt() shl 20)
+    fun markPage(mark: Int) = mark and 0xFFFFF
+    fun markDown(mark: Int) = ((mark ushr 20) / 1000f).coerceIn(0f, 1f)
+
     fun rememberTrack(context: Context, key: String?, duration: Int, position: Int) {
         val value = playbackPlace(duration, position) ?: return
         if (key != null) save(playback(context), key) { putInt(key, value) }
     }
 
-    fun save(store: SharedPreferences, key: String, write: SharedPreferences.Editor.() -> Unit) {
+    fun save(store: SharedPreferences, key: String, most: Int = 100, write: SharedPreferences.Editor.() -> Unit) {
         process.launch(queue) {
             val old = JSONArray(store.getString("order", "[]"))
             val keys = List(old.length()) { old.getString(it) } - key + key
             val edit = store.edit().apply(write)
-            keys.dropLast(100).forEach { edit.remove(it) }
-            edit.putString("order", JSONArray(keys.takeLast(100)).toString()).apply()
+            keys.dropLast(most).forEach { edit.remove(it) }
+            edit.putString("order", JSONArray(keys.takeLast(most)).toString()).apply()
         }
     }
 }

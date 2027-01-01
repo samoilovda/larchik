@@ -61,6 +61,16 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal var sums by mutableStateOf<Shown?>(null)
     internal var checked by mutableStateOf<List<Sums.Line>?>(null)
     internal val documents = Documents(app, this)
+    internal var painting by mutableStateOf<Painting?>(null)
+    internal fun app(): Application = app
+    internal fun dropPainting() { painting = null }
+    /** The new picture takes the place of the old one on the screen, to be looked at and sent. */
+    internal fun painted(file: File) {
+        painting = null
+        if (viewing !is Pictures) return
+        stopViewing()
+        viewing = Pictures(listOf(Shown(file)), 0, null)
+    }
     internal var lighter by mutableStateOf<List<File>?>(null)
     internal var inside get() = active.inside
         private set(value) { active.inside = value }
@@ -225,7 +235,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     class Page(val item: Shown, val file: File, val size: Long, val end: Boolean, val bytes: ByteArray, val text: Preview.Text, override val folder: File?) : Viewing {
         val whole get() = size <= bytes.size
     }
-    class Document(val item: Shown, val pages: PdfPages, override val folder: File?, val file: File, val key: String?, var page: Int) : Viewing {
+    class Document internal constructor(val item: Shown, val pages: PdfPages, override val folder: File?, val file: File, val key: String?, var page: Int, var down: Float, internal val marks: Marks) : Viewing {
+        var top = page
         val matches = mutableStateMapOf<Int, List<PdfMatch>>()
         var highlight by mutableStateOf<PdfMatch?>(null)
         var searching by mutableStateOf(false)
@@ -295,6 +306,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         if (!settings.contains("hidden")) settings.edit().putBoolean("hidden", hidden).apply()
         WorkService.onCancel = ::cancel
         Sound.start(app)
+        Shelf.start(app)
         // A receiving activity can outlive our process. Keep its folder through startup and tidy().
         val old = listOf(opened, received, app.cacheDir.resolve("tar")).flatMap { it.listFiles().orEmpty().toList() }.filterNot(installs::holds)
         val sent = settings.getStringSet("sharedTracks", null).orEmpty()
@@ -406,6 +418,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         hasAccess = Environment.isExternalStorageManager()
+        Shelf.refresh()
         devices?.cancel()
         devices = viewModelScope.launch {
             try {
@@ -511,7 +524,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     // --- walking around
 
-    internal val canGoBack get() = documents.book != null || comparison != null || sums != null || tools.open != null || adding != null || about || inside != null || picker != null || viewing != null || result != null ||
+    internal val canGoBack get() = documents.book != null || painting != null || comparison != null || sums != null || tools.open != null || adding != null || about || inside != null || picker != null || viewing != null || result != null ||
         archive != null || folder != null || selected.isNotEmpty() && busy == null
 
     private var started = false
@@ -661,6 +674,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal fun openRecent(file: File) {
         if (readable(file.name)) look(file, listOf(file)) else openArchive(file)
     }
+
+    internal fun openShelf(file: File) = look(file, listOf(file))
 
     fun openArchive(file: File) = active.openArchiveHere(file)
 
@@ -1088,6 +1103,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val closed = viewing ?: return
         viewing = null
         visiting = null
+        painting = null
         if (closed is Playback && (closed.folder != null || closed.video || !Sound.playing)) Sound.stop(closed)
         if (closed is Pictures && archive == null && result == null && comparison == null)
             selected = visibleSelection(selected, active.search?.info ?: active.page.info, choosing)
@@ -1182,6 +1198,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val picking = picker
         when {
             documents.book != null -> documents.back()
+            painting != null -> painting?.let { if (it.changed) it.leaving = true else dropPainting() }
             about -> about = false
             viewing == null && sums != null -> { sums = null; checked = null }
             viewing == null && comparison != null -> { val old = comparison; comparison = null; old?.stop() }

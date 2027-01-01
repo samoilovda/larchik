@@ -181,7 +181,7 @@ private fun ColumnScope.Placement(model: ArchiverModel, b: Book, view: ArchiverM
         BoxWithConstraints(area.background(Color.DarkGray), Alignment.Center) {
             val w = constraints.maxWidth
             val h = constraints.maxHeight
-            val page by key(index, w, h) { produceState<ImageBitmap?>(null) { value = view.pages.page(index, w, h, 1f) } }
+            val page by key(index, w, h) { produceState<ImageBitmap?>(null) { value = view.pages.page(index, w, h) } }
             page?.let { image ->
                 val ratio = minOf(maxWidth / image.width, maxHeight / image.height)
                 val width = image.width * ratio

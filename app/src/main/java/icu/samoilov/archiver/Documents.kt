@@ -405,8 +405,10 @@ internal class Documents(private val app: Application, private val model: Archiv
             return null
         }
         val key = positionKey(item, file, open)
-        val page = key?.let { positions.getInt(it, 0) } ?: 0
-        return ArchiverModel.Document(item, pages, folder, file, key, page.coerceIn(0, pages.count - 1))
+        val mark = key?.let { positions.getInt(it, 0) } ?: 0
+        val page = Places.markPage(mark)
+        return ArchiverModel.Document(item, pages, folder, file, key, page.coerceIn(0, pages.count - 1),
+            if (page < pages.count) Places.markDown(mark) else 0f, withContext(Dispatchers.Main) { Marks(app, key) })
     }
 
     /** Copies from other apps, and the links they came by: the same file comes again under another name in the cache. */
@@ -425,11 +427,26 @@ internal class Documents(private val app: Application, private val model: Archiv
         if (key != null) Places.save(books, key) { putLong(key, value) }
     }
 
-    fun rememberPage(view: ArchiverModel.Document, page: Int) {
+    /** @param top the page at the top of the screen, and how much of it has gone up. @param page the one being read */
+    fun rememberPage(view: ArchiverModel.Document, page: Int, top: Int = page, down: Float = 0f) {
         view.page = page
+        view.top = top
+        view.down = down
         val key = view.key ?: return
-        Places.save(positions, key) { putInt(key, page) }
+        Places.save(positions, key) { putInt(key, Places.pageMark(top, down)) }
+        val count = view.pages.count
+        shelve(view.item, view.item.name, (page + 1) * 100 / count, page, count)
     }
+
+    /** Only what lies on the phone itself can be opened again with one tap. */
+    fun shelve(item: ArchiverModel.Shown, title: String, percent: Int, page: Int = 0, pages: Int? = null) {
+        val file = item.file?.takeUnless { model.borrowed(item) } ?: return
+        Shelf.put(Shelf.Item(file, title, percent, page, pages, System.currentTimeMillis()))
+    }
+
+    /** Nothing when there is none, or the file is too much for the program that reads it. */
+    suspend fun outline(view: ArchiverModel.Document): List<Docs.Heading> = try { withContext(Dispatchers.IO) { docs.outline(view.file) } }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
 
     fun picture(view: ArchiverModel.Document) {
         val page = view.page

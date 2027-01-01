@@ -25,4 +25,20 @@
     <string name="read_large">This document is too large to read here.</string>
     <string name="read_depth">The document has too many levels of nesting.</string>
     <string name="read_broken">The file is damaged or incomplete.</string>
+    <string name="contents_marks">Contents and bookmarks</string>
+    <string name="marks">Bookmarks</string>
+    <string name="mark_add">Add a bookmark</string>
+    <string name="mark_remove">Remove the bookmark</string>
+    <string name="no_contents">This file has no table of contents</string>
+    <string name="pdf_look">How to show</string>
+    <string name="pdf_scroll">Scrolling, as wide as the screen</string>
+    <string name="pdf_leaf">One page at a time</string>
+    <string name="pdf_crop">Crop the margins</string>
+    <string name="pdf_night">Night view</string>
+    <string name="pdf_wide">When the screen is on its side</string>
+    <string name="pdf_single">One page</string>
+    <string name="pdf_pairs">Two pages side by side</string>
+    <string name="pdf_cover">Two side by side, the cover alone</string>
+    <string name="shelf">Reading</string>
+    <string name="shelf_remove">Take off the shelf</string>
 </resources>

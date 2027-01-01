@@ -19,7 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
-import androidx.compose.material.icons.outlined.Numbers
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Rotate90DegreesCw
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
@@ -31,10 +32,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -46,6 +49,8 @@ import androidx.core.view.WindowCompat
 import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Preview
+import icu.samoilov.archiver.printPicture
+import icu.samoilov.archiver.startPainting
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Dispatchers
@@ -80,30 +85,29 @@ internal fun LightIcons() {
 }
 
 /**
- * Things leafed through on black.
- * @param pages these are pages of one document: they are turned all together, and people go to one by its number
+ * Pictures leafed through on black.
  * @param page draws one: its number, how many quarters it is turned by, what a tap does, and whom to tell that it is brought closer
  */
 @Composable
 private fun Leaves(
-    model: ArchiverModel, count: Int, start: Int, item: (Int) -> ArchiverModel.Shown, snackbar: @Composable () -> Unit, pdf: ArchiverModel.Document? = null,
+    model: ArchiverModel, count: Int, start: Int, item: (Int) -> ArchiverModel.Shown, snackbar: @Composable () -> Unit,
     page: @Composable (number: Int, turns: Int, current: Boolean, tapped: () -> Unit, zoomed: (Boolean) -> Unit) -> Unit,
 ) {
-    val pages = pdf != null
     val pager = rememberPagerState(start) { count }
     val keys = LocalKeys.current
     DisposableEffect(pager) {
-        keys.pager = pager
+        keys.pager = Turner(count, { pager.currentPage }, { to, _ -> pager.requestScrollToPage(to) }) { pager.requestScrollToPage(it.move(pager.currentPage, pager.pageCount - 1, 1)) }
         onDispose { keys.pager = null }
     }
     var zoomed by remember { mutableStateOf(false) }
     var bar by remember { mutableStateOf(true) }
     val toggle = { bar = !bar }
     val turns = remember { mutableStateMapOf<Int, Int>() }
-    fun turned(number: Int) = turns[if (pages) 0 else number] ?: 0
-    var going by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    fun turned(number: Int) = turns[number] ?: 0
     val shown = item(pager.currentPage)
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val nothing = stringResource(R.string.no_picture)
     LightIcons()
     // The bar lies over the picture: were it beside, the picture would jump each time it comes and goes.
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -119,28 +123,30 @@ private fun Leaves(
             },
             navigationIcon = { BackButton { model.back() } },
             actions = {
-                if (!pages && model.comparison == null) ArchiverModel.photoKey(shown, model.result)?.let { key ->
+                if (model.comparison == null) ArchiverModel.photoKey(shown, model.result)?.let { key ->
                     val picked = model.isPicked(key)
                     Tool(if (picked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, stringResource(R.string.pick_photo), checked = picked) { model.toggle(key) }
                 }
-                Tool(Icons.Outlined.Rotate90DegreesCw, stringResource(R.string.turn)) { turns[if (pages) 0 else pager.currentPage] = (turned(pager.currentPage) + 1) % 4 }
+                Tool(Icons.Outlined.Rotate90DegreesCw, stringResource(R.string.turn)) { turns[pager.currentPage] = (turned(pager.currentPage) + 1) % 4 }
+                if (model.comparison == null) Tool(Icons.Outlined.Edit, stringResource(R.string.paint)) { scope.launch { (model.viewing as? ArchiverModel.Pictures)?.let { model.startPainting(shown, it) } } }
                 Actions(model, shown) {
-                    if (pdf != null) item(R.string.doc_picture, Icons.Outlined.SaveAlt) { model.documents.picture(pdf) }
-                    if (pages && count > 1) item(R.string.go_to_page, Icons.Outlined.Numbers) { going = true }
+                    item(R.string.print, Icons.Outlined.Print) { scope.launch {
+                        val view = model.viewing as? ArchiverModel.Pictures ?: return@launch
+                        val file = model.picture(shown, view.folder)
+                        if (file == null) model.message = nothing else printPicture(context, shown.name, file)
+                    } }
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(Color.Black.copy(alpha = 0.7f), titleContentColor = Color.White, navigationIconContentColor = Color.White, actionIconContentColor = Color.White),
         )
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()) {
             snackbar()
-            if (pdf != null) PdfTools(model, pdf, pager, bar)
         }
     }
-    if (going) PageDialog(count, { going = false }) { scope.launch { pager.scrollToPage(it) } }
 }
 
 @Composable
-private fun PageDialog(count: Int, close: () -> Unit, go: (Int) -> Unit) {
+internal fun PageDialog(count: Int, close: () -> Unit, go: (Int) -> Unit) {
     var text by remember { mutableStateOf("") }
     val number = text.toIntOrNull()?.takeIf { it in 1..count }
     val focus = remember { FocusRequester() }
@@ -159,10 +165,10 @@ private fun PageDialog(count: Int, close: () -> Unit, go: (Int) -> Unit) {
 
 /** @param picture null while it is on its way, then a picture or the lack of one */
 @Composable
-private fun Leaf(picture: Result<ImageBitmap>?, name: String, failed: Int, turns: Int, current: Boolean, tapped: () -> Unit, settled: (Float) -> Unit = {}, zoomed: (Boolean) -> Unit) = when {
+internal fun Leaf(picture: Result<ImageBitmap>?, name: String, failed: Int, turns: Int, current: Boolean, tapped: () -> Unit, settled: (Float) -> Unit = {}, colors: ColorFilter? = null, zoomed: (Boolean) -> Unit) = when {
     picture == null -> CircularProgressIndicator(color = Color.White)
     picture.isFailure -> Text(stringResource(failed), Modifier.padding(32.dp), Color.White, textAlign = TextAlign.Center)
-    else -> Zoomable(picture.getOrThrow(), name, turns, current, tapped, settled, zoomed)
+    else -> Zoomable(picture.getOrThrow(), name, turns, current, tapped, settled, colors, zoomed)
 }
 
 private fun result(picture: ImageBitmap?): Result<ImageBitmap> = if (picture != null) Result.success(picture) else Result.failure(Exception())
@@ -177,23 +183,7 @@ fun PicturesScreen(model: ArchiverModel, view: ArchiverModel.Pictures, snackbar:
     }
 
 @Composable
-fun DocumentScreen(model: ArchiverModel, view: ArchiverModel.Document, snackbar: @Composable () -> Unit) =
-    Leaves(model, view.pages.count, view.page, { view.item }, snackbar, pdf = view) { number, turns, current, tapped, zoomed ->
-        BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
-            var scale by remember { mutableFloatStateOf(1f) }
-            // While a sharper one is being drawn the one before stays on.
-            val (width, height) = if (turns % 2 == 0) constraints.maxWidth to constraints.maxHeight else constraints.maxHeight to constraints.maxWidth
-            val hits = view.matches[number]
-            val picture by produceState<Result<ImageBitmap>?>(null, number, scale, width, height, hits, view.highlight) {
-                val drawn = view.pages.page(number, width, height, scale, hits, view.highlight)
-                if (drawn != null || value == null) value = result(drawn)
-            }
-            Leaf(picture, stringResource(R.string.page, number + 1), R.string.no_page, turns, current, tapped, { scale = it }, zoomed)
-        }
-    }
-
-@Composable
-internal fun Zoomable(picture: ImageBitmap, name: String, turns: Int, current: Boolean, tapped: () -> Unit, settled: (Float) -> Unit, changed: (Boolean) -> Unit) {
+internal fun Zoomable(picture: ImageBitmap, name: String, turns: Int, current: Boolean, tapped: () -> Unit, settled: (Float) -> Unit, colors: ColorFilter? = null, changed: (Boolean) -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     fun reset() { scale = 1f; offset = Offset.Zero }
@@ -221,13 +211,14 @@ internal fun Zoomable(picture: ImageBitmap, name: String, turns: Int, current: B
                 .transformable(state, canPan = { scale > 1f })
                 .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }
                 .turned(turns),
+            colorFilter = colors,
         )
     }
 }
 private const val CLOSER = 3f
 
 /** By quarters. What lies on its side is measured on its side, so that it still fills the screen. */
-private fun Modifier.turned(quarters: Int) = layout { inner, room ->
+internal fun Modifier.turned(quarters: Int) = layout { inner, room ->
     val it = inner.measure(if (quarters % 2 == 0) room else Constraints.fixed(room.maxHeight, room.maxWidth))
     layout(room.maxWidth, room.maxHeight) { it.placeWithLayer((room.maxWidth - it.width) / 2, (room.maxHeight - it.height) / 2) { rotationZ = 90f * quarters } }
 }

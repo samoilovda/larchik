@@ -43,4 +43,14 @@
     <string name="close_player">Close the player</string>
     <string name="play_folder">Play the folder</string>
     <string name="no_sounds">No music or recordings here</string>
+    <string name="paint">Crop and paint over</string>
+    <string name="paint_suffix">(edited)</string>
+    <string name="paint_crop">Crop</string>
+    <string name="paint_patch">Paint over with a rectangle</string>
+    <string name="paint_brush">Paint over with a brush</string>
+    <string name="paint_white">White</string>
+    <string name="paint_crop_hint">Drag the edges of the frame. Two fingers bring it closer.</string>
+    <string name="paint_patch_hint">Drag across what is to be hidden. Two fingers bring it closer.</string>
+    <string name="paint_brush_hint">Paint over what is to be hidden. Two fingers bring it closer.</string>
+    <string name="print">Print</string>
 </resources>

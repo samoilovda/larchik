@@ -25,4 +25,20 @@
     <string name="read_large">El documento es demasiado grande para leerlo aquí.</string>
     <string name="read_depth">El documento tiene demasiados niveles de anidación.</string>
     <string name="read_broken">El archivo está dañado o incompleto.</string>
+    <string name="contents_marks">Índice y marcadores</string>
+    <string name="marks">Marcadores</string>
+    <string name="mark_add">Poner un marcador</string>
+    <string name="mark_remove">Quitar el marcador</string>
+    <string name="no_contents">Este archivo no tiene índice</string>
+    <string name="pdf_look">Cómo mostrar</string>
+    <string name="pdf_scroll">Desplazamiento, al ancho de la pantalla</string>
+    <string name="pdf_leaf">Página a página</string>
+    <string name="pdf_crop">Recortar los márgenes</string>
+    <string name="pdf_night">Vista nocturna</string>
+    <string name="pdf_wide">Con la pantalla de lado</string>
+    <string name="pdf_single">Una página</string>
+    <string name="pdf_pairs">Dos páginas juntas</string>
+    <string name="pdf_cover">Dos juntas, la portada aparte</string>
+    <string name="shelf">Leyendo</string>
+    <string name="shelf_remove">Quitar de la estantería</string>
 </resources>

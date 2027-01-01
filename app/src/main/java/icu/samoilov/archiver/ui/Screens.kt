@@ -38,6 +38,7 @@ import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.Inside
 import icu.samoilov.archiver.Panel
 import icu.samoilov.archiver.R
+import icu.samoilov.archiver.Shelf
 import icu.samoilov.archiver.Storage
 import icu.samoilov.archiver.Trash
 import icu.samoilov.archiver.engine.Entry
@@ -128,21 +129,26 @@ internal fun RecentList(model: ArchiverModel, panel: Panel, modifier: Modifier) 
     val detailed = model.detailed
     when {
         recent == null -> Box(modifier) { SlowRead(model) }
-        recent.isEmpty() -> Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        recent.isEmpty() -> Column(modifier.fillMaxSize()) {
+          ShelfRow(model)
+          Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
             if (!LocalCompact.current) Mark()
             Text(stringResource(R.string.no_archives), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          }
         }
         else -> {
             val keys = LocalKeys.current
             val state = panel.list("")
+            val shelf = Shelf.items.any { it.file !in Shelf.missing }
             val groups = remember(recent) {
                 val now = System.currentTimeMillis()
                 recent.groupBy { Storage.age(it.added, now) }
             }
             val positions = remember(groups) { Groups(groups.values.map { it.size }) }
             val paths = remember(recent) { recent.map { it.file.path } }
-            val list = keyList(model, panel, "", state, paths, { positions.position(it) + 1 }) { model.openRecent(recent[it].file) }
+            val list = keyList(model, panel, "", state, paths, { positions.position(it) + 1 + if (shelf) 1 else 0 }) { model.openRecent(recent[it].file) }
             LazyColumn(modifier.fillMaxSize(), state) {
+                if (shelf) item("shelf") { ShelfRow(model) }
                 item {
                     Text(stringResource(R.string.recent_archives), Modifier.padding(16.dp, 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                     if (detailed) Summary(stringResource(R.string.sum_archives, recent.size) + " · " + size(context, recent.sumOf { it.size }))

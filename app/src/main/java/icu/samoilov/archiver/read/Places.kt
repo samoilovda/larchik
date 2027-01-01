@@ -3,6 +3,8 @@ package icu.samoilov.archiver.read
 internal data class Place(val part: Int = 0, val fraction: Float = 0f) {
     val saved get() = (part.toLong() shl 32) or fraction.toRawBits().toLong()
 
+    fun near(other: Place) = part == other.part && kotlin.math.abs(fraction - other.fraction) < 0.005f
+
     fun scrolled(y: Int, limit: Int, drawn: Boolean = false) = when {
         limit > 0 -> Place(part, (y.toFloat() / limit).coerceIn(0f, 1f))
         drawn -> Place(part, 1f)

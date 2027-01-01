@@ -36,6 +36,17 @@ class Docs(private val program: Program) {
         return info?.takeIf { count > 0 && count == pages.size } ?: throw ArchiveError("PDF")
     }
 
+    /** @property page 0 when it leads nowhere. @property down how far down the page, as a fraction */
+    data class Heading(val depth: Int, val page: Int, val down: Float, val title: String)
+
+    suspend fun outline(source: File): List<Heading> {
+        val headings = mutableListOf<Heading>()
+        run(listOf("outline", source.absolutePath), "") { f ->
+            if (f[0] == "O") headings += Heading(f[1].toInt(), f[2].toInt(), f[3].toFloat(), RustCore.unescape(f[4]))
+        }
+        return headings
+    }
+
     suspend fun build(target: File, pages: List<Pick>, progress: (Step) -> Unit = {}) =
         write(listOf("build"), target, pages, progress) { "${RustCore.escape(it.source.absolutePath)}\t${it.page}\t${it.turn}" }
 
