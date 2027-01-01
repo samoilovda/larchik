@@ -93,4 +93,16 @@
     <string name="music_icon">Музыка</string>
     <string name="music_switch">Значок «Музыка» среди приложений</string>
     <string name="music_hint">Открывает плеер сразу, на последнем треке. Это тот же Ларчик, а не второе приложение.</string>
+    <string name="artists">Исполнители</string>
+    <string name="albums">Альбомы</string>
+    <string name="no_artist">Без исполнителя</string>
+    <string name="no_album">Без альбома</string>
+    <string name="play_group">Слушать с начала</string>
+    <string name="play_everything">Слушать всё</string>
+    <plurals name="tracks">
+        <item quantity="one">%d трек</item>
+        <item quantity="few">%d трека</item>
+        <item quantity="many">%d треков</item>
+        <item quantity="other">%d трека</item>
+    </plurals>
 </resources>

@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import android.content.Context
 import android.media.MediaMetadataRetriever
 import androidx.compose.runtime.*
 import icu.samoilov.archiver.ArchiverModel.Shown
@@ -26,6 +27,9 @@ internal class Playback(items: List<Shown>, start: Int, file: File, override val
     /** The folder being played, null for what comes from an archive or another app. */
     var top by mutableStateOf(file.parentFile.takeIf { folder == null }); private set
     var deep by mutableStateOf(false); private set
+    /** All there is in the folder, also while only a [part] of it is played. */
+    var all by mutableStateOf(items); private set
+    var part by mutableStateOf<Group?>(null); private set
     var repeat by mutableStateOf(Sound.Repeat.Off)
     private var order by mutableStateOf<List<Int>?>(null)
     val shuffled get() = order != null
@@ -64,9 +68,33 @@ internal class Playback(items: List<Shown>, start: Int, file: File, override val
         val index = next.indexOf(now)
         if (index < 0) return
         items = next
+        all = next
+        part = null
         at = index
         top = from
         this.deep = deep
+        if (shuffled) shuffle(true)
+    }
+
+    /** Only one artist or album is played from now on, or everything again with null. What sounds goes on in both cases, if it is in there. */
+    fun narrow(to: Group?): Boolean {
+        val now = item
+        val next = if (to == null) all else all.associateBy { it.file }.let { known -> to.files.mapNotNull(known::get) }
+        val index = next.indexOf(now)
+        if (index < 0) return false
+        items = next
+        part = to
+        at = index
+        if (shuffled) shuffle(true)
+        return true
+    }
+
+    /** As [narrow], where the track that comes first is another one. */
+    fun turn(to: Group, file: File) {
+        val known = all.associateBy { it.file }
+        items = to.files.mapNotNull(known::get)
+        part = to
+        move(items.indexOfFirst { it.file == file }.coerceAtLeast(0), file)
         if (shuffled) shuffle(true)
     }
 
@@ -120,6 +148,15 @@ internal suspend fun playback(top: File, deep: Boolean, first: File? = null, pos
     if (at >= 0) view.replace(files, top, deep)
     view.position = position
     view
+}
+
+/** Where the listening was left, with the artist or the album it was in. */
+internal suspend fun playback(last: Sound.Last, context: Context): Playback? {
+    val view = playback(last.top, last.deep, last.file, last.position) ?: return null
+    if (last.kind == null || last.key == null) return view
+    val tags = tags(context)
+    withContext(Dispatchers.Default) { groups(view.all.mapNotNull { it.file }, tags, last.kind).find { it.key == last.key } }?.let(view::narrow)
+    return view
 }
 
 internal fun ArchiverModel.skip(view: Playback, step: Int, password: String? = archive?.content?.password): Boolean {

@@ -91,4 +91,15 @@
     <string name="music_icon">Música</string>
     <string name="music_switch">Icono «Música» entre las aplicaciones</string>
     <string name="music_hint">Abre el reproductor directamente, en la última pista. Es el mismo Larchik, no otra aplicación.</string>
+    <string name="artists">Artistas</string>
+    <string name="albums">Álbumes</string>
+    <string name="no_artist">Sin artista</string>
+    <string name="no_album">Sin álbum</string>
+    <string name="play_group">Escuchar desde el principio</string>
+    <string name="play_everything">Escuchar todo</string>
+    <plurals name="tracks">
+        <item quantity="one">%d pista</item>
+        <item quantity="many">%d de pistas</item>
+        <item quantity="other">%d pistas</item>
+    </plurals>
 </resources>

@@ -89,4 +89,14 @@
     <string name="music_icon">Music</string>
     <string name="music_switch">Icon “Music” among the apps</string>
     <string name="music_hint">Opens the player at once, on the last track. It is the same Larchik, not a second app.</string>
+    <string name="artists">Artists</string>
+    <string name="albums">Albums</string>
+    <string name="no_artist">No artist</string>
+    <string name="no_album">No album</string>
+    <string name="play_group">Play from the beginning</string>
+    <string name="play_everything">Play everything</string>
+    <plurals name="tracks">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
 </resources>

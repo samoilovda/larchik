@@ -42,7 +42,7 @@ internal val process = CoroutineScope(SupervisorJob() + Dispatchers.Main.immedia
 internal object Sound {
     enum class Repeat { Off, All, One }
     /** What was listened to last, to go on from the same place another day. */
-    class Last(val file: File, val top: File, val deep: Boolean, val position: Int)
+    class Last(val file: File, val top: File, val deep: Boolean, val position: Int, val kind: Group.Kind? = null, val key: String? = null)
 
     var player by mutableStateOf<Player?>(null); private set
     var last by mutableStateOf<Last?>(null); private set
@@ -87,7 +87,8 @@ internal object Sound {
         albums = settings.getBoolean("albums", true)
         val file = settings.getString("file", null)?.let(::File) ?: return
         val top = settings.getString("top", null)?.let(::File) ?: return
-        val found = Last(file, top, settings.getBoolean("deep", false), settings.getInt("position", 0))
+        val found = Last(file, top, settings.getBoolean("deep", false), settings.getInt("position", 0),
+            Group.Kind.entries.firstOrNull { it.name == settings.getString("kind", null) }, settings.getString("key", null))
         recall = process.launch { if (withContext(Dispatchers.IO) { file.isFile } && player == null) last = found }
     }
 
@@ -259,6 +260,27 @@ internal object Sound {
         start(view, index, 1, false)
     }
 
+    /** One track of an artist or an album: the rest of it comes after, and nothing else. */
+    fun go(group: Group, file: File) {
+        val view = view ?: return
+        if (view.changing || view.fromArchive != null || view.top == null) return
+        if (file == view.source) { view.narrow(group); player?.play(); changed(); return }
+        view.changing = true
+        process.launch {
+            val fits = try { withContext(Dispatchers.IO) { file.isFile && video(file) == view.video } } finally { view.changing = false }
+            if (Sound.view !== view || !fits) return@launch
+            player?.pause()
+            view.turn(group, file)
+            view.play = true
+            view.auto = false
+            failures = 0
+            load(view)
+        }
+    }
+
+    /** Everything in the folder again. What sounds goes on. */
+    fun whole() { if (view?.changing == false) { view?.narrow(null); changed() } }
+
     fun skip(step: Int, ended: Boolean = false, cross: Boolean = false) {
         val view = view ?: return
         if (view.changing) return
@@ -359,8 +381,9 @@ internal object Sound {
         val view = p.view
         val top = view.top ?: return
         if (view.video || heard < 60_000 || !p.ready) return
-        last = Last(view.source, top, view.deep, p.position)
-        settings.edit().putString("file", view.source.path).putString("top", top.path).putBoolean("deep", view.deep).putInt("position", p.position).apply()
+        last = Last(view.source, top, view.deep, p.position, view.part?.kind, view.part?.key)
+        settings.edit().putString("file", view.source.path).putString("top", top.path).putBoolean("deep", view.deep).putInt("position", p.position)
+            .putString("kind", view.part?.kind?.name).putString("key", view.part?.key).apply()
     }
 
     private fun hold(on: Boolean) {

@@ -76,7 +76,7 @@ internal class Showing(private val app: Application, private val model: Archiver
         if (now != null) { if (model.viewing == null && now.folder == null) model.viewing = now; return }
         val last = Sound.last ?: return
         model.viewModelScope.launch {
-            val view = playback(last.top, last.deep, last.file, last.position) ?: return@launch
+            val view = playback(last, app) ?: return@launch
             view.play = play
             if (model.viewing == null && Sound.view == null) model.viewing = view
         }
@@ -93,7 +93,7 @@ internal class Showing(private val app: Application, private val model: Archiver
         model.shortcut(model.lastFolder)
         model.viewModelScope.launch {
             val now = Sound.view?.takeIf { it.folder == null && !it.video }
-            val view = now ?: Sound.recalled()?.let { playback(it.top, it.deep, it.file, it.position) }
+            val view = now ?: Sound.recalled()?.let { playback(it, app) }
                 ?: playback(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), true)
             if (!model.folders.hasAccess || model.busy != null || model.viewing != null) return@launch
             if (view == null) { model.message = app.getString(R.string.no_music); return@launch }
@@ -113,7 +113,7 @@ internal class Showing(private val app: Application, private val model: Archiver
         val left = Sound.last?.takeIf { it.top == music && it.deep }
         model.viewModelScope.launch {
             val last = left?.takeIf { withContext(Dispatchers.IO) { it.file.isFile } }
-            val view = if (last != null) playback(music, true, last.file, last.position) else playback(music, true)
+            val view = if (last != null) playback(last, app) else playback(music, true)
             if (model.viewing != null) return@launch
             if (view == null) { model.message = app.getString(R.string.no_music); return@launch }
             if (last == null) { val at = view.items.indices.random(); view.items[at].file?.let { view.move(at, it) } }
