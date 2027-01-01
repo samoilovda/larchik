@@ -60,6 +60,13 @@ fn format(file: &mut File) -> Result<Format, Fail> {
 fn run() -> Result<bool, Fail> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // `logs` is told everything by its arguments and must not wait for stdin to close.
+    if let ["logs", file, ref old @ ..] = args[..]
+        && old.len() <= 1
+    {
+        logs::run(Path::new(file), old.first().map(Path::new))?;
+        return Ok(true);
+    }
     let input = Input::read(args.first() == Some(&"revise"))?;
     match args[..] {
         ["list", path] => {
@@ -99,10 +106,6 @@ fn run() -> Result<bool, Fail> {
         ["grep", limit] => {
             let limit = limit.parse().map_err(|_| Fail::Broken("bad limit".into()))?;
             grep::run(limit, &input.password, &input.lines)
-        }
-        ["logs", file, ref old @ ..] if old.len() <= 1 => {
-            logs::run(Path::new(file), old.first().map(Path::new))?;
-            Ok(true)
         }
         _ => Err(Fail::Broken("usage: archiver-core list|extract|test|create|revise|grep|logs".into())),
     }

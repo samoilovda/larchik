@@ -32,7 +32,7 @@ fn is(name: &[u8], any: &[&str]) -> bool {
     any.iter().any(|tag| name.eq_ignore_ascii_case(tag.as_bytes()))
 }
 
-const BOOK_BLOCKS: &[&str] = &["p", "v", "subtitle", "text-author", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "div", "blockquote", "br", "title", "empty-line"];
+const BOOK_BLOCKS: &[&str] = &["p", "v", "subtitle", "text-author", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "div", "blockquote", "br", "title", "empty-line", "book-title"];
 const HTML_BLOCKS: &[&str] = &["p", "br", "div", "li", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "table", "section", "article", "header", "footer", "nav", "blockquote", "pre", "title", "hr", "dt", "dd", "option", "caption"];
 /// Their contents are not text anyone reads.
 const HIDDEN: &[&str] = &["script", "style", "binary", "instrText", "delText", "rPh"];
