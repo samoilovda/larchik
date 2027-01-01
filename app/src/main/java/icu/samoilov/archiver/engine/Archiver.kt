@@ -132,6 +132,10 @@ class Archiver(programs: File, cache: File, languages: () -> List<String>) {
     suspend fun grep(query: String, files: List<File>, limit: Int, onLine: (Grep.Line) -> Unit) = rust.grep(query, files, limit, onLine)
     suspend fun log(file: File, old: File?, progress: (Int) -> Unit) = rust.log(file, old, progress)
 
+    suspend fun protect(target: File, files: List<File>, percent: Int, progress: (Int) -> Unit) = rust.protect(target, files, percent, progress)
+    suspend fun mending(file: File, into: File?, progress: (Int) -> Unit) = rust.mending(file, into, progress)
+    suspend fun carve(file: File, into: File, progress: (Int) -> Unit) = rust.carve(file, into, progress)
+
     suspend fun revise(revision: Revision, target: File, progress: (Step) -> Unit) = rust.revise(revision, target, progress)
 
     /**

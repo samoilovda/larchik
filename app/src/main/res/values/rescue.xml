@@ -1,0 +1,33 @@
+<resources>
+    <string name="mend_protect">Protect from damage</string>
+    <string name="mend_about">A .par2 file will appear beside. If the archive is damaged on the way or on a memory card, it helps to restore what is lost. Programs on a computer understand it too.</string>
+    <string name="mend_takes">Takes about %1$s. About as much damage can be undone.</string>
+    <string name="mend_do">Protect</string>
+    <string name="mend_protecting">Making the recovery data…</string>
+    <string name="mend_checking">Checking…</string>
+    <string name="mend_mending">Restoring…</string>
+    <string name="mend_one_folder">The files have to be in one folder.</string>
+    <string name="mend_changed">The file has changed meanwhile: %1$s</string>
+    <string name="mend_protected">Done: %1$s, %2$s</string>
+    <string name="mend_folder">Restored</string>
+    <string name="mend_not_all">Not everything could be restored: there is too little recovery data.</string>
+    <string name="mend_open">Open the folder</string>
+    <string name="mend_mend">Restore</string>
+    <string name="mend_whole">Everything is whole</string>
+    <string name="mend_can">There is damage, and it can be undone</string>
+    <string name="mend_cannot">There is more damage than can be undone</string>
+    <string name="mend_saved">The restored files are in a new folder. The damaged ones stayed where they were.</string>
+    <string name="mend_blocks">Blocks needed: %1$d, at hand: %2$d</string>
+    <string name="mend_ok">Whole</string>
+    <string name="mend_missing">The file is not there</string>
+    <string name="mend_damaged">Damaged blocks: %1$d of %2$d</string>
+    <string name="mend_done">Restored and checked</string>
+    <string name="carve">Save what is left</string>
+    <string name="carving">Looking for files that are still whole…</string>
+    <string name="carve_title">What is left</string>
+    <string name="carve_folder">%1$s — what is left</string>
+    <string name="carve_none">Nothing familiar was found inside</string>
+    <string name="carve_about">The files were found by their contents, so not all have names. The file itself was not touched. Not every format can be checked fully: open what matters and look.</string>
+    <string name="carve_left">Some could not be taken out: %1$d</string>
+    <string name="carve_part">only a part</string>
+</resources>

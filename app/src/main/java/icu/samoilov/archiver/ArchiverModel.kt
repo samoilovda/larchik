@@ -90,6 +90,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal val showing = Showing(app, this)
     internal val extracting = Extracting(app, this)
     internal val making = Making(app, this)
+    internal val rescue = Rescue(app, this)
     internal val checking = Checking(app, this)
     internal val folders = Browsing(app, this)
     internal val scratch = Scratch(app, this)
@@ -412,6 +413,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         file !in (actions.search?.info ?: page.info) -> Unit
         (actions.search?.info ?: page.info).getValue(file).folder -> browse(file, choosing)
         choosing -> toggle(file.path)
+        file.extension.equals("par2", true) -> rescue.check(file)
         Preview.isSum(file.name) -> checking.offerCheck(Shown(file))
         Preview.shows(file.name) -> showing.look(file, actions.search?.found ?: files)
         Storage.isArchive(file.name) -> openArchive(file)

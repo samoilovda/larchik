@@ -112,6 +112,7 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         if (tool is RoomView && tool.back != null) { tool.job?.cancel(); open = tool.back; if (tool.back.found == null || tool.back.running) scan(tool.back) } else close()
     }
 
+    internal fun show(tool: Tool) { open = tool }
     fun show(file: File) { if (!file.inPrivateFolder()) { close(); model.reveal(file) } }
 
     // --- what takes room

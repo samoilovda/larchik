@@ -515,6 +515,8 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
             if (files) item(R.string.seek, Icons.Outlined.FindInPage) { model.tools.seek(null, picked.map(::File)) }
             if (files && picked.size <= 2 && picked.all { it.substringAfterLast('.').lowercase() in logs }) item(if (single != null) R.string.log else R.string.log_compare, Icons.Outlined.Troubleshoot) { model.tools.log(picked.map(::File)) }
             if (files && archives) item(R.string.inside_archives, Icons.Outlined.Search, model::searchInside)
+            if (files) item(R.string.mend_protect, Icons.Outlined.HealthAndSafety) { model.rescue.askProtect(picked.map(::File)) }
+            if (files && single != null) item(R.string.carve, Icons.Outlined.Construction) { model.rescue.carve(single) }
             if (files) item(R.string.make_sums, Icons.Outlined.Tag, model.checking::makeSums)
             if (files) item(R.string.share, Icons.Outlined.Share) { model.showing.shareSelected() }
             if (files) {

@@ -116,6 +116,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
             if (sound) SoundBar(model, screen == Screen.Recent)
             }
             model.lighter?.let { LighterDialog(model, it) }
+            model.rescue.protecting?.let { ProtectDialog(model, it) }
             Draft(model)
             Dialogs(model)
             FileDialogs(model)

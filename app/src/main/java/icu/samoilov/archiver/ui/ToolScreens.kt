@@ -27,6 +27,8 @@ import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.Preview
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.SeekView
+import icu.samoilov.archiver.CarveView
+import icu.samoilov.archiver.MendView
 import icu.samoilov.archiver.Renames
 import icu.samoilov.archiver.Tools
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +41,8 @@ internal fun ToolScreen(model: ArchiverModel, tool: Tools.Tool, snackbar: @Compo
     is Tools.TwinsView -> TwinsScreen(model, tool, snackbar)
     is Tools.RenameView -> RenameScreen(model, tool, snackbar)
     is Tools.ParcelView -> ParcelScreen(model, tool, snackbar)
+    is MendView -> MendScreen(model, tool, snackbar)
+    is CarveView -> CarveScreen(model, tool, snackbar)
     is SeekView -> SeekScreen(model, tool, snackbar)
     is Tools.LogView -> LogScreen(model, tool, snackbar)
     is Tools.LookView -> LookScreen(model, tool, snackbar)

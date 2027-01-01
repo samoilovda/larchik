@@ -146,6 +146,39 @@ class RustCore(private val program: Program, private val languages: () -> List<S
         return when (result.code) { DONE -> reader.done(); UNKNOWN -> null; else -> throw error(result, emptyList(), false) }
     }
 
+    suspend fun protect(target: File, files: List<File>, percent: Int, progress: (Int) -> Unit) {
+        val problems = mutableListOf<String>()
+        // This one has no line for a password.
+        val result = program.run(listOf("protect", target.path, "$percent"), files.joinToString("\n", postfix = "\n") { escape(it.path) }) { line, _ ->
+            val fields = line.split('\t').map(::unescape)
+            if (fields[0] == "P") progress(fields[1].toInt()) else if (fields[0] == "X") problems += fields[1]
+        }
+        if (result.code != DONE) throw error(result, problems, false)
+    }
+
+    /** @param into where to write what can be mended, or null only to look */
+    suspend fun mending(file: File, into: File?, progress: (Int) -> Unit): Mending.State {
+        val reader = Mending.Reader()
+        val result = run(if (into == null) listOf("inspect", file.path) else listOf("repair", file.path, into.path), null) { fields -> if (fields[0] == "P") progress(fields[1].toInt()) else reader.add(fields) }
+        val state = reader.done()
+        if (result.code != DONE && result.code != PARTLY) throw error(result, state.problems, false)
+        return state
+    }
+
+    suspend fun carve(file: File, into: File, progress: (Int) -> Unit): Pair<List<Mending.Piece>, List<String>> {
+        val found = mutableListOf<Mending.Piece>()
+        val problems = mutableListOf<String>()
+        val result = run(listOf("carve", file.path, into.path), null) { fields ->
+            when (fields[0]) {
+                "P" -> progress(fields[1].toInt())
+                "X" -> problems += fields[1]
+                "C" -> found += Mending.piece(fields) { raw -> if (NameDetector.isRaw(raw)) NameDetector.detect(listOf(raw), languages())?.decode(NameDetector.bytes(raw)) ?: raw else raw }
+            }
+        }
+        if (result.code != DONE && result.code != PARTLY) throw error(result, problems, false)
+        return found to problems
+    }
+
     private fun error(result: Program.Exit, problems: List<String>, onlyLinks: Boolean): ArchiveError {
         val unique = problems.distinct()
         val text = unique.take(5).joinToString("\n").ifEmpty { result.errors.lines().firstOrNull { it.isNotBlank() } ?: "core: ${result.code}" }
