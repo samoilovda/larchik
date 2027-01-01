@@ -1,0 +1,33 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- The only permission, and the reason this is an app of its own: Larchik has no way to the network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:dataExtractionRules="@xml/transfer_rules"
+        android:supportsRtl="true" android:enableOnBackInvokedCallback="true" android:localeConfig="@xml/locales_config" android:theme="@style/Bridge" tools:ignore="UnusedAttribute">
+        <!-- Exported on purpose: whoever calls only hands over files they can read, and nothing leaves without a tap here. -->
+        <activity android:name=".MainActivity" tools:ignore="RedundantLabel" android:exported="true" android:launchMode="singleTask" android:label="@string/app_name" android:description="@string/addon_text"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize">
+            <!-- Larchik looks for this and shows the label and the description among its tools. -->
+            <meta-data android:name="icu.samoilov.archiver.addon" android:value="1" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="icu.samoilov.archiver.addon.FILES" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- The same without a type: an intent with no type does not match a filter that has one. -->
+            <intent-filter>
+                <action android:name="icu.samoilov.archiver.addon.FILES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter android:label="@string/send_here">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
