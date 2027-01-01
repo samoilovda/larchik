@@ -114,7 +114,8 @@ private fun time(ms: Int): String {
 private fun Controls(p: Player, modifier: Modifier) {
     val view = p.view
     val speeds = listOf(1f, 1.25f, 1.5f, 2f)
-    Surface(modifier, color = MaterialTheme.colorScheme.surface.copy(alpha = if (view.video) .9f else 1f)) {
+    Surface(modifier, color = MaterialTheme.colorScheme.surface.copy(alpha = if (view.video) .9f else 1f),
+        contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             var drag by remember { mutableStateOf<Float?>(null) }
             val at = drag ?: p.position.toFloat()
