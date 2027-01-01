@@ -30,9 +30,36 @@
 //!     (see `X`), 4 failed.
 //!     The recovery and carving commands may leave `.larchik-*.tmp` files behind when killed.
 //!
+//! Only in a build with the feature "safe", which has these commands and no others.
+//! The safe, one encrypted file with folders in it. Its format is in docs/safe-format.md, the output and the
+//! exit codes in safe/mod.rs. KEY on stdin is what `safe-open` gave, or "KEY TAB NUMBER" to refuse a safe older than
+//! the state of that number. STATE is 0 for the current tree or the number of a snapshot. PATH is a path in the safe,
+//! its root is an empty line.
+//!
+//! archiver-core safe-create FILE [KIB PASSES]   stdin: password. The numbers are for Argon2id
+//! archiver-core safe-open FILE                  stdin: password
+//! archiver-core safe-info FILE                  stdin: KEY
+//! archiver-core safe-list FILE STATE            stdin: KEY
+//! archiver-core safe-add FILE                   stdin: KEY, PATH of a folder, then a path on the phone on each line
+//! archiver-core safe-folder FILE                stdin: KEY, then PATHs to make
+//! archiver-core safe-move FILE                  stdin: KEY, then "PATH TAB PATH" on each line, from and to
+//! archiver-core safe-remove FILE                stdin: KEY, then PATHs
+//! archiver-core safe-extract FILE DIR STATE     stdin: KEY, then "PATH TAB path in DIR" on each line
+//! archiver-core safe-read FILE STATE OFFSET LENGTH   stdin: KEY, PATH. Stdout is the bytes, problems go to stderr
+//! archiver-core safe-snapshot FILE              stdin: KEY, label, folder on the phone
+//! archiver-core safe-snapshots FILE             stdin: KEY
+//! archiver-core safe-diff FILE STATE STATE      stdin: KEY
+//! archiver-core safe-forget FILE STATE          stdin: KEY
+//! archiver-core safe-verify FILE                stdin: KEY
+//! archiver-core safe-password FILE key|all      stdin: old password, new one. "all" also writes everything again with a new key
+//! archiver-core safe-compact FILE               stdin: KEY
+//! archiver-core safe-trim FILE                  stdin: KEY. Cleans up after a killed change
+//! archiver-core safe-back FILE                  stdin: KEY. Returns to the state before, if the newest is damaged
+//!
 //! The app names the files itself: it knows the encodings, this program only reports the bytes.
 //! See `proto.rs` for the output and the exit codes.
 #![deny(unsafe_code)]
+#![cfg_attr(feature = "safe", allow(dead_code, unused_imports))]
 
 mod carve;
 mod create;
@@ -45,6 +72,8 @@ mod parallel;
 mod proto;
 mod recovery;
 mod revise;
+#[cfg(feature = "safe")]
+mod safe;
 mod sevenz;
 mod tarball;
 mod text;
@@ -79,6 +108,17 @@ fn format(file: &mut File) -> Result<Format, Fail> {
     })
 }
 
+#[cfg(feature = "safe")]
+fn run() -> Result<bool, Fail> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.split_first() {
+        Some((name, rest)) if name.starts_with("safe-") => safe::run(&name[5..], rest),
+        _ => Err(Fail::Broken("usage: see core/src/main.rs".into())),
+    }
+}
+
+#[cfg(not(feature = "safe"))]
 fn run() -> Result<bool, Fail> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();

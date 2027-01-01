@@ -42,6 +42,7 @@ internal fun ToolScreen(model: ArchiverModel, tool: Tools.Tool, snackbar: @Compo
     is Tools.RenameView -> RenameScreen(model, tool, snackbar)
     is Tools.ParcelView -> ParcelScreen(model, tool, snackbar)
     is Tools.Toolbox -> ToolboxScreen(model, tool, snackbar)
+    is icu.samoilov.archiver.SafeView -> SafeScreen(model, tool, snackbar)
     is MendView -> MendScreen(model, tool, snackbar)
     is CarveView -> CarveScreen(model, tool, snackbar)
     is SeekView -> SeekScreen(model, tool, snackbar)

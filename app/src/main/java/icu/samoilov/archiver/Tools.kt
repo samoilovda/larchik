@@ -81,7 +81,7 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         var password by mutableStateOf("")
         val photos = files.count(::canLighten)
         val allPhotos = photos == files.size
-        val ready get() = (parcel.shape != Parcel.Shape.Pdf || allPhotos) && (parcel.shape == Parcel.Shape.Separate && !parcel.sums || Storage.goodName(name.trim())) && (!parcel.archive || !parcel.locked || password.isNotEmpty())
+        val ready get() = (parcel.shape != Parcel.Shape.Pdf || allPhotos) && (parcel.shape == Parcel.Shape.Separate && !parcel.sums || Storage.goodName(name.trim())) && (!parcel.asks || password.isNotEmpty())
     }
 
     /** @property folder null when it is for the files picked */
@@ -284,7 +284,7 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
 
     internal fun send(tool: ParcelView, share: Boolean) {
         if (!tool.ready) return
-        model.pack(tool.files, tool.home, tool.parcel, tool.name.trim(), tool.password.takeIf { tool.parcel.archive && tool.parcel.locked }, share) { if (open === tool) close() }
+        model.pack(tool.files, tool.home, tool.parcel, tool.name.trim(), tool.password.takeIf { tool.parcel.asks }, share) { if (open === tool) close() }
     }
 
     internal fun keep(tool: ParcelView, name: String) {

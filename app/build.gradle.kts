@@ -10,8 +10,8 @@ android {
         applicationId = "icu.samoilov.archiver"
         minSdk = 30
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.2.3"
+        versionCode = 21
+        versionName = "0.3.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { compose = true }
@@ -44,4 +44,4 @@ tasks.named("preBuild") {
 }
 
 // The tests run the core built for this Mac: a new one means running them again.
-tasks.withType<Test>().configureEach { inputs.files(rootProject.files("build/rust/release/archiver-core", "build/rust-docs/release/larchik-docs", "build/7zz-mac/7zz", "build/fixtures/rar")).withPropertyName("core") }
+tasks.withType<Test>().configureEach { inputs.files(rootProject.files("build/rust/release/archiver-core", "build/rust-safe/release/archiver-core", "build/rust-docs/release/larchik-docs", "build/7zz-mac/7zz", "build/fixtures/rar")).withPropertyName("core") }

@@ -192,7 +192,7 @@ class RustCore(private val program: Program, private val languages: () -> List<S
         }
 
     /** An entry as the archive holds it, before anyone knows what its name says. */
-    private class Stored(fields: List<String>) {
+    internal class Stored(fields: List<String>) {
         private val index = fields[1].toInt()
         private val folder = fields[2] == "d"
         private val size = if (fields[2] == "f") fields[3].toLongOrNull() else null
@@ -226,7 +226,7 @@ class RustCore(private val program: Program, private val languages: () -> List<S
         private const val NO_DATE = "1980-01-01 00:00"
         private val DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
-        private fun step(fields: List<String>, size: Long? = null) = Step(fields[1].toInt(), fields[2].toLong(), fields[3].toLongOrNull() ?: size)
+        internal fun step(fields: List<String>, size: Long? = null) = Step(fields[1].toInt(), fields[2].toLong(), fields[3].toLongOrNull() ?: size)
 
         internal fun escape(text: String) = text.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
 

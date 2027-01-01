@@ -1,0 +1,10 @@
+<resources>
+    <string name="carry">Go on reading on another device</string>
+    <string name="carry_bad">This file with reading places could not be read.</string>
+    <string name="carry_done">Reading places moved: %1$d</string>
+    <string name="carry_missing">Moved: %1$d. These files are not here: %2$s. Copy them over and open the file again.</string>
+    <string name="capsule_text">One page with the files inside. It opens with the password in a browser on a computer or a phone, without Larchik and without a network. An iPhone may only show a preview, without the field for the password.</string>
+    <string name="capsule_big">HTML takes up to %1$s.</string>
+    <string name="card">Copy the contents and SHA-256 to paste into a message</string>
+    <string name="card_copied">The contents have been copied.</string>
+</resources>

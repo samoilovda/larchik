@@ -84,11 +84,12 @@ internal fun ParcelScreen(model: ArchiverModel, tool: Tools.ParcelView, snackbar
             if (parcel.clean && !tool.allPhotos) Small(stringResource(R.string.parcel_only_photos))
             Part(R.string.parcel_shape)
             Chips(Parcel.Shape.entries.filter { it != Parcel.Shape.Pdf || tool.allPhotos }, parcel.shape, {
-                when (it) { Parcel.Shape.Separate -> stringResource(R.string.parcel_separate); Parcel.Shape.Pdf -> "PDF"; Parcel.Shape.Zip -> "ZIP"; Parcel.Shape.Seven -> "7z" }
+                when (it) { Parcel.Shape.Separate -> stringResource(R.string.parcel_separate); Parcel.Shape.Pdf -> "PDF"; Parcel.Shape.Zip -> "ZIP"; Parcel.Shape.Seven -> "7z"; Parcel.Shape.Page -> "HTML" }
             }) { change(parcel.copy(shape = it)) }
-            if (parcel.archive) {
-                Check(R.string.parcel_password, parcel.locked) { change(parcel.copy(locked = it)) }
-                if (parcel.locked) {
+            if (parcel.shape == Parcel.Shape.Page) Small(stringResource(R.string.capsule_text))
+            if (parcel.archive || parcel.asks) {
+                if (parcel.archive) Check(R.string.parcel_password, parcel.locked) { change(parcel.copy(locked = it)) }
+                if (parcel.asks) {
                     PasswordField(tool.password, stringResource(R.string.password), shown, { shown = !shown }) { tool.password = it }
                     Small(stringResource(R.string.parcel_password_text))
                 }
@@ -98,6 +99,7 @@ internal fun ParcelScreen(model: ArchiverModel, tool: Tools.ParcelView, snackbar
             Chips(listOf(0L, 10_000_000L, 20_000_000L, 50_000_000L, 100_000_000L) + if (parcel.archive) listOf(1_900_000_000L) else emptyList(), parcel.limit, { if (it == 0L) stringResource(if (parcel.archive) R.string.parcel_whole else R.string.parcel_any) else size(context, it) }) { change(parcel.copy(limit = it)) }
             if (parcel.limit > 0) Small(stringResource(if (parcel.archive) R.string.parcel_piece_text else R.string.parcel_limit_text))
             Check(R.string.parcel_sums, parcel.sums) { change(parcel.copy(sums = it)) }
+            Check(R.string.card, parcel.card) { change(parcel.copy(card = it)) }
             TextButton({ naming = parcel.name }) { Icon(Icons.Outlined.BookmarkAdd, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.recipe_keep)) }
             Spacer(Modifier.height(8.dp))
         }

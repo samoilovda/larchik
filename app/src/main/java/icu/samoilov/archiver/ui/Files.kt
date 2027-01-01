@@ -62,6 +62,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import icu.samoilov.archiver.Addons
 import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.read.reads
 import icu.samoilov.archiver.Disk
@@ -414,14 +415,14 @@ internal fun Thumbnail(file: File, modified: Long, list: KeyList? = null, large:
 /** @param page a screen of its own, with room to say what each thing does */
 class MoreScope(private val page: Boolean = false, private val close: () -> Unit) {
     @Composable
-    fun item(@StringRes label: Int, icon: ImageVector, act: () -> Unit) = item(stringResource(label), icon, null, act)
+    fun item(@StringRes label: Int, icon: ImageVector, act: () -> Unit) = item(stringResource(label), icon, null as String?, act)
 
     @Composable
-    fun item(@StringRes label: Int, icon: ImageVector, @StringRes about: Int, act: () -> Unit) = item(stringResource(label), icon, about, act)
+    fun item(@StringRes label: Int, icon: ImageVector, @StringRes about: Int, act: () -> Unit) = item(stringResource(label), icon, stringResource(about), act)
 
     @Composable
-    fun item(label: String, icon: ImageVector, @StringRes about: Int?, act: () -> Unit) {
-        if (page) ListItem({ Text(label) }, Modifier.clickable(role = Role.Button) { close(); act() }, supportingContent = about?.let { { Text(stringResource(it)) } }, leadingContent = { Icon(icon, null) })
+    fun item(label: String, icon: ImageVector, about: String?, act: () -> Unit) {
+        if (page) ListItem({ Text(label) }, Modifier.clickable(role = Role.Button) { close(); act() }, supportingContent = about?.let { { Text(it) } }, leadingContent = { Icon(icon, null) })
         else DropdownMenuItem({ Text(label) }, { close(); act() }, leadingIcon = { Icon(icon, null) })
     }
 
@@ -497,6 +498,9 @@ private val logs = setOf("log", "txt", "out", "err", "trace")
 internal fun ToolboxScreen(model: ArchiverModel, tool: Tools.Toolbox, snackbar: @Composable () -> Unit) {
     val picked = model.selected
     val folder = tool.folder
+    val context = LocalContext.current
+    val addons by key(tool) { produceState(emptyList<Addons.Addon>()) { value = withContext(Dispatchers.IO) { Addons.all(context) } } }
+    val safe = addons.any { it.files == null }
     Scaffold(topBar = { Bar(stringResource(R.string.toolbox), model.tools::back) }, snackbarHost = snackbar) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
             with(MoreScope(page = true, close = model.tools::close)) {
@@ -507,6 +511,7 @@ internal fun ToolboxScreen(model: ArchiverModel, tool: Tools.Toolbox, snackbar: 
                     item(R.string.tidy, Icons.Outlined.CleaningServices, R.string.tidy_tool) { model.tools.tidy(folder) }
                     item(R.string.twins_find, Icons.Outlined.FileCopy, R.string.twins_tool) { model.tools.twins(folder) }
                     item(R.string.play_folder, Icons.Outlined.Headphones, R.string.play_tool) { model.showing.playFolder(folder) }
+                    if (safe) item(R.string.safe_shoot, Icons.Outlined.PhotoCamera, R.string.safe_shoot_tool) { model.safes.ask(listOf(folder), snapshot = true) }
                 } else if (picked.isNotEmpty()) {
                     val files = picked.map(::File)
                     val single = files.singleOrNull()
@@ -520,6 +525,8 @@ internal fun ToolboxScreen(model: ArchiverModel, tool: Tools.Toolbox, snackbar: 
                     item(R.string.make_sums, Icons.Outlined.Tag, R.string.sums_tool, model.checking::makeSums)
                     if (single != null && (!Storage.isArchive(single.name) || reads(single.name))) item(R.string.open_as_archive, Icons.Outlined.FolderZip, R.string.as_archive_tool) { model.openArchive(single) }
                     if (picked.size <= 2 && picked.all { it.substringAfterLast('.').lowercase() in logs }) item(if (single != null) R.string.log else R.string.log_compare, Icons.Outlined.Description, R.string.log_tool) { model.tools.log(files) }
+                    if (safe) item(R.string.safe_add, Icons.Outlined.Lock, R.string.safe_tool) { model.safes.ask(files, snapshot = false) }
+                    for (addon in addons) addon.files?.let { item(addon.label, Icons.Outlined.Extension, addon.about) { model.showing.shareSelected(files, it) } }
                 }
             }
         }
@@ -550,7 +557,7 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
             if (files) item(R.string.share, Icons.Outlined.Share) { model.showing.shareSelected() }
             if (files) {
                 item(R.string.parcel_menu, Icons.Outlined.Inventory2) { model.tools.parcel(picked.map(::File)) }
-                for (recipe in model.tools.recipes.take(3)) item(recipe.name, Icons.Outlined.Bookmark, null) { model.tools.parcel(picked.map(::File), recipe) }
+                for (recipe in model.tools.recipes.take(3)) item(recipe.name, Icons.Outlined.Bookmark, null as String?) { model.tools.parcel(picked.map(::File), recipe) }
             }
             if (!files || picked.size > ArchiverModel.SHARED) item(R.string.compress_share, Icons.Outlined.Share) { model.making.compressSelected(share = true) }
             if (single != null && (actions.search?.info ?: model.page.info)[single]?.folder == true) Pin(model, single)
@@ -620,7 +627,7 @@ internal fun Sure(title: String, @StringRes action: Int, close: () -> Unit, act:
 
 /** @param done says what is wrong with the name, or null when all is well */
 @Composable
-private fun NameDialog(@StringRes title: Int, name: String, close: () -> Unit, done: (String) -> String?) {
+internal fun NameDialog(@StringRes title: Int, name: String, close: () -> Unit, done: (String) -> String?) {
     // The name is picked and the extension is not: it is seldom what people want to change.
     var text by remember { mutableStateOf(TextFieldValue(name, TextRange(0, name.lastIndexOf('.').takeIf { it > 0 } ?: name.length))) }
     var wrong by remember { mutableStateOf<String?>(null) }

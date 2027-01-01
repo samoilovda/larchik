@@ -23,12 +23,14 @@ import java.nio.file.Files
  */
 internal data class Parcel(
     val name: String = "", val clean: Boolean = true, val side: Int = 0, val mark: String = "",
-    val shape: Shape = Shape.Separate, val limit: Long = 0, val locked: Boolean = false, val sums: Boolean = false,
+    val shape: Shape = Shape.Separate, val limit: Long = 0, val locked: Boolean = false, val sums: Boolean = false, val card: Boolean = false,
 ) {
-    enum class Shape { Separate, Pdf, Zip, Seven }
+    enum class Shape { Separate, Pdf, Zip, Seven, Page }
     val archive get() = shape == Shape.Zip || shape == Shape.Seven
+    /** A page that asks for no password would be of no use. */
+    val asks get() = archive && locked || shape == Shape.Page
 
-    fun save() = listOf(name, clean, side, mark, shape.name, limit, locked, sums).joinToString(FIELD) { it.toString().filterNot { c -> c < ' ' } }
+    fun save() = listOf(name, clean, side, mark, shape.name, limit, locked, sums, card).joinToString(FIELD) { it.toString().filterNot { c -> c < ' ' } }
 
     companion object {
         private const val FIELD = "\u001F"
@@ -36,7 +38,7 @@ internal data class Parcel(
             val parts = line.split(FIELD)
             if (parts.size < 8 || parts[0].isBlank()) return null
             return Parcel(parts[0], parts[1].toBoolean(), parts[2].toIntOrNull()?.takeIf { it in 0..20_000 } ?: return null, parts[3],
-                Shape.entries.find { it.name == parts[4] } ?: return null, parts[5].toLongOrNull()?.takeIf { it >= 0 } ?: return null, parts[6].toBoolean(), parts[7].toBoolean())
+                Shape.entries.find { it.name == parts[4] } ?: return null, parts[5].toLongOrNull()?.takeIf { it >= 0 } ?: return null, parts[6].toBoolean(), parts[7].toBoolean(), parts.getOrNull(8).toBoolean())
         }
 
         /** Side and quality, each smaller than the last. The first is what was asked for. */
@@ -114,6 +116,13 @@ internal fun ArchiverModel.pack(files: List<File>, home: File, parcel: Parcel, n
                         writePhotos(pdf, ready.map { DocPage(it) }, quality, { ensureActive() }) {}
                         listOf(pdf)
                     }
+                    Parcel.Shape.Page -> fit(files, photos, parcel, part) { ready, _ ->
+                        if (ready.sumOf { it.length() } > Capsule.MOST) throw ArchiveError(words(R.string.capsule_big, Storage.size(getApplication(), Capsule.MOST)))
+                        val page = getApplication<android.app.Application>().assets.open("capsule.html").bufferedReader().use { it.readText() }
+                        val target = out.resolve("$name.html")
+                        Capsule.write(ready, checkNotNull(password), page, target) { ensureActive(); advance(Step(it)) }
+                        listOf(target)
+                    }
                     else -> {
                         val ready = try { prepare(files, photos, parcel, parcel.side to 85, part) { advance(Step(it / 2)) } }
                         catch (e: TooLarge) { throw ArchiveError(words(R.string.lighter_too_large, e.file.name)) }
@@ -149,6 +158,10 @@ internal fun ArchiverModel.pack(files: List<File>, home: File, parcel: Parcel, n
                     target to listOf(target)
                 }
             }
+            if (parcel.card) {
+                val text = withContext(Dispatchers.IO) { card(made, { Storage.size(getApplication(), it) }) { file -> actions.sum(file, "SHA-256") } }
+                getApplication<android.app.Application>().getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("", text))
+            }
             if (share) {
                 dir?.let(copies::add)
                 // What another app has lent is needed until this one has passed it on.
@@ -157,10 +170,16 @@ internal fun ArchiverModel.pack(files: List<File>, home: File, parcel: Parcel, n
                 showing.shareSelected(made)
             } else {
                 done()
-                message = words(R.string.saved, dir!!.path)
+                message = words(R.string.saved, dir!!.path) + if (parcel.card) " " + words(R.string.card_copied) else ""
             }
         } finally { withContext(NonCancellable + Dispatchers.IO) { scratch.discard(part, false) } }
     }
+}
+
+/** A few words on what is being sent, to paste beside it: whoever gets it can tell if all of it has come. */
+internal suspend fun card(files: List<File>, size: (Long) -> String, sum: suspend (File) -> String): String {
+    val head = (if (files.size > 1) "${files.size} × " else "") + size(files.sumOf { it.length() })
+    return (listOf(head) + files.mapIndexed { i, file -> (if (files.size > 1) "${i + 1}/${files.size} " else "") + "${file.name} · ${size(file.length())}\nSHA-256 ${sum(file)}" }).joinToString("\n")
 }
 
 /** A photo that does not fit into memory as it is. Made smaller, it may. */

@@ -21,6 +21,7 @@ import icu.samoilov.archiver.engine.Entry
 import icu.samoilov.archiver.engine.Listing
 import icu.samoilov.archiver.engine.NameEncoding
 import icu.samoilov.archiver.engine.PasswordNeeded
+import icu.samoilov.archiver.engine.SafeError
 import icu.samoilov.archiver.engine.SourceChanged
 import icu.samoilov.archiver.engine.Step
 import icu.samoilov.archiver.engine.TooManyFiles
@@ -36,7 +37,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
-    internal val archiver = Archiver(File(app.applicationInfo.nativeLibraryDir), app.cacheDir, ::phoneLanguages)
+    internal val archiver = Archiver(File(app.applicationInfo.nativeLibraryDir), app.cacheDir, { Addons.engine(app) }, ::phoneLanguages)
     internal val panels = Panels()
     internal var adding by mutableStateOf<Panel?>(null); internal set
     internal val active get() = adding ?: panels.active
@@ -91,6 +92,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal val extracting = Extracting(app, this)
     internal val making = Making(app, this)
     internal val rescue = Rescue(app, this)
+    internal val safes = Safes(app, this)
+    internal val carry = Carry(app, this)
     internal val checking = Checking(app, this)
     internal val folders = Browsing(app, this)
     internal val scratch = Scratch(app, this)
@@ -414,6 +417,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         (actions.search?.info ?: page.info).getValue(file).folder -> browse(file, choosing)
         choosing -> toggle(file.path)
         file.extension.equals("par2", true) -> rescue.check(file)
+        file.extension.equals(Carried.EXTENSION, true) -> carry.take(file)
         Preview.isSum(file.name) -> checking.offerCheck(Shown(file))
         Preview.shows(file.name) -> showing.look(file, actions.search?.found ?: files)
         Storage.isArchive(file.name) -> openArchive(file)
@@ -507,7 +511,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             val known = archive?.takeIf { it.source == source }?.content?.samples.orEmpty()
             // One password is often for both, and asking for it again would only annoy.
             val spare = outer?.let { parent ->
-                innerPaths[source]?.let { nested.get(parent.source, it) } ?: parent.content.password
+                innerPaths[source]?.let { nested.get(parent.source, it) } ?: parent.content.password.takeIf { parent.content.safe == null }
             }.takeIf { password == null }
             val (read, guessed) = try {
                 archiver.open(source, password, encoding).let { if (spare != null && it.entries.any { entry -> entry.encrypted }) it.copy(password = spare) to true else it to false }
@@ -517,6 +521,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 if (source.extension == "001") throw ArchiveError(app.getString(R.string.pieces_together, describe(e))) else throw e
             }
             if (folder != at || archive !== previous) return
+            read.safe?.let { safes.met(source, it) }
             val content = if (read.samples.isEmpty() && read.encoding != null) read.copy(samples = known) else read
             showing.stopViewing()
             lists.keys.removeAll { it.startsWith("$source/") }
@@ -806,6 +811,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         e is java.nio.file.FileAlreadyExistsException -> words(R.string.exists)
         e is SourceChanged && busy != R.string.compressing -> words(R.string.copy_failed, e.file.name)
         e is SourceChanged -> app.getString(R.string.source_changed, e.file.name)
+        e is SafeError -> safes.describe(e)
         e is ArchiveError && e.more > 0 -> e.message + "\n" + app.getString(R.string.more, e.more)
         e is TooManyFiles || e is OutOfMemoryError -> app.getString(R.string.too_many)
         e is ArchiveError && e.onlyLinks -> app.getString(R.string.no_links)

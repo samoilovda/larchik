@@ -231,7 +231,7 @@ internal class Extracting(private val app: Application, private val model: Archi
                 problem.onlyLinks -> app.getString(R.string.no_links)
                 else -> app.getString(R.string.extracted_partly, model.describe(problem))
             }
-            return Unpacked(place, files, note, whole = problem == null && missing <= 0 && !content.damaged && model.folders.ours(open.source) && withContext(Dispatchers.IO) { content.covers(picked) && !Storage.isSplit(open.source) })
+            return Unpacked(place, files, note, whole = problem == null && missing <= 0 && !content.damaged && content.safe == null && model.folders.ours(open.source) && withContext(Dispatchers.IO) { content.covers(picked) && !Storage.isSplit(open.source) })
         } finally {
             model.scratch.discard(parts, done)
         }

@@ -274,11 +274,9 @@ def compatibility(root):
     files = {"one.bin": noise(300_000), "two.bin": noise(100_001)}
     ours = protect(root / "ours", files, 20)
     subprocess.run([par2cmd, "verify", "-q", ours], check=True, capture_output=True)
-    (ours.parent / "one.bin").write_bytes(files["one.bin"][:1000] + files["one.bin"][1100:])
-    (ours.parent / "two.bin").unlink()
-    (ours.parent / "one.bin").write_bytes(files["one.bin"][:1000] + files["one.bin"][1100:])
-    subprocess.run([par2cmd, "repair", "-q", ours], capture_output=True)
-    assert not (ours.parent / "two.bin").exists() or (ours.parent / "two.bin").read_bytes() == files["two.bin"]
+    (ours.parent / "one.bin").write_bytes(files["one.bin"][:1000] + noise(50) + files["one.bin"][1050:])
+    subprocess.run([par2cmd, "repair", "-q", ours], check=True, capture_output=True)
+    assert (ours.parent / "one.bin").read_bytes() == files["one.bin"]
 
     theirs = root / "theirs"
     theirs.mkdir()

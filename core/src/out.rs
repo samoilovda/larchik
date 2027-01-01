@@ -45,6 +45,12 @@ impl Out {
         })
     }
 
+    /// For who learns the entries on the way.
+    #[cfg_attr(not(feature = "safe"), allow(dead_code))]
+    pub fn want(&mut self, index: usize, name: String) {
+        self.wanted.insert(index, name);
+    }
+
     pub fn only_tests(&self) -> bool {
         self.root.is_none()
     }

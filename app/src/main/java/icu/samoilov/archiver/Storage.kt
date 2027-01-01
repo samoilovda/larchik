@@ -35,7 +35,7 @@ object Storage {
         return if (day(time) >= today) Age.Today else if (day(time) > today.minusDays(7)) Age.Week else Age.Earlier
     }
     private val archives = setOf(
-        "zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz", "tbz2", "xz", "txz", "zst", "tzst", "lzma", "z", "lzh", "lha", "arj", "cab", "iso", "001",
+        "zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz", "tbz2", "xz", "txz", "zst", "tzst", "lzma", "z", "lzh", "lha", "arj", "cab", "iso", "001", "larchik",
     ) + appExtensions
     /** The second and later pieces of a split archive: only the first one opens. */
     private val laterPart = Regex("""\.(part0*([2-9]|1\d|[2-9]\d+|1\d\d+)\.rar|part0*[2-9]\d*\.rar|[rz]\d\d)$""", RegexOption.IGNORE_CASE)

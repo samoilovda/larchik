@@ -10,16 +10,20 @@
 //! `L name` - a link left out, `X text` - a problem.
 //!
 //! Exit codes: 0 done, 1 done but for the problems listed, 2 the password is missing or wrong,
-//! 3 not an archive this program reads, 4 failed, 5 to 12 see revise.rs.
+//! 3 not an archive this program reads, 4 failed, 5 to 12 see revise.rs, 20 to 26 see safe/mod.rs.
 
 use std::io::{self, Read, Write};
 
+#[derive(Debug)]
 pub enum Fail {
     Password,
     /// Another program may read it.
     Foreign(String),
     Broken(String),
     Revision(u8, &'static str),
+    /// Codes from 20 up, see safe/mod.rs.
+    #[cfg_attr(not(feature = "safe"), allow(dead_code))]
+    Safe(u8, String),
 }
 
 impl Fail {
@@ -28,7 +32,7 @@ impl Fail {
             Fail::Password => 2,
             Fail::Foreign(_) => 3,
             Fail::Broken(_) => 4,
-            Fail::Revision(code, _) => *code,
+            Fail::Revision(code, _) | Fail::Safe(code, _) => *code,
         }
     }
 
@@ -36,7 +40,7 @@ impl Fail {
         match self {
             Fail::Password => None,
             Fail::Revision(_, text) => Some(text),
-            Fail::Foreign(text) | Fail::Broken(text) => Some(text),
+            Fail::Foreign(text) | Fail::Broken(text) | Fail::Safe(_, text) => Some(text),
         }
     }
 }

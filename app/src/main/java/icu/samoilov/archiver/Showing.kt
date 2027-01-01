@@ -503,13 +503,14 @@ internal class Showing(private val app: Application, private val model: Archiver
     fun share() { model.result?.let { shareSelected(it.files) } }
 
     /** Folders do not travel between apps, so the button is there for files only. */
-    fun shareSelected(files: List<File> = model.selected.map(::File)) { model.viewModelScope.launch { send(files) } }
+    fun shareSelected(files: List<File> = model.selected.map(::File), to: android.content.ComponentName? = null) { model.viewModelScope.launch { send(files, to) } }
 
     internal fun shareLimit(count: Int) {
         model.error = model.words(R.string.share_limit, app.resources.getQuantityString(R.plurals.files, count, count), ArchiverModel.SHARED)
     }
 
-    internal suspend fun send(files: List<File>) {
+    /** @param to an addon, or null to let the person choose */
+    internal suspend fun send(files: List<File>, to: android.content.ComponentName? = null) {
         val all = ArchiverModel.toShare(files)
         if (all.isEmpty()) {
             if (files.isNotEmpty()) shareLimit(files.size)
@@ -537,7 +538,8 @@ internal class Showing(private val app: Application, private val model: Archiver
             else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).setType("*/*")
             send.clipData = ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            app.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            if (to != null) app.startActivity(send.setComponent(to).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            else app.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
         } catch (_: Exception) { model.error = model.words(R.string.share_failed) }
     }
 }

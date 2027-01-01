@@ -156,7 +156,7 @@ class SevenZipTest {
             bytes[at] = bytes[at].inc()
         }
         file.writeBytes(bytes)
-        for (core in Archive.Core.entries) {
+        for (core in (Archive.Core.entries - Archive.Core.Safe)) {
             val out = folder.newFolder()
             val error = assertThrows(ArchiveError::class.java) { runBlocking { archiver.extract(open.copy(core = core), out) {} } }
             assertEquals(2, error.more)
@@ -214,7 +214,7 @@ class SevenZipTest {
             val archive = pack(name, *switches.toTypedArray())
             val before = folder.root.walk().count()
             val secret = "Pass".takeIf { "-pPass" in switches }
-            for (core in Archive.Core.entries) {
+            for (core in (Archive.Core.entries - Archive.Core.Safe)) {
                 val open = archiver.open(archive, secret).copy(core = core)
                 assertEquals("$name $core", emptyList<String>(), archiver.test(open) {})
                 if (secret != null) assertTrue(assertThrows(PasswordNeeded::class.java) { runBlocking { archiver.test(open.copy(password = "no")) {} } }.wrong)
@@ -223,7 +223,7 @@ class SevenZipTest {
             }
             assertEquals(before, folder.root.walk().count())
             archive.writeBytes(archive.readBytes().also { it[70_000] = (it[70_000] + 1).toByte() })
-            if (name != "t.tar") for (core in Archive.Core.entries) {
+            if (name != "t.tar") for (core in (Archive.Core.entries - Archive.Core.Safe)) {
                 val wrong = archiver.test(archiver.open(archive, secret).copy(core = core)) {}
                 assertTrue("$name $core $wrong", wrong.size == 1 && "ten/" in wrong[0])
             }

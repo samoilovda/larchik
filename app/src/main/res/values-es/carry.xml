@@ -1,0 +1,10 @@
+<resources>
+    <string name="carry">Seguir leyendo en otro dispositivo</string>
+    <string name="carry_bad">No se pudo leer este archivo con los puntos de lectura.</string>
+    <string name="carry_done">Puntos de lectura pasados: %1$d</string>
+    <string name="carry_missing">Pasados: %1$d. Estos archivos no están aquí: %2$s. Cópialos y abre el archivo otra vez.</string>
+    <string name="capsule_text">Una sola página con los archivos dentro. Se abre con la contraseña en el navegador de un ordenador o un teléfono, sin Larchik y sin red. En un iPhone puede aparecer solo la vista previa, sin el campo de la contraseña.</string>
+    <string name="capsule_big">En HTML caben hasta %1$s.</string>
+    <string name="card">Copiar el contenido y el SHA-256 para pegarlos en un mensaje</string>
+    <string name="card_copied">El contenido se ha copiado.</string>
+</resources>

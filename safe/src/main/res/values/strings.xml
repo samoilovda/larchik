@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Larchik Safe</string>
+    <string name="about">An encrypted file for what matters, with snapshots of folders</string>
+</resources>

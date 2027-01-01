@@ -117,6 +117,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
             }
             model.lighter?.let { LighterDialog(model, it) }
             model.rescue.protecting?.let { ProtectDialog(model, it) }
+            SafeDialogs(model)
             Draft(model)
             Dialogs(model)
             FileDialogs(model)

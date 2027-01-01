@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkRemove
+import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -54,6 +55,7 @@ private fun Card(model: ArchiverModel, item: Shelf.Item) {
         DropdownMenu(menu, { menu = false }) {
             MoreScope { menu = false }.apply {
                 item(R.string.show_in_folder, Icons.Outlined.FolderOpen) { model.reveal(item.file, false) }
+                item(R.string.carry, Icons.Outlined.PhoneAndroid) { model.carry.send() }
                 item(R.string.shelf_remove, Icons.Outlined.BookmarkRemove) { Shelf.remove(item) }
             }
         }

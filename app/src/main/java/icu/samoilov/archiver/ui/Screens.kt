@@ -273,8 +273,12 @@ internal fun ArchiveTop(model: ArchiverModel, open: ArchiverModel.OpenArchive, r
         switch()
         val single = model.selected.singleOrNull()
         if (wanted.isNotEmpty() && single != null) Tool(Icons.Outlined.FolderOpen, stringResource(R.string.show_in_folder)) { model.reveal(single) }
+        if (model.safes.changeable(open)) More {
+            if (single != null) item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { model.safes.naming = single }
+            item(R.string.safe_remove, Icons.Outlined.RemoveCircleOutline) { model.safes.removing = model.selected }
+        }
     }
-    else frame(open.path.substringAfterLast('/').ifEmpty { open.source.name }, above(model, open)) {
+    else frame(open.path.substringAfterLast('/').ifEmpty { open.content.safe?.snapshot?.let { shotTitle(it) } ?: open.source.name }, above(model, open)) {
         switch()
         Tool(if (finding == null) Icons.Outlined.Search else Icons.Outlined.SearchOff, stringResource(if (finding == null) R.string.find else R.string.stop_finding)) {
             model.find(if (finding == null) "" else null)
@@ -289,7 +293,11 @@ internal fun ArchiveTop(model: ArchiverModel, open: ArchiverModel.OpenArchive, r
                 item(R.string.end_changes, Icons.Outlined.Close, model.making::leaveRevision)
                 return@More
             }
-            item(R.string.change_zip, Icons.Outlined.Edit, model.making::revise)
+            if (open.content.safe == null) item(R.string.change_zip, Icons.Outlined.Edit, model.making::revise)
+            else {
+                if (model.safes.changeable(open)) item(R.string.new_folder, Icons.Outlined.CreateNewFolder) { model.safes.naming = "" }
+                if (open.outer == null) item(R.string.safe_open_menu, Icons.Outlined.Lock, model.safes::show)
+            }
             if (open.source.appFile()) item(R.string.install, Icons.Outlined.InstallMobile) {
                 model.work(R.string.opening) { model.installs.review(open.source) {} }
             }
@@ -644,6 +652,7 @@ fun AboutScreen(copy: (String) -> Unit, back: () -> Unit) {
             context.assets.open("licenses.txt").bufferedReader().readText().removePrefix("=== ").split("\n=== ").map { it.substringBefore('\n') to it.substringAfter('\n').trim() }
         }
     }
+    val addons by produceState<List<icu.samoilov.archiver.Addons.Addon>?>(null) { value = withContext(Dispatchers.IO) { icu.samoilov.archiver.Addons.all(context) } }
     var shown by remember { mutableStateOf<String?>(null) }
     Scaffold(topBar = { Bar(stringResource(R.string.about), back) }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
@@ -661,6 +670,9 @@ fun AboutScreen(copy: (String) -> Unit, back: () -> Unit) {
                     }
                     Icon(Icons.Outlined.ContentCopy, null)
                 }
+                Text(stringResource(R.string.addons), Modifier.padding(start = 16.dp, top = 16.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                if (addons?.isEmpty() == true) Text(stringResource(R.string.addons_none), Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                for (addon in addons.orEmpty()) ListItem({ Text(addon.label) }, supportingContent = { Text(listOfNotNull(addon.version, addon.about).joinToString(" · ")) })
                 Text(stringResource(R.string.licenses), Modifier.padding(start = 16.dp, top = 16.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             }
