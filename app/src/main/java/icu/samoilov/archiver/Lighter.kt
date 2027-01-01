@@ -145,7 +145,7 @@ internal fun ArchiverModel.lighten(files: List<File>, size: PhotoSize, share: Bo
     work(R.string.saving, into = home) {
         if (!share) checkPlace(home)
         if (!still()) return@work
-        val part = withContext(NonCancellable + Dispatchers.IO) { temporary(home) }
+        val part = withContext(NonCancellable + Dispatchers.IO) { temporary(home, own = share) }
         try {
             val (dir, made) = withContext(Dispatchers.IO) {
                 if (share) home.mkdirs()
