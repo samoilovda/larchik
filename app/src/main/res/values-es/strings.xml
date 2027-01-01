@@ -68,7 +68,7 @@
     <string name="choose">Seleccionar «%1$s»</string>
     <string name="locked">Protegido con contraseña</string>
     <string name="about">Acerca de Larchik</string>
-    <string name="version">Versión %1$s. Sin permiso de acceso a Internet. Tus archivos se quedan en el dispositivo.</string>
+    <string name="version">Versión %1$s. La red solo se usa para enviar archivos a dispositivos cercanos: nada sale a internet.</string>
     <string name="licenses">Componentes y licencias</string>
     <string name="names_title">Codificación de los nombres</string>
     <string name="names_hint">Elige la opción en la que se lean bien.</string>

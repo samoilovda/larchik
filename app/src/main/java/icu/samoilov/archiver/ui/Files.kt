@@ -506,6 +506,7 @@ internal fun ToolboxScreen(model: ArchiverModel, tool: Tools.Toolbox, snackbar: 
             with(MoreScope(page = true, close = model.tools::close)) {
                 if (folder != null) {
                     Summary(model.folders.title(folder))
+                    if (folder != model.root) item(R.string.link_send_tool, Icons.Outlined.Devices, R.string.link_tool) { model.link.show(listOf(folder)) }
                     item(R.string.seek, Icons.Outlined.FindInPage, R.string.seek_tool) { model.tools.seek(folder) }
                     item(R.string.room, Icons.Outlined.DataUsage, R.string.room_tool) { model.tools.room(folder) }
                     item(R.string.tidy, Icons.Outlined.CleaningServices, R.string.tidy_tool) { model.tools.tidy(folder) }
@@ -516,6 +517,7 @@ internal fun ToolboxScreen(model: ArchiverModel, tool: Tools.Toolbox, snackbar: 
                     val files = picked.map(::File)
                     val single = files.singleOrNull()
                     Summary(single?.name ?: pluralStringResource(R.plurals.files, files.size, files.size))
+                    item(R.string.link_send_tool, Icons.Outlined.Devices, R.string.link_tool) { model.link.show(files) }
                     DocumentActions(model)
                     if (single != null) item(R.string.xray, Icons.Outlined.Troubleshoot, R.string.xray_tool) { model.tools.look(single) }
                     item(R.string.seek, Icons.Outlined.FindInPage, R.string.seek_tool) { model.tools.seek(null, files) }

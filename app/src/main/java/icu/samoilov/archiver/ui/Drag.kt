@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import icu.samoilov.archiver.ArchiverModel
+import icu.samoilov.archiver.Near
 import icu.samoilov.archiver.Panel
 import icu.samoilov.archiver.Storage
 import icu.samoilov.archiver.Transfer
@@ -79,11 +80,11 @@ private fun View.clip(transfer: Transfer) = runCatching {
     ClipData("", types, ClipData.Item(uris.first())).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
 }.getOrNull()
 
-private fun View.start(transfer: Transfer, clip: ClipData?) {
+private fun View.start(transfer: Transfer, clip: ClipData?): Boolean {
     val count = transfer.paths.size
     val text = transfer.paths.singleOrNull()?.substringAfterLast('/') ?: resources.getQuantityString(R.plurals.files, count, count)
     val flags = if (clip == null) 0 else View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ
-    startDragAndDrop(clip ?: ClipData.newPlainText("", ""), Label(this, text), transfer, flags)
+    return startDragAndDrop(clip ?: ClipData.newPlainText("", ""), Label(this, text), transfer, flags)
 }
 
 private fun DragEvent.external(activity: Activity, model: ArchiverModel, into: File): Boolean {
@@ -165,7 +166,7 @@ internal class Drag(private val model: ArchiverModel, private val panel: Panel, 
                     scope.launch {
                         val clip = withContext(Dispatchers.IO) { view.clip(transfer) }
                         if (panel.archive === archive && panel.folder == folder && panel.search === search && model.busy == null)
-                            view.start(transfer, clip)
+                            if (view.start(transfer, clip) && transfer.archive == null && model.link.near.status == Near.Status.Ready) model.link.held = transfer
                     }
                     break
                 }
@@ -182,6 +183,8 @@ internal class Drag(private val model: ArchiverModel, private val panel: Panel, 
         val drag = event.toAndroidDragEvent()
         point = Offset(drag.x, drag.y)
         source = drag.localState as? Transfer
+        Dock.over = if (model.link.held == null) null else Dock.hit(point)
+        if (Dock.over != null) { target = null; speed = 0f; return }
         highlight()
         val edge = minOf(0.2f * list.height, 100f)
         speed = when {
@@ -192,13 +195,18 @@ internal class Drag(private val model: ArchiverModel, private val panel: Panel, 
         }
     }
 
-    private fun clear() { source = null; speed = 0f; target = null }
+    private fun clear() { source = null; speed = 0f; target = null; Dock.over = null }
     override fun onExited(event: DragAndDropEvent) = clear()
-    override fun onEnded(event: DragAndDropEvent) = clear()
+    override fun onEnded(event: DragAndDropEvent) { clear(); model.link.held = null }
 
     override fun onDrop(event: DragAndDropEvent): Boolean {
         if (model.busy != null || model.askPassword != null) return false
         onMoved(event)
+        Dock.over?.let { id ->
+            val peer = model.link.near.peers.find { it.id == id } ?: return false
+            model.link.send(peer, source?.files ?: return false)
+            return true
+        }
         if (panel.accepts(source)) { model.making.addAcross(source!!, panel); return true }
         val into = target ?: return false
         val drag = event.toAndroidDragEvent()

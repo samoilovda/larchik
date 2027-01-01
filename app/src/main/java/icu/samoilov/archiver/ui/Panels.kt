@@ -112,7 +112,8 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
             } },
             snackbarHost = snackbar,
         ) { padding ->
-            Row(Modifier.padding(padding).fillMaxSize()) {
+            Box(Modifier.padding(padding).fillMaxSize()) {
+            Row(Modifier.fillMaxSize()) {
                 panels.forEachIndexed { index, panel ->
                     if (index > 0) VerticalDivider()
                     key(panel) {
@@ -133,6 +134,8 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
                         }
                     }
                 }
+            }
+            LinkDock(model, Modifier.align(Alignment.BottomCenter))
             }
         }
     }

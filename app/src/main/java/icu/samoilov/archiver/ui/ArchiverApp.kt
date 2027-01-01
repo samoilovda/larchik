@@ -113,11 +113,13 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
                 }
                 TurnButton()
             }
+            LinkBar(model)
             if (sound) SoundBar(model, screen == Screen.Recent)
             }
             model.lighter?.let { LighterDialog(model, it) }
             model.rescue.protecting?.let { ProtectDialog(model, it) }
             SafeDialogs(model)
+            LinkDialogs(model)
             Draft(model)
             Dialogs(model)
             FileDialogs(model)

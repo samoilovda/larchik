@@ -95,7 +95,18 @@ class WorkService : Service() {
             }
         }
 
+        /** Files on their way to another device or from it go on beside other work, and after it. Null when there are none. */
+        private var beside: String? = null
+        fun also(context: Context, title: String?) {
+            if (title == beside) return
+            val before = beside
+            beside = title
+            if (title != null && !wanted) start(context, title)
+            else if (title == null && before != null && this.title == before) stop(context)
+        }
+
         fun stop(context: Context) {
+            beside?.let { start(context, it); return }
             wanted = false
             // Stopped between startForegroundService and startForeground, it would crash the app: then it stops itself.
             if (running) context.stopService(Intent(context, WorkService::class.java))

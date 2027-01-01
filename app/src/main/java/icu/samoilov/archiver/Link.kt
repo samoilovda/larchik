@@ -1,0 +1,243 @@
+package icu.samoilov.archiver
+
+import android.app.Application
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewModelScope
+import icu.samoilov.archiver.engine.RustCore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.Executors
+
+/** What the program that sends files between devices has said so far. Its lines are in docs/link.md. */
+internal data class Near(
+    val status: Status = Status.Off, val code: String = "", val peers: List<Peer> = emptyList(), val offers: List<Offer> = emptyList(),
+    val parcels: List<Parcel> = emptyList(), val pairing: Pairing? = null,
+) {
+    enum class Status { Off, Starting, Ready, NoNetwork, NoPort, NoKey }
+    enum class Trust { New, Met, Paired, Open }
+    data class Peer(val id: String, val name: String, val mobile: Boolean, val model: String, val address: String, val code: String, val trust: Trust, val larchik: Boolean)
+    /** @property proved how the sender has shown who it is */
+    data class Offer(val id: String, val peer: String, val name: String, val code: String, val proved: Proof, val count: Int, val bytes: Long, val files: List<Entry> = emptyList(), val asks: Boolean = false)
+    enum class Proof { Paired, Met, Shown, None }
+    data class Entry(val number: Int, val bytes: Long, val name: String)
+    /** @property name of the other device: it may be gone from the list before the parcel ends */
+    data class Parcel(val id: String, val out: Boolean, val peer: String, val name: String, val count: Int, val bytes: Long, val done: Long = 0, val waits: Boolean = false)
+    /** @property said this side has answered, and waits for the other */
+    data class Pairing(val peer: String, val name: String, val digits: String, val said: Boolean = false)
+
+    /** What is worth telling once. */
+    sealed interface News {
+        data class Kept(val path: String) : News
+        data class End(val parcel: Parcel, val result: String, val done: Int, val count: Int) : News
+        data class Paired(val name: String) : News
+        data class Unmatched(val name: String, val reason: String) : News
+        data class Trouble(val what: String, val text: String) : News
+    }
+
+    private fun name(peer: String) = peers.find { it.id == peer }?.name ?: offers.find { it.peer == peer }?.name ?: "?"
+
+    /** @return the state after one line. A line that makes no sense changes nothing: the program may be newer. */
+    fun take(line: String): kotlin.Pair<Near, News?> {
+        val f = line.split('\t').map(RustCore::unescape)
+        return try { take(f) } catch (_: IndexOutOfBoundsException) { this to null } catch (_: NumberFormatException) { this to null }
+    }
+
+    private fun take(f: List<String>): kotlin.Pair<Near, News?> = when (f[0]) {
+        "ready" -> copy(status = Status.Ready, code = f[1]) to null
+        "off" -> copy(status = when (f[1]) { "key" -> Status.NoKey; "port" -> Status.NoPort; else -> Status.NoNetwork }, peers = emptyList()) to null
+        "peer" -> {
+            val peer = Peer(f[1], f[2], f[3] == "mobile", f[4], f[5], f[6], when (f[7]) { "paired" -> Trust.Paired; "met" -> Trust.Met; "open" -> Trust.Open; else -> Trust.New }, f.getOrNull(8) == "larchik")
+            // In its old place, so that nothing moves under a finger.
+            (if (peers.any { it.id == peer.id }) copy(peers = peers.map { if (it.id == peer.id) peer else it }) else copy(peers = peers + peer)) to null
+        }
+        "gone" -> copy(peers = peers.filter { it.id != f[1] }) to null
+        "offer" -> copy(offers = offers + Offer(f[1], f[2], f[3], f[4], when (f[5]) { "paired" -> Proof.Paired; "met" -> Proof.Met; "shown" -> Proof.Shown; else -> Proof.None }, f[6].toInt(), f[7].toLong())) to null
+        "file" -> copy(offers = offers.map { if (it.id == f[1]) it.copy(files = it.files + Entry(f[2].toInt(), f[3].toLong(), f[4])) else it }) to null
+        "asks" -> copy(offers = offers.map { if (it.id == f[1]) it.copy(asks = true) else it }) to null
+        "withdrawn" -> copy(offers = offers.filter { it.id != f[1] }) to null
+        "began" -> Parcel(f[1], f[2] == "out", f[3], name(f[3]), f[4].toInt(), f[5].toLong()).let { copy(parcels = parcels + it, offers = offers.filter { o -> o.id != it.id }) to null }
+        "waits" -> parcel(f[1]) { it.copy(waits = true) } to null
+        "at" -> parcel(f[1]) { it.copy(waits = false, done = f[2].toLong()) } to null
+        "kept" -> this to News.Kept(f[2])
+        "end" -> {
+            val parcel = parcels.find { it.id == f[1] }
+            copy(parcels = parcels.filter { it.id != f[1] }) to parcel?.let { News.End(it, f[2], f[3].toInt(), f[4].toInt()) }
+        }
+        "code" -> copy(pairing = Pairing(f[1], name(f[1]), f[2])) to null
+        "paired" -> copy(pairing = pairing?.takeIf { it.peer != f[1] }) to News.Paired(name(f[1]))
+        "unmatched" -> copy(pairing = pairing?.takeIf { it.peer != f[1] }) to News.Unmatched(name(f[1]), f.getOrElse(2) { "" })
+        "trouble" -> this to News.Trouble(f[1], f.getOrElse(2) { "" })
+        else -> this to null
+    }
+
+    private fun parcel(id: String, change: (Parcel) -> Parcel) = copy(parcels = parcels.map { if (it.id == id) change(it) else it })
+}
+
+/** The devices near by. @property files what to send to the one that is tapped, empty to only look and receive */
+internal class LinkView(val files: List<File>) : Tools.Tool()
+
+/**
+ * Sends files to other devices in the local network and takes theirs. The network is the business of a program of its own,
+ * `liblink.so`: it runs while somebody needs it and ends with the app. Nothing else in Larchik opens a connection.
+ */
+internal class Link(private val app: Application, private val model: ArchiverModel) {
+    var near by mutableStateOf(Near()); private set
+    /** Files in the hand, held over the devices at the bottom. */
+    var held by mutableStateOf<Transfer?>(null)
+    /** A device without encryption is asked about first. */
+    var plain by mutableStateOf<kotlin.Pair<Near.Peer, List<File>>?>(null)
+    val folder: File get() = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).resolve("Larchik")
+
+    private val settings get() = model.settings
+    /** Others see this phone while Larchik is open, not only on the screen with the devices. */
+    var always by mutableStateOf(settings.getBoolean("linkAlways", false)); private set
+    fun always(on: Boolean) { always = on; settings.edit().putBoolean("linkAlways", on).apply(); settle() }
+    var name by mutableStateOf(settings.getString("linkName", null) ?: Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.ifBlank { null } ?: Build.MODEL); private set
+    fun name(text: String) {
+        name = text.trim().take(60).ifEmpty { return }
+        settings.edit().putString("linkName", name).apply()
+        say("name", name)
+    }
+
+    private var process: Process? = null
+    private val writer = Executors.newSingleThreadExecutor()
+    private var watch: Job? = null
+    private var visible = false
+    private var leaving: Job? = null
+    val busy get() = near.parcels.isNotEmpty()
+
+    /** Called whenever something changes that the program is needed for. */
+    fun settle() {
+        val needed = busy || near.pairing != null || visible && (always || model.tools.open is LinkView)
+        if (needed) { leaving?.cancel(); leaving = null; if (process == null) start() }
+        // A look into another app and back, or the screen turned, is no reason to vanish from the others' lists.
+        else if (process != null && leaving == null) leaving = model.viewModelScope.launch { delay(if (visible) 1000 else 20_000); leaving = null; stop() }
+        WorkService.also(app, if (busy) app.getString(R.string.link_work) else null)
+    }
+
+    fun visible(on: Boolean) { visible = on; settle() }
+
+    private fun start() {
+        val home = app.filesDir.resolve("link").also { it.mkdirs() }
+        near = Near(Near.Status.Starting)
+        val started = try {
+            ProcessBuilder(File(app.applicationInfo.nativeLibraryDir, "liblink.so").path, "run", home.path, folder.path).directory(home).redirectError(File("/dev/null")).start()
+        } catch (_: IOException) { near = Near(Near.Status.NoKey); return }
+        process = started
+        say("name", name)
+        say("kind", "mobile", Build.MODEL)
+        say("words", app.getString(R.string.link_words))
+        say("start")
+        model.viewModelScope.launch(Dispatchers.IO) {
+            try { started.inputStream.bufferedReader().forEachLine { line -> model.viewModelScope.launch { if (process === started) take(line) } } } catch (_: IOException) {}
+            withContext(Dispatchers.Main) { if (process === started) ended() }
+        }
+        watch = model.viewModelScope.launch { while (isActive) { delay(10_000); say("networks") } }
+    }
+
+    private fun ended() {
+        val lost = near.parcels
+        watch?.cancel()
+        process = null
+        near = Near()
+        if (lost.isNotEmpty()) model.message = app.getString(R.string.link_broken, lost.first().name)
+        settle()
+    }
+
+    private fun stop() {
+        val old = process ?: return
+        process = null
+        watch?.cancel()
+        near = Near()
+        // It ends by itself when its input does, and clears away what it has not finished.
+        writer.execute { try { old.outputStream.close() } catch (_: IOException) {} }
+    }
+
+    fun close() { stop(); writer.shutdown() }
+
+    private fun say(vararg fields: String) {
+        val to = process ?: return
+        val line = fields.joinToString("\t", postfix = "\n") { RustCore.escape(it) }.toByteArray()
+        writer.execute { try { to.outputStream.write(line); to.outputStream.flush() } catch (_: IOException) {} }
+    }
+
+    private fun take(line: String) {
+        val (next, news) = near.take(line)
+        near = next
+        when (news) {
+            is Near.News.Kept -> model.media.added(File(news.path))
+            is Near.News.End -> { model.message = describe(news); if (!news.parcel.out && news.done > 0) model.changed() }
+            is Near.News.Paired -> model.message = app.getString(R.string.link_paired, news.name)
+            is Near.News.Unmatched -> model.message = app.getString(R.string.link_unmatched, news.name)
+            is Near.News.Trouble -> model.message = when (news.what) {
+                "find" -> app.getString(R.string.link_nobody)
+                "scan" -> app.getString(R.string.link_scan_none)
+                else -> app.getString(R.string.link_trouble, news.text)
+            }
+            null -> {}
+        }
+        settle()
+    }
+
+    private fun describe(end: Near.News.End): String {
+        val name = end.parcel.name
+        val files = app.resources.getQuantityString(R.plurals.files, end.done, end.done)
+        return when {
+            end.result == "whole" && end.parcel.out -> app.getString(R.string.link_sent, name, files)
+            end.result == "whole" -> app.getString(R.string.link_received, files)
+            end.result == "part" -> app.getString(R.string.link_part, name, end.done, end.count)
+            end.result == "nothing" -> app.getString(R.string.link_nothing, name)
+            end.result == "declined" -> app.getString(R.string.link_declined, name)
+            end.result == "busy" -> app.getString(R.string.link_busy, name)
+            end.result == "refused" -> app.getString(R.string.link_refused, name)
+            end.result == "silent" -> app.getString(R.string.link_silent, name)
+            end.result == "stranger" -> app.getString(R.string.link_stranger, name)
+            end.result == "changed" -> app.getString(R.string.link_changed, end.done, end.count)
+            end.result == "room" -> app.getString(R.string.link_room, end.done, end.count)
+            end.result == "cancelled" -> app.getString(R.string.link_cancelled, end.done, end.count)
+            else -> app.getString(R.string.link_cut, name, end.done, end.count)
+        }
+    }
+
+    // --- what a person does
+
+    fun show(files: List<File>) { model.tools.show(LinkView(files)); settle() }
+
+    /** @param sure the person knows that the device takes files only without encryption */
+    fun send(peer: Near.Peer, files: List<File>, sure: Boolean = false) {
+        if (files.isEmpty()) return
+        if (peer.trust == Near.Trust.Open && !sure) { plain = peer to files; return }
+        plain = null
+        if (near.parcels.any { it.out && it.peer == peer.id }) { model.message = app.getString(R.string.link_one, peer.name); return }
+        say("send", peer.id)
+        files.forEach { say("+", it.path) }
+        say("go")
+        model.dropPicked()
+    }
+
+    fun answer(offer: Near.Offer, yes: Boolean) {
+        say(if (yes) "accept" else "decline", offer.id)
+        near = near.copy(offers = near.offers.filter { it.id != offer.id })
+    }
+    fun cancel(parcel: Near.Parcel) = say("cancel", parcel.id)
+    fun scan() = say("scan")
+    fun find(address: String) = say("find", address.trim())
+    fun pair(peer: Near.Peer) = say("pair", peer.id)
+    fun unpair(peer: Near.Peer) = say("unpair", peer.id)
+    fun match(yes: Boolean) {
+        val pairing = near.pairing ?: return
+        say("match", pairing.peer, if (yes) "yes" else "no")
+        near = near.copy(pairing = if (yes) pairing.copy(said = true) else null)
+    }
+}

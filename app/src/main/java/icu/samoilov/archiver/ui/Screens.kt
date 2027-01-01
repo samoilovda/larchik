@@ -77,6 +77,7 @@ internal fun RecentTop(model: ArchiverModel, wide: Boolean, both: Boolean) {
     } else {
         val tools: @Composable RowScope.() -> Unit = {
             Tool(Icons.Outlined.MusicNote, stringResource(R.string.all_music)) { model.showing.playMusic() }
+            Tool(Icons.Outlined.Devices, stringResource(R.string.link_devices)) { model.link.show(emptyList()) }
             ViewButton(model)
             if (wide) PanelButton(model)
             Tool(Icons.Outlined.Info, stringResource(R.string.about)) { model.about = true }

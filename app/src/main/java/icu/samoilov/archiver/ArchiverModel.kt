@@ -94,6 +94,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal val rescue = Rescue(app, this)
     internal val safes = Safes(app, this)
     internal val carry = Carry(app, this)
+    internal val link = Link(app, this)
     internal val checking = Checking(app, this)
     internal val folders = Browsing(app, this)
     internal val scratch = Scratch(app, this)
@@ -271,6 +272,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         // What lies on the phone itself sounds on without the screens, the rest goes with them.
         Sound.view?.let { if (it.folder != null || it.video) Sound.stop() }
+        link.close()
         media.close(); WorkService.onCancel = null; WorkService.stop(app)
     }
 

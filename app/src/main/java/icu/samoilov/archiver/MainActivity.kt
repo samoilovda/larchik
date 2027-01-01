@@ -45,8 +45,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
-    override fun onStart() { super.onStart(); WorkService.visible(this, true); model.safes.back() }
-    override fun onStop() { WorkService.visible(this, false); model.safes.away(); super.onStop() }
+    override fun onStart() { super.onStart(); WorkService.visible(this, true); model.safes.back(); model.link.visible(true) }
+    override fun onStop() { WorkService.visible(this, false); model.safes.away(); model.link.visible(false); super.onStop() }
     override fun onResume() { super.onResume(); model.folders.refresh() }
 
     private fun take(intent: Intent) {

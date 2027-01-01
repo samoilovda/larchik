@@ -108,6 +108,7 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         open?.job?.cancel()
         if ((open as? RenameView)?.done != null) model.viewModelScope.launch { pending() }
         open = null
+        model.link.settle()
         model.changed()
     }
 
