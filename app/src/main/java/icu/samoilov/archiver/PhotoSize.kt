@@ -4,7 +4,7 @@ import icu.samoilov.archiver.scan.SheetSize
 import java.io.File
 import kotlin.math.roundToInt
 
-private val photos = setOf("jpg", "jpeg", "png", "webp", "heic")
+private val photos = setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "avif")
 internal fun canLighten(file: File) = file.extension.lowercase() in photos
 
 internal data class PhotoSize(val limit: Int = 1600, val quality: Int = 85, val remove: Boolean = true, val mark: String = "") {

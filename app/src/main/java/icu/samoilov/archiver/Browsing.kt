@@ -102,7 +102,9 @@ internal class Browsing(private val app: Application, private val model: Archive
     private var devices: Job? = null
 
     fun refresh() {
-        hasAccess = Environment.isExternalStorageManager()
+        val access = Environment.isExternalStorageManager()
+        if (access != hasAccess) ArchiveProvider.changed(app)
+        hasAccess = access
         Shelf.refresh()
         devices?.cancel()
         devices = model.viewModelScope.launch {

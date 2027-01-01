@@ -24,6 +24,10 @@ import java.security.MessageDigest
 import java.util.zip.CRC32
 import java.util.zip.ZipFile
 
+/** Who signed a package: the sums of their certificates, the oldest first. */
+internal fun signers(info: PackageInfo?) = info?.signingInfo?.let { if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory }.orEmpty()
+    .map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } }
+
 /** Everything [Xray] finds, in words. */
 internal class Look(private val app: Application, private val docs: Docs, private val inspect: suspend (File, suspend (Archive) -> Unit) -> Unit) {
     /** @property warn worth a second look before the file is opened or sent */
@@ -46,7 +50,7 @@ internal class Look(private val app: Application, private val docs: Docs, privat
         zip.use {
             if (zip != null) {
                 val names = zip.entries().asSequence().onEach { check() }.map { it.name }.toHashSet()
-                kind = Xray.zipKind(names, zip.getEntry("mimetype")?.takeIf { it.size in 1..200 }?.let { entry -> zip.getInputStream(entry).use { String(it.readBytes()) } })
+                kind = Xray.zipKind(names, zip.getEntry("mimetype")?.takeIf { it.size in 1..200 }?.let { entry -> zip.getInputStream(entry).use { input -> ByteArray(200).let { String(it, 0, input.read(it).coerceAtLeast(0)) } } })
             }
             Xray.trick(file.name)?.let { warn(R.string.xray_name, words(if (it == Xray.Trick.Turned) R.string.xray_turned else R.string.xray_double)) }
             if (Xray.lies(file.name, kind)) warn(R.string.xray_name, words(R.string.xray_lies, kind.label))
@@ -74,18 +78,18 @@ internal class Look(private val app: Application, private val docs: Docs, privat
 
     private suspend fun pdf(file: File, check: () -> Unit, row: (Int, String) -> Unit, warn: (Int, String) -> Unit) {
         val found = file.inputStream().use { Xray.pdf(it, check) }.toMutableSet()
-        RandomAccessFile(file, "r").use { Xray.packedPdf(it, found, check = check) }
+        var all = RandomAccessFile(file, "r").use { Xray.packedPdf(it, found, check = check) }
         try {
             val info = docs.info(file)
             row(R.string.xray_pages, info.pages.size.toString())
             if (info.signed) row(R.string.xray_signature, words(R.string.xray_signed_pdf))
             if (!info.attachments) found -= Inside.Attached else found += Inside.Attached
-        } catch (e: CancellationException) { throw e } catch (_: PasswordNeeded) { found += Inside.Encrypted } catch (_: Exception) { warn(R.string.xray_inside, words(R.string.xray_broken)) }
+        } catch (e: CancellationException) { throw e } catch (_: PasswordNeeded) { found += Inside.Encrypted } catch (_: Exception) { all = false; warn(R.string.xray_inside, words(R.string.xray_broken)) }
         // An outline that opens at a page, and a form, are in every second document.
         found -= Inside.Form
         if (Inside.Script !in found && Inside.Launch !in found) found -= Inside.Opens
         inside(found, warn)
-        if (Inside.Script !in found && Inside.Launch !in found) row(R.string.xray_inside, words(R.string.xray_no_script))
+        if (Inside.Script !in found && Inside.Launch !in found) row(R.string.xray_inside, words(if (all && Inside.Encrypted !in found) R.string.xray_no_script else R.string.xray_not_all))
     }
 
     private fun apk(file: File, zip: ZipFile?, row: (Int, String) -> Unit, warn: (Int, String) -> Unit) {
@@ -105,8 +109,6 @@ internal class Look(private val app: Application, private val docs: Docs, privat
             val text = kinds.joinToString()
             if (kinds.any { it in Build.SUPPORTED_ABIS }) row(R.string.xray_machine, text) else warn(R.string.xray_machine, words(R.string.xray_not_here, text))
         }
-        fun signers(info: PackageInfo?) = info?.signingInfo?.let { if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory }.orEmpty()
-            .map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } }
         val own = signers(about)
         if (own.isNotEmpty()) row(R.string.xray_signature, own.last())
         val old = app.installed(about.packageName)

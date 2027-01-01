@@ -47,6 +47,7 @@ class LookTest {
         assertTrue(Xray.lies("photo.jpg", Kind.Png))
         assertTrue(Xray.lies("film.mp4", Kind.Html))
         assertTrue(Xray.lies("photo", Kind.Exe))
+        for ((name, kind) in listOf("a.zip.001" to Kind.Zip, "a.tar.gz.001" to Kind.Gzip, "a.r00" to Kind.Rar, "ring.m4r" to Kind.Mp4, "x.cr3" to Kind.Raw, "server.key" to Kind.Text, "deck.key" to Kind.Zip)) assertFalse("$name $kind", Xray.lies(name, kind))
         for ((name, kind) in listOf("a.PDF" to Kind.Pdf, "a.docx" to Kind.Word, "a.cbz" to Kind.Zip, "save.dat" to Kind.Zip, "history" to Kind.Sqlite, "notes.md" to Kind.Text, "main.kt" to Kind.Text,
             "a.fb2" to Kind.Xml, "a.epub" to Kind.Epub, "x.bin" to Kind.Unknown, "index.html" to Kind.Text, "a.m4a" to Kind.Mp4, "data.csv" to Kind.Text)) assertFalse("$name $kind", Xray.lies(name, kind))
     }
@@ -70,8 +71,26 @@ class LookTest {
         file.writeBytes("%PDF-1.7\n1 0 obj<</Type/ObjStm/Filter/FlateDecode>>stream\r\n".toByteArray() + packed + "\nendstream".toByteArray())
         assertEquals(emptySet<Inside>(), file.inputStream().use { Xray.pdf(it) })
         val found = mutableSetOf<Inside>()
-        RandomAccessFile(file, "r").use { Xray.packedPdf(it, found) }
+        assertTrue(RandomAccessFile(file, "r").use { Xray.packedPdf(it, found) })
         assertEquals(setOf(Inside.Script), found)
+        // The kind of the stream spelled in numbers, a stream that is cut, and a file too big to hold.
+        file.writeBytes(String(file.readBytes(), Charsets.ISO_8859_1).replace("ObjStm", "Obj#53tm").toByteArray(Charsets.ISO_8859_1))
+        found.clear()
+        assertTrue(RandomAccessFile(file, "r").use { Xray.packedPdf(it, found) })
+        assertEquals(setOf(Inside.Script), found)
+        assertFalse(RandomAccessFile(file, "r").use { Xray.packedPdf(it, found, most = 50) })
+        file.writeBytes(file.readBytes().dropLast(25).toByteArray())
+        assertFalse(RandomAccessFile(file, "r").use { Xray.packedPdf(it, found) })
+    }
+
+    @Test fun packedBytesAreNotWords() {
+        // Three letters that mean a script, inside of something compressed, over the edges of what is read at once.
+        for (at in listOf(0, 10, (1 shl 20) - 40, (1 shl 20) - 3, (1 shl 20) + 5)) {
+            val body = ByteArray(3 shl 20) { 'x'.code.toByte() }.also { "/JS ".toByteArray().copyInto(it, at) }
+            val inside = "%PDF-1.4 <</Length 9>>\nstream\n".toByteArray() + body + "\nendstream".toByteArray()
+            assertEquals("$at", emptySet<Inside>(), Xray.pdf(inside.inputStream()))
+            assertEquals("$at", setOf(Inside.Script), Xray.pdf((inside + " <</S/JavaScript>> ".toByteArray()).inputStream()))
+        }
     }
 
     private fun zip(name: String, vararg entries: Pair<String, ByteArray>): File = folder.root.resolve(name).also { file ->
@@ -152,6 +171,17 @@ class LookTest {
         assertFalse(Tidy.still(find))
         copy.delete()
         assertFalse(Tidy.still(find))
+    }
+
+    @Test fun numberedBackupsAreNotParts() = runBlocking {
+        // Each is an archive by itself: what lies unpacked is only the first of them.
+        zip("backup.001", "a.txt" to one); zip("backup.002", "b.txt" to two); put("backup/a.txt", one)
+        val found = mutableListOf<Tidy.Find>()
+        Tidy.find(folder.root, System.currentTimeMillis(), {}, { found += it }, { file, read ->
+            val entries = ZipFile(file).use { zip -> zip.entries().asSequence().map { Entry(it.name, false, it.size, null, false, crc = "%08X".format(it.crc)) }.toList() }
+            read(icu.samoilov.archiver.engine.Archive(file, entries, null, null, false, icu.samoilov.archiver.engine.Archive.Core.Rust))
+        }, { null })
+        assertEquals(listOf("backup.001"), found.flatMap { it.files }.map { it.name })
     }
 
     @Test fun foldersOfArchivesAreCalledLikeThem() {

@@ -20,8 +20,9 @@ internal object Tidy {
     enum class Why { Unpacked, App, Parts, Unfinished }
 
     /** @property files what goes together, all the parts of an archive. @property proof the files for whose sake the archive is not needed, as they were when compared */
-    class Find(val why: Why, val files: List<File>, val size: Long, val about: String = "", val proof: Map<File, Any> = emptyMap()) {
-        val stamps = files.associateWith { it.stamp() }
+    class Find(val why: Why, val files: List<File>, val size: Long, val about: String = "", val proof: Map<File, Any> = emptyMap(),
+        /** @property stamps of [files], taken before anything was compared */
+        val stamps: Map<File, Any> = files.associateWith { it.stamp() }) {
         val key get() = files.first()
     }
 
@@ -91,18 +92,23 @@ internal object Tidy {
                     file.extension.lowercase() in unfinished -> if (now - modified > WEEK) show(Find(Why.Unfinished, listOf(file), file.length()))
                     file.appFile() -> app(file)?.let { show(Find(Why.App, listOf(file), file.length(), it)) }
                     Storage.isArchive(file.name) && !Storage.later(file.name) -> {
-                        val parts = Storage.pieces(file)
+                        var parts = Storage.pieces(file)
+                        val stamps = parts.associateWith { it.stamp() }
                         val size = parts.sumOf { it.length() }
                         val gaps = Storage.gaps(file)
                         if (gaps.isNotEmpty()) { show(Find(Why.Parts, parts, size, gaps.joinToString())); continue }
                         open(file) { archive ->
                             if (archive.damaged) return@open
+                            // It opened by itself: whatever else has such a number is another file, not a part of this one.
+                            if (archive.core == Archive.Core.Rust) parts = listOf(file)
+                            // The other parts are of this archive only when it holds more than fits without the last of them.
+                            else if (parts.size > 1 && archive.entries.sumOf { it.packed ?: 0 } <= parts.dropLast(1).sumOf { it.length() }) return@open
                             val name = bare(file.name)
                             val place = place(archive.entries, file.parentFile!!, name) ?: return@open
                             // An archive must not be the proof of itself.
                             if (place.values.any { it in parts }) return@open
                             val proof = proof(place) ?: return@open
-                            show(Find(Why.Unpacked, parts, size, place.values.first().parentFile!!.let { if (it.startsWith(file.parentFile!!.resolve(name))) name else "" }, proof))
+                            show(Find(Why.Unpacked, parts, parts.sumOf { it.length() }, place.values.first().parentFile!!.let { if (it.startsWith(file.parentFile!!.resolve(name))) name else "" }, proof, stamps.filterKeys { it in parts }))
                         }
                     }
                 }
@@ -124,6 +130,6 @@ internal object Tidy {
 
     /** Right before it goes: neither the archive nor anything unpacked from it has changed or gone since. */
     fun still(find: Find): Boolean = try {
-        find.stamps.all { (file, stamp) -> file.stamp() == stamp } && find.proof.all { (file, stamp) -> file.stamp() == stamp }
+        (find.why != Why.Parts || Storage.gaps(find.key).isNotEmpty()) && find.stamps.all { (file, stamp) -> file.stamp() == stamp } && find.proof.all { (file, stamp) -> file.stamp() == stamp }
     } catch (_: IOException) { false }
 }

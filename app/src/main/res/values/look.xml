@@ -80,4 +80,5 @@
     <string name="kind_font">Font</string>
     <string name="kind_apps">APK set</string>
     <string name="xray_packed">packed data</string>
+    <string name="xray_not_all">No scripts in the part that could be read, but not all of it could.</string>
 </resources>

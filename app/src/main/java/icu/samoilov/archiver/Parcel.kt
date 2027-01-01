@@ -115,7 +115,8 @@ internal fun ArchiverModel.pack(files: List<File>, home: File, parcel: Parcel, n
                         listOf(pdf)
                     }
                     else -> {
-                        val ready = prepare(files, photos, parcel, parcel.side to 85, part) { advance(Step(it / 2)) }
+                        val ready = try { prepare(files, photos, parcel, parcel.side to 85, part) { advance(Step(it / 2)) } }
+                        catch (e: TooLarge) { throw ArchiveError(words(R.string.lighter_too_large, e.file.name)) }
                         archiver.create(out.resolve(name + if (parcel.shape == Parcel.Shape.Seven) ".7z" else ".zip"), ready, 5, password, parcel.limit) { advance(Step(50 + it.percent / 2)) }
                         out.listFiles().orEmpty().sortedBy { it.name }.let { pieces ->
                             // A single piece opens by itself and needs no number.
@@ -130,7 +131,7 @@ internal fun ArchiverModel.pack(files: List<File>, home: File, parcel: Parcel, n
                     if (file.parentFile == out || share && file in files) file
                     else Storage.free(out, file.name).also { if (file in files) Files.copy(file.toPath(), it.toPath()) else Files.move(file.toPath(), it.toPath()) }
                 }
-                val sums = if (!parcel.sums) null else out.resolve("$name.sha256").also { list ->
+                val sums = if (!parcel.sums) null else Storage.free(out, "$name.sha256").also { list ->
                     list.writeText(whole.map { "${actions.sum(it, "SHA-256")}  ${it.name}\n" }.joinToString(""))
                 }
                 val all = whole + listOfNotNull(sums)
@@ -162,6 +163,9 @@ internal fun ArchiverModel.pack(files: List<File>, home: File, parcel: Parcel, n
     }
 }
 
+/** A photo that does not fit into memory as it is. Made smaller, it may. */
+private class TooLarge(val file: File, cause: Throwable) : IOException(cause)
+
 /** @return [files] with the photos replaced by their new copies, where anything is to be done to them */
 private suspend fun ArchiverModel.prepare(files: List<File>, photos: Set<File>, parcel: Parcel, rung: Pair<Int, Int>, part: File, progress: (Int) -> Unit): List<File> = coroutineScope {
     val size = PhotoSize(rung.first, rung.second, parcel.clean, parcel.mark)
@@ -176,7 +180,7 @@ private suspend fun ArchiverModel.prepare(files: List<File>, photos: Set<File>, 
         if (file !in photos) return@mapIndexed file
         val name = try { size.produce(file, next) { this@coroutineScope.ensureActive() } }
         catch (e: CancellationException) { throw e }
-        catch (_: LargePhoto) { throw ArchiveError(words(R.string.lighter_too_large, file.name)) }
+        catch (e: LargePhoto) { throw TooLarge(file, e) }
         catch (_: Exception) { throw ArchiveError(words(R.string.lighter_failed, file.name)) }
         Storage.free(ready, name).also { Files.move(next.toPath(), it.toPath()) }
     }
@@ -194,14 +198,18 @@ private suspend fun ArchiverModel.fit(files: List<File>, photos: Set<File>, parc
         val share = (parcel.limit - fixed).toDouble() / photos.sumOf { it.length() }.coerceAtLeast(1)
         val old = some.sumOf { it.length() }
         while (first < rungs.lastIndex) {
-            val made = prepare(some, photos, parcel, rungs[first], part) {}.sumOf { it.length() }
+            val made = try { prepare(some, photos, parcel, rungs[first], part) {}.sumOf { it.length() } } catch (_: TooLarge) { Long.MAX_VALUE }
             if (made <= old * share * 1.1) break
             first++
         }
     }
     var least = 0L
     for (i in first..rungs.lastIndex) {
-        val made = make(prepare(files, photos, parcel, rungs[i], part) { advance(Step(it)) }, rungs[i].second)
+        val ready = try { prepare(files, photos, parcel, rungs[i], part) { advance(Step(it)) } } catch (e: TooLarge) {
+            if (parcel.limit > 0 && i < rungs.lastIndex) continue
+            throw ArchiveError(words(R.string.lighter_too_large, e.file.name))
+        }
+        val made = make(ready, rungs[i].second)
         least = made.sumOf { it.length() }
         if (parcel.limit == 0L || least <= parcel.limit) return made
         if (photos.isEmpty()) break

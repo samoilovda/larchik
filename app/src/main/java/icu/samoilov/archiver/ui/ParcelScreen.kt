@@ -77,11 +77,11 @@ internal fun ParcelScreen(model: ArchiverModel, tool: Tools.ParcelView, snackbar
             if (tool.photos > 0) {
                 Part(R.string.parcel_photos)
                 Check(R.string.lighter_remove, parcel.clean) { change(parcel.copy(clean = it)) }
-                if (parcel.clean && !tool.allPhotos) Small(stringResource(R.string.parcel_only_photos))
                 Chips(listOf(0, 2560, 1600), parcel.side, { if (it == 0) stringResource(R.string.lighter_same) else stringResource(R.string.lighter_pixels, it) }) { change(parcel.copy(side = it)) }
                 OutlinedTextField(parcel.mark, { change(parcel.copy(mark = it.filterNot { c -> c < ' ' }.take(80))) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.parcel_mark)) },
                     supportingText = { Text(stringResource(R.string.parcel_mark_text)) }, singleLine = true)
             }
+            if (parcel.clean && !tool.allPhotos) Small(stringResource(R.string.parcel_only_photos))
             Part(R.string.parcel_shape)
             Chips(Parcel.Shape.entries.filter { it != Parcel.Shape.Pdf || tool.allPhotos }, parcel.shape, {
                 when (it) { Parcel.Shape.Separate -> stringResource(R.string.parcel_separate); Parcel.Shape.Pdf -> "PDF"; Parcel.Shape.Zip -> "ZIP"; Parcel.Shape.Seven -> "7z" }

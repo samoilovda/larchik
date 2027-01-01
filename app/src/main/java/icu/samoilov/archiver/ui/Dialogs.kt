@@ -213,7 +213,7 @@ private fun CreateDialog(model: ArchiverModel, new: ArchiverModel.NewArchive) {
                 if (inside?.third == true) Text(stringResource(R.string.same_names), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Where(new.home, Modifier.fillMaxWidth(), model.folders.hasAccess) { model.pickFolder(null) }
                 // What other apps send comes here, and for a few photos an archive is often too much.
-                TextButton({ model.tools.parcel(new.sources, home = new.home); model.making.dropNew() }, contentPadding = PaddingValues(4.dp, 0.dp)) { Text(stringResource(R.string.parcel_instead)) }
+                TextButton({ model.tools.parcel(new.sources, home = new.home) { model.making.dropNew() } }, contentPadding = PaddingValues(4.dp, 0.dp)) { Text(stringResource(R.string.parcel_instead)) }
             }
         },
         confirmButton = {

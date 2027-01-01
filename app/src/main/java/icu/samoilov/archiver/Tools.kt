@@ -234,9 +234,12 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         model.work(R.string.opening) {
             model.load(this, group.file)
             val content = archive?.takeIf { it.source == group.file }?.content ?: return@work
+            tool.stop()
             aside = tool
             open = null
-            if (content.entries.any { it.path == group.entry }) reveal(group.entry)
+            // The list leaves out what means nothing in a path, the search tells it as it is written.
+            val entry = group.entry.replace('\\', '/').split('/').filter { it.isNotEmpty() && it != "." }.joinToString("/")
+            if (content.entries.any { it.path == entry }) reveal(entry)
         }
     }
 
@@ -250,7 +253,8 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
                 try {
                     val found = model.archiver.log(tool.file, tool.old) { percent -> launch { tool.percent = percent } }
                     if (found == null) { model.error = app.getString(R.string.log_no_text); if (open === tool) close() } else tool.found = found
-                } catch (e: IOException) { model.error = model.describe(e); if (open === tool) close() }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { model.error = model.describe(e); if (open === tool) close() }
             }
         }
     }
@@ -263,16 +267,18 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
     internal var recipe by mutableStateOf<Parcel?>(null)
 
     /** @param recipe is done at once, when there is nothing to ask */
-    internal fun parcel(files: List<File>, recipe: Parcel? = null, home: File? = null) {
+    internal fun parcel(files: List<File>, recipe: Parcel? = null, home: File? = null, then: () -> Unit = {}) {
         val list = files.sortedWith(compareBy(Storage.natural) { it.path })
         val at = home ?: model.folder ?: list.firstOrNull()?.parentFile ?: return
         if (list.isEmpty()) return
         model.viewModelScope.launch {
             val size = withContext(Dispatchers.IO) { if (list.all { it.isFile }) list.sumOf { it.length() } else null }
-            if (size == null) { model.error = app.getString(R.string.parcel_files); return@launch }
+            if (size == null) { model.error = app.getString(R.string.parcel_files); then(); return@launch }
             val name = Storage.safe(list.singleOrNull()?.nameWithoutExtension?.ifBlank { null } ?: app.getString(R.string.parcel_name))
             val tool = ParcelView(list, at, size, recipe ?: Parcel(), name)
-            if (recipe != null && tool.ready) model.pack(list, at, recipe, name, null, share = true) {} else open = tool
+            // Something the place cannot be taken out of is not to slip by: the screen says so.
+            if (recipe != null && tool.ready && (!recipe.clean || tool.allPhotos)) { this@Tools.recipe = null; model.pack(list, at, recipe, name, null, share = true) {} } else open = tool
+            then()
         }
     }
 
@@ -295,7 +301,9 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         open = tool
         tool.job = model.viewModelScope.launch {
             try { tool.report = Look(app, model.documents.docs) { it, read -> model.archiver.inspect(it, null) { open -> read(open) } }.at(file) }
-            catch (e: IOException) { model.error = model.describe(e); if (open === tool) close() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { model.error = model.describe(e); if (open === tool) close() }
+            catch (e: OutOfMemoryError) { model.error = model.describe(e); if (open === tool) close() }
         }
     }
 
@@ -344,7 +352,13 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         val data = try { inspect(file, device) } catch (_: Invalid) { null } ?: return null
         // The big files of a game are not in the app, and the package may be the only copy.
         if (data.obb.isNotEmpty()) return null
-        return app.installed(data.app.packageName)?.takeIf { it.longVersionCode >= data.app.code }?.let { it.versionName ?: it.longVersionCode.toString() }
+        val old = app.installed(data.app.packageName)?.takeIf { it.longVersionCode >= data.app.code } ?: return null
+        // A package of the same name by somebody else is another app. A set of packages cannot be asked, and stays.
+        val flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        val own = signers(app.packageManager.getPackageArchiveInfo(file.path, flags))
+        val theirs = signers(runCatching { app.packageManager.getPackageInfo(data.app.packageName, flags) }.getOrNull())
+        if (own.isEmpty() || own.none { it in theirs }) return null
+        return old.versionName ?: old.longVersionCode.toString()
     }
 
     internal fun stopTidy(tool: TidyView) { tool.job?.cancel(); tool.running = false }

@@ -344,7 +344,6 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             return
         }
         folders.hasAccess = Environment.isExternalStorageManager()
-        tools.recipe = tools.recipes.find { it.name == recipe }
         about = false
         comparison?.stop(); comparison = null
         sums = null; checked = null
@@ -377,6 +376,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             return
         }
         browse(at, choose)
+        tools.recipe = tools.recipes.find { it.name == recipe }
         if (trash) actions.openTrash()
     }
 
@@ -386,7 +386,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         // Back up, the list is where it was left. Down again, it starts from the top.
         if (folder?.startsWith(at) != true && !(at == root && folder != null)) { lists.remove(at.path); active.grids.remove(at.path) }
         folder = at
-        if (!choose || !choosing) dropPicked()
+        if (!choose || !choosing) { dropPicked(); tools.recipe = null }
         choosing = choose
         val closing = archive != null
         archive = null

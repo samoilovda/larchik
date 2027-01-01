@@ -80,4 +80,5 @@
     <string name="kind_font">Fuente</string>
     <string name="kind_apps">Conjunto de APK</string>
     <string name="xray_packed">datos comprimidos</string>
+    <string name="xray_not_all">No hay scripts en la parte leída, pero no se pudo leer todo.</string>
 </resources>

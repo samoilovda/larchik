@@ -80,4 +80,5 @@
     <string name="kind_font">Шрифт</string>
     <string name="kind_apps">Набор APK</string>
     <string name="xray_packed">сжатые данные</string>
+    <string name="xray_not_all">Скриптов в прочитанной части не нашлось, но прочитать удалось не всё.</string>
 </resources>

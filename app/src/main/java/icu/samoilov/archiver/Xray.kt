@@ -13,8 +13,9 @@ internal object Xray {
         Jpeg("JPEG", "jpg", "jpeg", "jpe", "jfif"), Png("PNG", "png"), Gif("GIF", "gif"), Webp("WebP", "webp"), Bmp("BMP", "bmp"), Heif("HEIF / AVIF", "heic", "heif", "avif"),
         Pdf("PDF", "pdf", "ai"), Apk("APK", "apk"), Apps("APK set", "apks", "xapk", "apkm"), Word("Word", "docx", "docm", "dotx", "dotm"), Excel("Excel", "xlsx", "xlsm", "xltx", "xlsb", "xltm"), Slides("PowerPoint", "pptx", "pptm", "ppsx", "potx"),
         Open("OpenDocument", "odt", "ods", "odp", "odg"), Epub("EPUB", "epub"), Jar("Java", "jar", "war", "aar"),
-        Zip("ZIP", "zip", "cbz", "fb2.zip", "kmz", "whl", "mcpack", "pages", "numbers", "key", "sketch", "vsdx", "apkg", "3mf", "oxps", "xps", "ipa", "crx", "xpi"),
-        Seven("7z", "7z", "cb7", "001"), Rar("RAR", "rar", "cbr"), Gzip("gzip", "gz", "tgz", "svgz"), Bzip("bzip2", "bz2", "tbz", "tbz2"), Xz("xz", "xz", "txz"), Zstd("Zstandard", "zst", "tzst"), Tar("tar", "tar"), Cab("CAB", "cab"), Iso("ISO", "iso"),
+        Zip("ZIP", "zip", "cbz", "fb2.zip", "kmz", "whl", "mcpack", "pages", "numbers", "sketch", "vsdx", "apkg", "3mf", "oxps", "xps", "ipa", "crx", "xpi"),
+        Seven("7z", "7z", "cb7"), Rar("RAR", "rar", "cbr"), Gzip("gzip", "gz", "tgz", "svgz"), Bzip("bzip2", "bz2", "tbz", "tbz2"), Xz("xz", "xz", "txz"), Zstd("Zstandard", "zst", "tzst"), Tar("tar", "tar"), Cab("CAB", "cab"), Iso("ISO", "iso"),
+        Raw("Canon RAW", "cr3"),
         Ole("Office 97–2003", "doc", "xls", "ppt", "msi", "msg", "pub", "vsd", "thm", "db"), Sqlite("SQLite", "db", "sqlite", "sqlite3", "db3"),
         Elf("Linux / Android program", "so", "elf", "bin", "o", ""), Exe("Windows program", "exe", "dll", "sys", "scr", "com", "ocx", "cpl", "mui"), Dex("Android code", "dex"), Script("Script", "sh", "py", "pl", "rb", "js", "bash", ""),
         Mp4("MP4", "mp4", "m4a", "m4v", "mov", "3gp", "m4b", "f4v"), Matroska("Matroska / WebM", "mkv", "webm", "mka"), Mp3("MP3", "mp3"), Flac("FLAC", "flac"), Ogg("Ogg", "ogg", "oga", "opus", "ogv"), Wave("WAV", "wav"), Avi("AVI", "avi"),
@@ -37,6 +38,7 @@ internal object Xray {
             head.at(0, "GIF8") -> Kind.Gif
             head.at(0, "RIFF") -> when { head.at(8, "WEBP") -> Kind.Webp; head.at(8, "WAVE") -> Kind.Wave; head.at(8, "AVI ") -> Kind.Avi; else -> Kind.Unknown }
             head.at(0, "BM") && head.size > 18 && head[14].toInt() in listOf(12, 40, 52, 56, 64, 108, 124) -> Kind.Bmp
+            head.at(4, "ftypcrx ") -> Kind.Raw
             head.at(4, "ftyp") -> if (listOf("heic", "heix", "hevc", "mif1", "msf1", "avif", "avis").any { head.at(8, it) }) Kind.Heif else Kind.Mp4
             // Readers forgive some rubbish before the mark, and so a PDF may begin with something else.
             text.startsWith("%PDF-") || text.contains("%PDF-1.") -> Kind.Pdf
@@ -90,16 +92,18 @@ internal object Xray {
 
     /** Does the name promise something else than what is inside? */
     fun lies(name: String, kind: Kind): Boolean {
-        val extension = name.substringAfterLast('.', "").lowercase()
+        // A part of an archive is called by its number after the real name.
+        val extension = name.replace(number, "").substringAfterLast('.', "").lowercase()
         return when {
             kind == Kind.Unknown || extension.isEmpty() && !kind.runs || extension in kind.names -> false
             // A word has an end, but a text may be called anything.
             kind == Kind.Text || kind == Kind.Xml || kind == Kind.Html || kind == Kind.Script -> Kind.entries.any { extension in it.names && it !in setOf(Kind.Text, Kind.Xml, Kind.Html, Kind.Script, Kind.Elf, Kind.Ole, Kind.Sqlite, Kind.Seven) }
-            // Programs keep their own files in ZIP and SQLite under names of their own.
-            kind == Kind.Zip || kind == Kind.Sqlite || kind == Kind.Ole || kind == Kind.Gzip -> Kind.entries.any { it != kind && extension in it.names }
-            else -> true
+            // An extension nobody here has heard of promises nothing.
+            else -> Kind.entries.any { it != kind && extension in it.names }
         }
     }
+
+    private val number = Regex("""\.\d{3}$""")
 
     enum class Trick { Double, Turned }
     private val harmless = setOf("pdf", "doc", "docx", "xls", "xlsx", "jpg", "jpeg", "png", "txt", "mp3", "mp4", "zip", "rtf", "ppt", "pptx", "gif", "html", "csv")
@@ -151,21 +155,45 @@ internal object Xray {
         // A word must not be cut in two by the edge of a piece.
         val overlap = 64
         var kept = 0
+        var packed = false
         while (true) {
             check()
             val got = input.read(buffer, kept, buffer.size - kept)
             if (got < 0) break
             val size = kept + got
-            words(String(buffer, 0, size, Charsets.ISO_8859_1), found)
-            kept = minOf(overlap, size)
+            val text = String(buffer, 0, size, Charsets.ISO_8859_1)
+            // What is packed is as good as random, and in random bytes any short word turns up sooner or later.
+            var at = 0
+            while (true) {
+                if (packed) {
+                    val end = text.indexOf("endstream", at)
+                    if (end < 0) break
+                    packed = false
+                    at = end + 9
+                }
+                val begin = stream.find(text, at)
+                words(text.substring(at, begin?.range?.first ?: size), found)
+                if (begin == null) break
+                packed = true
+                at = begin.range.last + 1
+            }
+            kept = minOf(overlap, size - at)
             System.arraycopy(buffer, size - kept, buffer, 0, kept)
         }
         return found
     }
 
-    /** Object streams of [file] unpacked, as many as fit into [most] bytes. */
-    fun packedPdf(file: RandomAccessFile, found: MutableSet<Inside>, most: Long = 64L shl 20, check: () -> Unit = {}) {
-        if (file.length() > most) return
+    private val stream = Regex(">>\\s{0,8}stream\r?\n")
+    /** Any letter may be written as its number. */
+    private val objects = Regex("/" + "ObjStm".map { "(?:$it|#%02X|#%02x)".format(it.code, it.code) }.joinToString(""))
+
+    /**
+     * Looks through the object streams of [file] too, as many as fit into [most] bytes.
+     * @return whether all of them have been read: only then can it be said that something is not there
+     */
+    fun packedPdf(file: RandomAccessFile, found: MutableSet<Inside>, most: Long = 32L shl 20, check: () -> Unit = {}): Boolean {
+        if (file.length() > most) return false
+        var all = true
         val bytes = ByteArray(file.length().toInt()).also { file.seek(0); file.readFully(it) }
         val text = String(bytes, Charsets.ISO_8859_1)
         var at = 0
@@ -173,12 +201,10 @@ internal object Xray {
         val out = ByteArray(1 shl 16)
         while (left > 0) {
             check()
-            at = text.indexOf("/ObjStm", at)
-            if (at < 0) return
-            val from = text.indexOf("stream", at).let { if (it < 0) return else it + 6 }
-            at = from
-            val start = from + if (text.startsWith("\r\n", from)) 2 else 1
-            if (start >= bytes.size) return
+            at = objects.find(text, at)?.range?.first ?: return all
+            val start = stream.find(text, at)?.let { it.range.last + 1 } ?: return false
+            at = start
+            if (start >= bytes.size) return false
             val inflater = Inflater()
             try {
                 inflater.setInput(bytes, start, bytes.size - start)
@@ -189,10 +215,15 @@ internal object Xray {
                     left -= n
                     whole.append(String(out, 0, n, Charsets.ISO_8859_1))
                 }
+                if (!inflater.finished()) all = false
                 words(whole.toString(), found)
-            } catch (_: java.util.zip.DataFormatException) { /* Packed in another way, or locked. */ }
-            finally { inflater.end() }
+            } catch (_: java.util.zip.DataFormatException) {
+                // Not packed at all, or packed in another way, or locked.
+                words(text.substring(start, text.indexOf("endstream", start).let { if (it < 0) text.length else it }), found)
+                all = false
+            } finally { inflater.end() }
         }
+        return false
     }
 
     private val escape = Regex("#([0-9A-Fa-f]{2})")

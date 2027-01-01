@@ -20,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileNotFoundException
 import java.nio.file.Files
+import java.util.concurrent.Executors
 
 /**
  * Archives as folders in the window where Android has people choose a file. Only the system itself may
@@ -29,9 +30,15 @@ class ArchiveProvider : DocumentsProvider() {
     private val app get() = context!!
     /** Its own folder in the cache: the app clears away what it does not know. */
     private val cache by lazy { app.cacheDir.resolve("provider").also { it.deleteRecursively(); it.mkdirs() } }
-    private val archiver by lazy { Archiver(File(app.applicationInfo.nativeLibraryDir), cache) { app.resources.configuration.locales.let { all -> List(all.size()) { all[it].language } } } }
+    /** One reads lists and the other takes files out, so that a big file does not keep the window waiting. */
+    private val lister by lazy { archiver("lists") }
+    private val taker by lazy { archiver("files") }
+    private fun archiver(name: String) = Archiver(File(app.applicationInfo.nativeLibraryDir), cache.resolve(name).also { it.mkdirs() }) { app.resources.configuration.locales.let { all -> List(all.size()) { all[it].language } } }
+    private val reader by lazy { Executors.newSingleThreadExecutor() }
 
-    private class Known(val stamp: FileStamp, val entries: List<Entry>, val locked: Boolean)
+    /** @property problem why there is no list */
+    private class Known(val stamp: FileStamp, val entries: List<Entry>, val locked: Boolean, val problem: Exception? = null)
+    private val reading = HashSet<File>()
     private val known = object : LinkedHashMap<File, Known>(4, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<File, Known>?) = size > 3
     }
@@ -50,7 +57,7 @@ class ArchiveProvider : DocumentsProvider() {
             id == null -> folder(TOP, app.getString(R.string.app_name))
             id.path.isEmpty() -> archive(checked(id.archive))
             else -> {
-                val entry = listing(checked(id.archive), null).entries.find { it.path == id.path }
+                val entry = listing(checked(id.archive)).entries.find { it.path == id.path }
                 if (entry != null) entry(id.archive, entry) else folder(documentId, id.path.substringAfterLast('/'))
             }
         }
@@ -60,9 +67,22 @@ class ArchiveProvider : DocumentsProvider() {
         val id = Id.read(parentDocumentId)
         if (id == null) { Storage.recent(app).forEach { archive(it.file) }; return@apply }
         val file = checked(id.archive)
-        val open = try { listing(file, null) } catch (e: Exception) {
+        val uri = DocumentsContract.buildChildDocumentsUri(app.packageName + ".documents", parentDocumentId)
+        setNotificationUri(app.contentResolver, uri)
+        val open = ready(file)
+        if (open == null) {
+            // Android gives up on whoever keeps this window waiting, and a big tar has to be read to its end.
+            extras = Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) }
+            if (synchronized(known) { reading.add(file) }) reader.execute {
+                try { listing(file) } catch (_: Exception) {}
+                synchronized(known) { reading.remove(file) }
+                app.contentResolver.notifyChange(uri, null)
+            }
+            return@apply
+        }
+        if (open.problem != null) {
             // The window has no place to ask for a password, but it can say why it is empty.
-            extras = Bundle().apply { putString(DocumentsContract.EXTRA_INFO, app.getString(if (e is PasswordNeeded) R.string.provider_locked else R.string.provider_damaged)) }
+            extras = Bundle().apply { putString(DocumentsContract.EXTRA_INFO, app.getString(if (open.problem is PasswordNeeded) R.string.provider_locked else R.string.provider_damaged)) }
             return@apply
         }
         for (entry in Listing.children(open.entries, id.path)) if (!entry.encrypted) entry(file, entry)
@@ -77,10 +97,10 @@ class ArchiveProvider : DocumentsProvider() {
         val folder = cache.resolve("open ${System.nanoTime()}")
         try {
             return block(signal) {
-                archiver.inspect(file, null) { open ->
+                taker.inspect(file, null) { open ->
                     val entry = open.entries.find { it.path == id.path && !it.isFolder } ?: throw FileNotFoundException()
                     if ((entry.size ?: 0) > cache.usableSpace) throw FileNotFoundException(app.getString(R.string.no_space, Storage.size(app, entry.size ?: 0), Storage.size(app, cache.usableSpace)))
-                    archiver.extract(open, folder, listOf(entry.path)) {}
+                    taker.extract(open, folder, listOf(entry.path)) {}
                     val made = folder.walk().firstOrNull { Files.isRegularFile(it.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) } ?: throw FileNotFoundException()
                     ParcelFileDescriptor.open(made, ParcelFileDescriptor.MODE_READ_ONLY)
                 }
@@ -98,11 +118,14 @@ class ArchiveProvider : DocumentsProvider() {
         try { work() } finally { signal?.setOnCancelListener(null) }
     }
 
-    private fun listing(file: File, signal: CancellationSignal?): Known = synchronized(known) {
+    private fun ready(file: File): Known? { val stamp = file.stamp(); return synchronized(known) { known[file]?.takeIf { it.stamp == stamp } } }
+
+    private fun listing(file: File): Known = ready(file) ?: run {
         val stamp = file.stamp()
-        known[file]?.takeIf { it.stamp == stamp } ?: block(signal) {
-            archiver.inspect(file, null) { open -> Known(stamp, open.entries, open.entries.any { it.encrypted }) }
-        }.also { known[file] = it }
+        val made = try { block(null) { lister.inspect(file, null) { open -> Known(stamp, open.entries, open.entries.any { it.encrypted }) } } }
+        catch (e: Exception) { Known(stamp, emptyList(), false, e) }
+        synchronized(known) { known[file] = made }
+        made
     }
 
     /** What comes as an id is not to be trusted: it may only name an archive in the storage all apps share. */
@@ -133,9 +156,11 @@ class ArchiveProvider : DocumentsProvider() {
         }
     }
 
-    private companion object {
-        const val TOP = "archives"
-        val ROOT = arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY, Root.COLUMN_ICON, Root.COLUMN_FLAGS)
-        val DOCUMENT = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_SUMMARY, Document.COLUMN_FLAGS)
+    companion object {
+        /** Whether there is anything to show depends on the access to files. */
+        internal fun changed(context: android.content.Context) = context.contentResolver.notifyChange(DocumentsContract.buildRootsUri(context.packageName + ".documents"), null)
+        private const val TOP = "archives"
+        private val ROOT = arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY, Root.COLUMN_ICON, Root.COLUMN_FLAGS)
+        private val DOCUMENT = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_SUMMARY, Document.COLUMN_FLAGS)
     }
 }

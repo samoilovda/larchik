@@ -40,7 +40,8 @@ internal class SeekView(private val model: ArchiverModel, val folder: File?, pri
         job = model.viewModelScope.launch {
             before?.join()
             try { withContext(Dispatchers.IO) { run(query) } }
-            catch (e: IOException) { model.error = model.describe(e) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { model.error = model.describe(e) }
             percent = null
         }
     }

@@ -270,7 +270,15 @@ pub fn carve(path: &Path, folder: &Path) -> Result<bool, Fail> {
     let mut carve = Carve { source: Source::new(file, length), sink, covered: 0, broken_zip: 0, covered_mp3: 0 };
     let result = scan(&mut carve, length);
     let _ = fs::remove_file(&carve.sink.temporary);
-    result?;
+    if let Err(fail) = result {
+        // What has been saved by now may be all that is left of somebody's files: it stays.
+        let Fail::Broken(text) = &fail else { return Err(fail) };
+        if carve.sink.number == 0 {
+            return Err(fail);
+        }
+        carve.sink.problem(text);
+        return Ok(false);
+    }
     if carve.source.unreadable {
         carve.sink.problem("parts of the file could not be read");
     }
