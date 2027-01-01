@@ -61,7 +61,7 @@ internal fun LinkScreen(model: ArchiverModel, tool: LinkView, snackbar: @Composa
     val near = link.near
     var typing by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
-    var leaving by remember { mutableStateOf<Near.Peer?>(null) }
+    var leaving by remember { mutableStateOf<Near.Known?>(null) }
     val bad = stringResource(R.string.bad_name)
     val ready = near.status == Near.Status.Ready
     Scaffold(
@@ -89,7 +89,7 @@ internal fun LinkScreen(model: ArchiverModel, tool: LinkView, snackbar: @Composa
                             Hint(stringResource(R.string.link_about))
                         }
                         Near.Status.NoNetwork -> { Text(stringResource(R.string.link_no_network)); Hint(stringResource(R.string.link_no_network_text)) }
-                        Near.Status.NoKey -> Text(stringResource(R.string.link_no_key))
+                        Near.Status.NoKey -> { Text(stringResource(R.string.link_no_key)); OutlinedButton(link::renew) { Text(stringResource(R.string.link_renew)) } }
                         Near.Status.NoPort -> Text(stringResource(R.string.link_no_port))
                         Near.Status.Failed -> Text(stringResource(R.string.link_failed))
                         else -> LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -110,10 +110,15 @@ internal fun LinkScreen(model: ArchiverModel, tool: LinkView, snackbar: @Composa
                         }
                     },
                     trailingContent = {
-                        if (peer.trust == Near.Trust.Paired) More { item(R.string.link_unpair, Icons.Outlined.LinkOff) { leaving = peer } }
+                        if (peer.trust == Near.Trust.Paired) More { item(R.string.link_unpair, Icons.Outlined.LinkOff) { leaving = Near.Known(peer.id, peer.name, peer.code) } }
                         else if (peer.larchik) TextButton({ link.pair(peer) }, enabled = near.pairing == null) { Text(stringResource(R.string.link_pair)) }
                     },
                 )
+            }
+            items(near.known.filter { known -> near.peers.none { it.id == known.id } }, { "known" + it.id }) { known ->
+                ListItem({ Text(known.name) }, leadingContent = { Icon(Icons.Outlined.Link, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    supportingContent = { Column { Code(known.code); Text(stringResource(R.string.link_away)) } },
+                    trailingContent = { More { item(R.string.link_unpair, Icons.Outlined.LinkOff) { leaving = known } } })
             }
             if (ready) item {
                 Row(Modifier.padding(16.dp, 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -135,7 +140,7 @@ internal fun LinkScreen(model: ArchiverModel, tool: LinkView, snackbar: @Composa
     leaving?.let { peer ->
         AlertDialog(
             onDismissRequest = { leaving = null }, title = { Text(stringResource(R.string.link_unpair_sure, peer.name)) }, text = { Text(stringResource(R.string.link_unpair_text)) },
-            confirmButton = { TextButton({ leaving = null; link.unpair(peer) }) { Text(stringResource(R.string.link_unpair)) } },
+            confirmButton = { TextButton({ leaving = null; link.unpair(peer.id) }) { Text(stringResource(R.string.link_unpair)) } },
             dismissButton = { TextButton({ leaving = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }

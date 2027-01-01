@@ -19,7 +19,7 @@
     <string name="link_about">Имя можно выдумать, код нет. Файлы приходят только с твоего согласия.</string>
     <string name="link_no_network">Нет локальной сети</string>
     <string name="link_no_network_text">Подключись к Wi-Fi или включи точку доступа. Оба устройства должны быть в одной сети.</string>
-    <string name="link_no_key">Передача не запустилась: не удалось прочитать или создать ключ.</string>
+    <string name="link_no_key">Ключ этого устройства повреждён. С новым ключом свои устройства придётся связать заново.</string>
     <string name="link_no_port">Передача не запустилась: нужный порт занят другим приложением.</string>
     <string name="link_open">Без шифрования</string>
     <string name="link_is_paired">Своё устройство: принимает без вопросов</string>
@@ -68,4 +68,8 @@
     <string name="link_trouble">Не получилось: %1$s</string>
     <string name="link_failed">Передача не запустилась. Закрой этот экран и открой снова.</string>
     <string name="link_unreadable">Файл не читается. Готово %1$d из %2$d.</string>
+    <string name="link_away">Своё устройство, сейчас не в сети</string>
+    <string name="link_skipped">Не ушло ссылок и нечитаемого: %1$d.</string>
+    <string name="link_renew">Сделать новый ключ</string>
+    <string name="link_pin">%1$s требует PIN, а Ларчик его не вводит. Отключи PIN в LocalSend на том устройстве.</string>
 </resources>

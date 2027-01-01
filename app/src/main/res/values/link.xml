@@ -19,7 +19,7 @@
     <string name="link_about">A name can be made up, a code cannot. Files come only when you agree.</string>
     <string name="link_no_network">No local network</string>
     <string name="link_no_network_text">Connect to Wi-Fi or turn on a hotspot. Both devices have to be in one network.</string>
-    <string name="link_no_key">Sending did not start: the key could not be read or made.</string>
+    <string name="link_no_key">The key of this device is damaged. With a new one your own devices have to be paired again.</string>
     <string name="link_no_port">Sending did not start: another app uses the port it needs.</string>
     <string name="link_open">No encryption</string>
     <string name="link_is_paired">Your own device: takes files without asking</string>
@@ -68,4 +68,8 @@
     <string name="link_trouble">Did not work: %1$s</string>
     <string name="link_failed">Sending did not start. Close this screen and open it again.</string>
     <string name="link_unreadable">A file could not be read. Done: %1$d of %2$d.</string>
+    <string name="link_away">Your own device, not here now</string>
+    <string name="link_skipped">Left out, links or unreadable: %1$d.</string>
+    <string name="link_renew">Make a new key</string>
+    <string name="link_pin">%1$s wants a PIN, and Larchik cannot enter one. Turn the PIN off in LocalSend on that device.</string>
 </resources>

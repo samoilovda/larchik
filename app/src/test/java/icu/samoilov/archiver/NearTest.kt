@@ -37,6 +37,23 @@ class NearTest {
         assertNull(near.take("unmatched\t1\tno").first.pairing)
     }
 
+    @Test fun `numbers of a big folder come later, in the same parcel`() {
+        val near = after("peer\t1\tMac\tdesktop\t\t10.0.0.3\tBB\tnew\tlarchik", "began\ts1\tout\t1\t0\t0", "began\ts1\tout\t1\t300\t9000").first
+        assertEquals(listOf(9000L), near.parcels.map { it.bytes })
+    }
+
+    @Test fun `a paired device is known also when it is away`() {
+        val near = after("knows\t1\tMac\tBB").first
+        assertEquals(listOf("Mac"), near.known.map { it.name })
+        assertTrue(near.take("unpaired\t1").first.known.isEmpty())
+    }
+
+    @Test fun `an offer there is no room for is told about and not asked`() {
+        val (near, news) = after("offer\t7\t-\tPhone\t\tnone\t2\t30", "end\t7\troom\t0\t2")
+        assertTrue(near.offers.isEmpty())
+        assertEquals("Phone", (news as Near.News.End).parcel.name)
+    }
+
     @Test fun `what makes no sense changes nothing`() {
         val near = after("peer\t1\tMac\tdesktop\t\t10.0.0.3\tBB\tnew\tlarchik").first
         for (line in listOf("", "peer", "peer\t1", "at\t9\tx\t1", "at\t9", "offer\t1\t1\ta\tb\tc\tmany\t1", "end\t4\twhole\t1\t1", "something new\t1")) assertEquals(line, near to null, near.take(line))

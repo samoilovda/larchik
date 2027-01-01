@@ -8,7 +8,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 env = dict(os.environ, PATH=f"{Path.home()}/.rustup/toolchains/stable-aarch64-apple-darwin/bin:" + os.environ["PATH"])
 packages = {}
-for folder in ("core", "pdf"):
+for folder in ("core", "pdf", "link"):
     def cargo(*args):
         return subprocess.run(["cargo", *args, "--offline", "--locked", "--manifest-path", str(root / folder / "Cargo.toml")],
                               env=env, capture_output=True, text=True, check=True).stdout

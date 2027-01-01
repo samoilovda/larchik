@@ -19,7 +19,7 @@
     <string name="link_about">El nombre se puede inventar, el código no. Los archivos solo llegan si aceptas.</string>
     <string name="link_no_network">No hay red local</string>
     <string name="link_no_network_text">Conéctate a una red Wi-Fi o activa un punto de acceso. Los dos dispositivos deben estar en la misma red.</string>
-    <string name="link_no_key">La transferencia no se inició: no se pudo leer ni crear la clave.</string>
+    <string name="link_no_key">La clave de este dispositivo está dañada. Con una nueva habrá que vincular de nuevo tus dispositivos.</string>
     <string name="link_no_port">La transferencia no se inició: otra aplicación usa el puerto necesario.</string>
     <string name="link_open">Sin cifrado</string>
     <string name="link_is_paired">Dispositivo propio: recibe sin preguntar</string>
@@ -68,4 +68,8 @@
     <string name="link_trouble">No se pudo: %1$s</string>
     <string name="link_failed">La transferencia no se inició. Cierra esta pantalla y ábrela de nuevo.</string>
     <string name="link_unreadable">No se pudo leer un archivo. Listo: %1$d de %2$d.</string>
+    <string name="link_away">Dispositivo propio, ahora ausente</string>
+    <string name="link_skipped">Omitidos, enlaces o ilegibles: %1$d.</string>
+    <string name="link_renew">Crear una clave nueva</string>
+    <string name="link_pin">%1$s pide un PIN y Larchik no puede introducirlo. Desactiva el PIN en LocalSend en ese dispositivo.</string>
 </resources>

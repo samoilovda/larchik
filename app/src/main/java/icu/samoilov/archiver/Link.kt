@@ -22,13 +22,15 @@ import java.util.concurrent.Executors
 /** What the program that sends files between devices has said so far. Its lines are in docs/link.md. */
 internal data class Near(
     val status: Status = Status.Off, val code: String = "", val peers: List<Peer> = emptyList(), val offers: List<Offer> = emptyList(),
-    val parcels: List<Parcel> = emptyList(), val pairing: Pairing? = null,
+    val parcels: List<Parcel> = emptyList(), val pairing: Pairing? = null, val known: List<Known> = emptyList(),
 ) {
     enum class Status { Off, Starting, Ready, NoNetwork, NoPort, NoKey, Failed }
     enum class Trust { New, Met, Paired, Open }
     data class Peer(val id: String, val name: String, val mobile: Boolean, val model: String, val address: String, val code: String, val trust: Trust, val larchik: Boolean)
     /** @property proved how the sender has shown who it is */
     data class Offer(val id: String, val peer: String, val name: String, val code: String, val proved: Proof, val count: Int, val bytes: Long, val files: List<Entry> = emptyList(), val asks: Boolean = false)
+    /** A paired device, here or not. */
+    data class Known(val id: String, val name: String, val code: String)
     enum class Proof { Paired, Met, Shown, None }
     data class Entry(val number: Int, val bytes: Long, val name: String)
     /** @property name of the other device: it may be gone from the list before the parcel ends */
@@ -39,9 +41,11 @@ internal data class Near(
     /** What is worth telling once. */
     sealed interface News {
         data class Kept(val path: String) : News
-        data class End(val parcel: Parcel, val result: String, val done: Int, val count: Int) : News
+        data class End(val parcel: Parcel, val result: String, val done: Int, val count: Int, val text: String = "") : News
         data class Paired(val name: String) : News
         data class Unmatched(val name: String, val reason: String) : News
+        /** Some of a folder stayed behind: links, and what could not be read. */
+        data class Skipped(val count: Int) : News
         /** A search of the whole network is over. */
         data class Scanned(val found: Int) : News
         data class Trouble(val what: String, val text: String) : News
@@ -63,21 +67,25 @@ internal data class Near(
             // In its old place, so that nothing moves under a finger.
             (if (peers.any { it.id == peer.id }) copy(peers = peers.map { if (it.id == peer.id) peer else it }) else copy(peers = peers + peer)) to null
         }
+        "knows" -> copy(known = known.filter { it.id != f[1] } + Known(f[1], f[2], f[3])) to null
+        "unpaired" -> copy(known = known.filter { it.id != f[1] }) to null
+        "skipped" -> this to News.Skipped(f[2].toInt())
         "gone" -> copy(peers = peers.filter { it.id != f[1] }) to null
         "offer" -> copy(offers = offers + Offer(f[1], f[2], f[3], f[4], when (f[5]) { "paired" -> Proof.Paired; "met" -> Proof.Met; "shown" -> Proof.Shown; else -> Proof.None }, f[6].toInt(), f[7].toLong())) to null
         "file" -> copy(offers = offers.map { if (it.id == f[1]) it.copy(files = it.files + Entry(f[2].toInt(), f[3].toLong(), f[4])) else it }) to null
         "asks" -> copy(offers = offers.map { if (it.id == f[1]) it.copy(asks = true) else it }) to null
         "withdrawn" -> copy(offers = offers.filter { it.id != f[1] }) to null
-        "began" -> Parcel(f[1], f[2] == "out", f[3], name(f[3]), f[4].toInt(), f[5].toLong()).let { copy(parcels = parcels + it, offers = offers.filter { o -> o.id != it.id }) to null }
+        "began" -> Parcel(f[1], f[2] == "out", f[3], name(f[3]), f[4].toInt(), f[5].toLong()).let { copy(parcels = parcels.filter { p -> p.id != it.id } + it, offers = offers.filter { o -> o.id != it.id }) to null }
         "waits" -> parcel(f[1]) { it.copy(waits = true) } to null
         "at" -> parcel(f[1]) { it.copy(waits = false, done = f[2].toLong()) } to null
         "kept" -> this to News.Kept(f[2])
         "end" -> {
-            val parcel = parcels.find { it.id == f[1] }
-            copy(parcels = parcels.filter { it.id != f[1] }) to parcel?.let { News.End(it, f[2], f[3].toInt(), f[4].toInt()) }
+            // An offer there is no room for ends before it is asked about.
+            val parcel = parcels.find { it.id == f[1] } ?: offers.find { it.id == f[1] }?.let { Parcel(it.id, false, it.peer, it.name, it.count, it.bytes) }
+            copy(parcels = parcels.filter { it.id != f[1] }, offers = offers.filter { it.id != f[1] }) to parcel?.let { News.End(it, f[2], f[3].toInt(), f[4].toInt(), f.getOrElse(5) { "" }) }
         }
         "code" -> copy(pairing = Pairing(f[1], name(f[1]), f[2])) to null
-        "paired" -> copy(pairing = pairing?.takeIf { it.peer != f[1] }) to News.Paired(name(f[1]))
+        "paired" -> copy(pairing = pairing?.takeIf { it.peer != f[1] }, known = known.filter { it.id != f[1] } + Known(f[1], name(f[1]), peers.find { it.id == f[1] }?.code.orEmpty())) to News.Paired(name(f[1]))
         "unmatched" -> copy(pairing = pairing?.takeIf { it.peer != f[1] }) to News.Unmatched(name(f[1]), f.getOrElse(2) { "" })
         "scanned" -> this to News.Scanned(f[1].toInt())
         "trouble" -> this to News.Trouble(f[1], f.getOrElse(2) { "" })
@@ -113,6 +121,7 @@ internal class Link(private val app: Application, private val model: ArchiverMod
         say("name", name)
     }
 
+    private val program get() = File(app.applicationInfo.nativeLibraryDir, "liblink.so")
     private var process: Process? = null
     private val writer = Executors.newSingleThreadExecutor()
     private var watch: Job? = null
@@ -120,6 +129,9 @@ internal class Link(private val app: Application, private val model: ArchiverMod
     private var leaving: Job? = null
     /** How often it has ended by itself since it was last wanted: what falls at once is not started for ever. */
     private var falls = 0
+    /** The person has asked for the search, and wants to know how it ended. */
+    private var asked = false
+    private var skipped = 0
     val busy get() = near.parcels.isNotEmpty()
 
     /** Called whenever something changes that the program is needed for. */
@@ -138,7 +150,7 @@ internal class Link(private val app: Application, private val model: ArchiverMod
         val home = app.filesDir.resolve("link").also { it.mkdirs() }
         near = Near(Near.Status.Starting)
         val started = try {
-            ProcessBuilder(File(app.applicationInfo.nativeLibraryDir, "liblink.so").path, "run", home.path, folder.path).directory(home).redirectError(File("/dev/null")).start()
+            ProcessBuilder(program.path, "run", home.path, folder.path).directory(home).redirectError(File("/dev/null")).start()
         } catch (_: IOException) { near = Near(Near.Status.Failed); return }
         process = started
         say("name", name)
@@ -171,6 +183,15 @@ internal class Link(private val app: Application, private val model: ArchiverMod
         writer.execute { try { old.outputStream.close() } catch (_: IOException) {} }
     }
 
+    /** A key that cannot be read stays so. With a new one this phone is a stranger to those it was paired with. */
+    fun renew() {
+        stop()
+        model.viewModelScope.launch {
+            withContext(Dispatchers.IO) { delay(500); try { ProcessBuilder(program.path, "forget-all", app.filesDir.resolve("link").path).redirectErrorStream(true).redirectOutput(File("/dev/null")).start().waitFor() } catch (_: IOException) {} }
+            settle()
+        }
+    }
+
     fun close() { stop(); WorkService.also(app, null); writer.shutdown() }
 
     private fun say(vararg fields: String) {
@@ -181,14 +202,17 @@ internal class Link(private val app: Application, private val model: ArchiverMod
 
     private fun take(line: String) {
         val (next, news) = near.take(line)
+        // Android keeps the announcements of others from an app without one more permission, so everybody is asked once.
+        if (next.status == Near.Status.Ready && near.status != Near.Status.Ready) say("scan")
         near = next
         if (model.busy == null) near.parcels.firstOrNull { it.bytes > 0 }?.let { WorkService.progress(app, (it.done * 100 / it.bytes).toInt().coerceIn(0, 100)) }
         when (news) {
             is Near.News.Kept -> model.media.added(File(news.path))
-            is Near.News.End -> { model.message = describe(news); if (!news.parcel.out && news.done > 0) model.changed() }
+            is Near.News.End -> { model.message = describe(news) + if (skipped > 0) " " + app.getString(R.string.link_skipped, skipped) else ""; skipped = 0; if (!news.parcel.out && news.done > 0) model.changed() }
             is Near.News.Paired -> model.message = app.getString(R.string.link_paired, news.name)
             is Near.News.Unmatched -> model.message = app.getString(R.string.link_unmatched, news.name)
-            is Near.News.Scanned -> if (news.found == 0) model.message = app.getString(R.string.link_scan_none)
+            is Near.News.Skipped -> skipped = news.count
+            is Near.News.Scanned -> if (asked) { asked = false; if (news.found == 0) model.message = app.getString(R.string.link_scan_none) }
             is Near.News.Trouble -> model.message = when (news.what) {
                 "find" -> app.getString(R.string.link_nobody)
                 else -> app.getString(R.string.link_trouble, news.text)
@@ -206,6 +230,7 @@ internal class Link(private val app: Application, private val model: ArchiverMod
             end.result == "whole" -> app.getString(R.string.link_received, files)
             end.result == "part" -> app.getString(R.string.link_part, name, end.done, end.count)
             end.result == "nothing" -> app.getString(R.string.link_nothing, name)
+            end.result == "declined" && end.text == "pin" -> app.getString(R.string.link_pin, name)
             end.result == "declined" -> app.getString(R.string.link_declined, name)
             end.result == "busy" -> app.getString(R.string.link_busy, name)
             end.result == "refused" -> app.getString(R.string.link_refused, name)
@@ -241,10 +266,10 @@ internal class Link(private val app: Application, private val model: ArchiverMod
     }
     fun cancel() = near.parcels.forEach(::cancel)
     fun cancel(parcel: Near.Parcel) = say("cancel", parcel.id)
-    fun scan() = say("scan")
+    fun scan() { asked = true; say("scan") }
     fun find(address: String) = say("find", address.trim())
     fun pair(peer: Near.Peer) = say("pair", peer.id)
-    fun unpair(peer: Near.Peer) = say("unpair", peer.id)
+    fun unpair(id: String) = say("unpair", id)
     fun match(yes: Boolean) {
         val pairing = near.pairing ?: return
         say("match", pairing.peer, if (yes) "yes" else "no")
