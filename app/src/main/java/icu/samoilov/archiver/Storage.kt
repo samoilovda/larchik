@@ -367,7 +367,7 @@ object Storage {
         (a.length - i).compareTo(b.length - j)
     }
 
-    fun goodName(name: String) = name.isNotBlank() && '/' !in name && name.trim() != "." && name.trim() != ".."
+    fun goodName(name: String) = Disk.allowed(name.trim())
 
     fun size(context: Context, bytes: Long, exact: Boolean = false): String {
         val text = if (exact || bytes <= 900) context.getString(R.string.byte_size, NumberFormat.getIntegerInstance().format(bytes))

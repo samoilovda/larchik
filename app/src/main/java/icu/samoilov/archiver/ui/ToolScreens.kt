@@ -28,6 +28,8 @@ import icu.samoilov.archiver.Preview
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Renames
 import icu.samoilov.archiver.Tools
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
@@ -44,6 +46,7 @@ private fun RoomScreen(model: ArchiverModel, tool: Tools.RoomView, snackbar: @Co
     val found = tool.found
     val sizes = found?.children.orEmpty()
     val total = sizes.values.sumOf { it ?: 0 }
+    val free by key(tool) { produceState<Long?>(null) { value = withContext(Dispatchers.IO) { tool.folder.usableSpace } } }
     Scaffold(
         topBar = { Bar(stringResource(R.string.room), model.tools::back) { if (tool.running) TextButton(model.tools::stop) { Text(stringResource(R.string.stop_search)) } } },
         snackbarHost = snackbar,
@@ -51,7 +54,7 @@ private fun RoomScreen(model: ArchiverModel, tool: Tools.RoomView, snackbar: @Co
         Column(Modifier.padding(padding).fillMaxSize()) {
             Column(Modifier.padding(16.dp, 0.dp, 16.dp, 8.dp)) {
                 Text(place(tool.folder), style = MaterialTheme.typography.titleMedium)
-                Text(size(context, total) + " · " + stringResource(R.string.free, size(context, remember(tool) { tool.folder.usableSpace })), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(size(context, total) + free?.let { " · " + stringResource(R.string.free, size(context, it)) }.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (tool.running) LinearProgressIndicator(Modifier.fillMaxWidth())
             PrimaryTabRow(if (files) 1 else 0) {
@@ -135,13 +138,14 @@ private fun TwinsScreen(model: ArchiverModel, tool: Tools.TwinsView, snackbar: @
                             color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
                     }
                     items(group.files, key = { it.path }) { file ->
-                        val modified = remember(file) { file.lastModified() }
+                        val modified by key(tool, file) { produceState<Long?>(null) { value = withContext(Dispatchers.IO) { file.lastModified() } } }
+                        val path = file.parentFile!!.toRelativeString(tool.folder).ifEmpty { place(tool.folder) }
                         val picture = Preview.isPicture(file.name)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) {
-                                FileRow(file.name, false, file.parentFile!!.toRelativeString(tool.folder).ifEmpty { place(tool.folder) } + " · " + date(context, modified), picked = file in group.marked, onPick = { tools.mark(tool, group, file) }) { tools.mark(tool, group, file) }
+                                FileRow(file.name, false, path + modified?.let { " · " + date(context, it) }.orEmpty(), picked = file in group.marked, onPick = { tools.mark(tool, group, file) }) { tools.mark(tool, group, file) }
                             }
-                            if (picture) Thumbnail(file, modified)
+                            if (picture) modified?.let { Thumbnail(file, it) }
                             IconButton({ tools.show(file) }) { Icon(Icons.Outlined.FolderOpen, stringResource(R.string.show_in_folder)) }
                         }
                     }

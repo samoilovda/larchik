@@ -9,6 +9,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.Files
 import java.util.Locale
 
 class DocumentPagesTest {
@@ -118,6 +119,31 @@ class DocumentPagesTest {
         assertNull(Book.draft(temp.root) {})
     }
 
+    @Test fun startupDropsUnconfirmedShotsExceptThePendingCamera() {
+        fun shot(name: String): Book {
+            val dir = temp.newFolder(name)
+            val b = Book(dir, temp.root, "", emptyList(), true)
+            b.checkpoint(dir.resolve("camera"), -1) {}
+            dir.resolve("camera.jpg").writeBytes(byteArrayOf(1))
+            return b
+        }
+        val draft = shot("draft")
+        val page = DocPage(draft.dir.resolve("camera.jpg"))
+        draft.commit(draft.dir.resolve("part"), PageList(listOf(page))) {}
+        val lost = shot("lost")
+        val pending = shot("pending")
+        val other = shot("other")
+        val part = shot("discarded.part")
+        val found = Book.draft(temp.root, "pending/camera", { it.deleteRecursively() }) {}
+        assertEquals(listOf(page), found?.list?.pages)
+        assertTrue(page.file.exists())
+        assertFalse(lost.dir.exists())
+        assertFalse(other.dir.exists())
+        assertTrue(part.dir.exists())
+        assertTrue(pending.dir.resolve("camera.jpg").exists())
+        assertEquals(-1, Book.restore(pending.dir.resolve("camera")) {}.second)
+    }
+
     @Test fun cancellingARetakeKeepsTheAcceptedPageAndUndoHistory() {
         val b = Book(temp.root, temp.root, "", emptyList(), true)
         val first = DocPage(File("first"))
@@ -144,6 +170,34 @@ class DocumentPagesTest {
         pdf.list = pdf.list.rotate(setOf(0), 90)
         assertFalse(pdf.back())
         assertTrue(pdf.dropping)
+    }
+
+    @Test fun editorCopiesTheOpenPdfWithoutMovingTheViewerPosition() = runBlocking<Unit> {
+        val file = temp.newFile()
+        val photo = kotlin.random.Random(1).nextBytes(600_000)
+        fun write(pixel: Byte) = file.outputStream().use {
+            val pdf = PdfWriter(it)
+            pdf.mono(byteArrayOf(pixel), 8, 1, 200.0, 300.0)
+            pdf.mono(photo, 2400, 2000, 300.0, 250.0)
+            pdf.finish()
+        }
+        write(1)
+        val original = file.readBytes()
+        val time = Files.getLastModifiedTime(file.toPath())
+        file.inputStream().use { viewer ->
+            viewer.channel.position(123)
+            assertTrue(file.renameTo(temp.root.resolve("old.pdf")))
+            write(2)
+            Files.setLastModifiedTime(file.toPath(), time)
+            assertEquals(time, Files.getLastModifiedTime(file.toPath()))
+            assertEquals(viewer.channel.size(), file.length())
+            val copy = Storage.copyFiles(temp.root.resolve("private"), Storage.Delivery(listOf("0.pdf"), null, emptyList())) {
+                viewer.channel.pdfInput()
+            }.single()
+            assertArrayEquals(original, copy.readBytes())
+            assertFalse(Disk.same(file, copy))
+            assertEquals(123L, viewer.channel.position())
+        }
     }
 
     @Test fun replacingAPdfDoesNotChangeThePagesBeingSigned() = runBlocking<Unit> {

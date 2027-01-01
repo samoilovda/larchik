@@ -5,8 +5,25 @@ import icu.samoilov.archiver.scan.Looks
 import icu.samoilov.archiver.scan.Quad
 import icu.samoilov.archiver.scan.SheetSize
 import java.io.File
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+// The renderer shares the file offset and owns the document until the viewer closes.
+internal fun FileChannel.pdfInput() = object : InputStream() {
+    private var at = 0L
+    override fun read(bytes: ByteArray, off: Int, len: Int): Int {
+        val n = this@pdfInput.read(ByteBuffer.wrap(bytes, off, len), at)
+        if (n > 0) at += n
+        return n
+    }
+    override fun read(): Int {
+        val byte = ByteArray(1)
+        return if (read(byte) < 0) -1 else byte[0].toInt() and 255
+    }
+}
 
 internal val whole = Quad(Corner(0.0, 0.0), Corner(1.0, 0.0), Corner(1.0, 1.0), Corner(0.0, 1.0))
 

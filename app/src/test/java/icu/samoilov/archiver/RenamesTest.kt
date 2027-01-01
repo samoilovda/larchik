@@ -1,17 +1,151 @@
 package icu.samoilov.archiver
 
 import icu.samoilov.archiver.Renames.Problem.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.io.IOException
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
 import java.time.LocalDateTime
 import java.time.ZoneId
 
 class RenamesTest {
     @get:Rule val folder = TemporaryFolder()
+
+    @Test fun privateNamesAreForbidden() = runBlocking<Unit> {
+        val files = listOf(folder.newFolder("trash"), folder.newFile("x.part"))
+        for (prefix in listOf(".larchik-", ".LARCHIK-")) {
+            val rows = Renames.plan(files, Renames.Rule(prefix = prefix))
+            assertEquals(listOf(Forbidden, Forbidden), rows.map { it.problem })
+        }
+        assertTrue(Renames.plan(files, Renames.Rule(prefix = ".hidden-")).all { it.problem == null })
+    }
+
+    @Test fun inodeCanChangeBetweenMovesAndBeforeUndo() = runBlocking<Unit> {
+        val a = folder.newFile("a").apply { writeText("one"); setLastModified(1600000000000L) }
+        val log = folder.root.resolve("log")
+        fun replace(file: File) {
+            val copy = Files.createTempFile(folder.root.toPath(), "copy", "")
+            Files.write(copy, file.readBytes())
+            Files.setLastModifiedTime(copy, Files.getLastModifiedTime(file.toPath()))
+            Files.delete(file.toPath())
+            Files.move(copy, file.toPath())
+        }
+        val done = Renames.execute(Renames.plan(mapOf(a to "b")), log) {
+            if (it.from != a) replace(it.from)
+        }
+        assertTrue(done.complete)
+        replace(folder.root.resolve("b"))
+        assertTrue(Renames.undo(Renames.read(log)).complete)
+        assertEquals("one", a.readText())
+    }
+
+    @Test fun undoKeepsNewFolderContents() = runBlocking<Unit> {
+        val dir = folder.newFolder("old")
+        val log = folder.root.resolve("log")
+        val done = Renames.execute(Renames.plan(mapOf(dir to "new")), log)
+        val target = done.moves.last().to
+        target.resolve("extra").writeText("new")
+        target.setLastModified(1600000000000L)
+        assertTrue(Renames.undo(Renames.read(log)).complete)
+        assertEquals("new", dir.resolve("extra").readText())
+    }
+
+    @Test fun aDeletedFileDoesNotHoldUpTheOthers() = runBlocking<Unit> {
+        val files = listOf("a", "b", "c").map { name -> folder.newFile(name).apply { writeText(name) } }
+        val log = folder.root.resolve("log")
+        val done = Renames.execute(Renames.plan(files, Renames.Rule(prefix = "x")), log)
+        assertTrue(folder.root.resolve("xb").delete())
+        assertTrue(Renames.undo(Renames.read(log)).complete)
+        assertEquals(3, files.size)
+        assertEquals("a", files[0].readText())
+        assertFalse(files[1].exists())
+        assertEquals("c", files[2].readText())
+        assertTrue(done.complete)
+    }
+
+    @Test fun changedFileBlocksUndo() = runBlocking<Unit> {
+        val a = folder.newFile("a").apply { writeText("one"); setLastModified(1600000000000L) }
+        val log = folder.root.resolve("log")
+        val done = Renames.execute(Renames.plan(mapOf(a to "b")), log)
+        val b = done.moves.last().to
+        b.setLastModified(1600000004000L)
+        assertFalse(Renames.undo(Renames.read(log)).complete)
+        b.writeText("longer")
+        b.setLastModified(1600000000000L)
+        assertFalse(Renames.undo(Renames.read(log)).complete)
+        assertEquals("longer", b.readText())
+        assertFalse(a.exists())
+    }
+
+    @Test fun cancelledUndoAndConflictKeepTheJournal() = runBlocking<Unit> {
+        val a = folder.newFile("a").apply { writeText("first") }
+        val log = folder.root.resolve("log")
+        val done = Renames.execute(Renames.plan(mapOf(a to "b")), log)
+        assertThrows(CancellationException::class.java) {
+            runBlocking { Renames.undo(done) { if (it.from == a) throw CancellationException() } }
+        }
+        val pending = Renames.read(log)
+        assertFalse(pending.complete)
+        assertTrue(Renames.pending(log))
+        assertEquals("first", pending.moves.single().to.readText())
+        a.writeText("occupied")
+        assertFalse(Renames.undo(pending).complete)
+        val other = folder.newFile("other")
+        val rows = Renames.plan(mapOf(other to "next"))
+        val before = log.readBytes()
+        assertTrue(Renames.pending(log))
+        assertThrows(FileAlreadyExistsException::class.java) { runBlocking { Renames.execute(rows, log) } }
+        assertArrayEquals(before, log.readBytes())
+        assertTrue(other.exists())
+        assertTrue(a.renameTo(folder.root.resolve("saved")))
+        assertTrue(Renames.undo(Renames.read(log)).complete)
+        assertEquals("first", a.readText())
+        assertFalse(Renames.pending(log))
+        assertTrue(Renames.execute(rows, log).complete)
+        assertFalse(Renames.pending(log))
+        assertFalse(log.exists())
+    }
+
+    @Test fun oldJournalCanRecoverAfterAnInodeChange() = runBlocking<Unit> {
+        val a = folder.root.resolve("a")
+        val temp = folder.newFile(".larchik-x.part").apply { writeText("old") }
+        val log = folder.newFile("log")
+        log.writeText("$a\t$temp\told-inode/3/${temp.stamp().modified}\n")
+        assertTrue(Renames.undo(Renames.read(log)).complete)
+        assertEquals("old", a.readText())
+    }
+
+    @Test fun oldJournalCanRecoverAFolder() = runBlocking<Unit> {
+        val a = folder.root.resolve("a")
+        val temp = folder.newFolder(".larchik-x.part")
+        temp.resolve("file").writeText("old")
+        val stamp = temp.stamp()
+        val log = folder.newFile("log")
+        log.writeText("$a\t$temp\told-inode/${stamp.size}/${stamp.modified}\n")
+        assertTrue(Renames.undo(Renames.read(log)).complete)
+        assertEquals("old", a.resolve("file").readText())
+    }
+
+    @Test fun undoUsesTheTimeConfirmedAtTheLastMove() = runBlocking<Unit> {
+        val a = folder.root.resolve("a")
+        val temp = folder.root.resolve(".larchik-x.part")
+        val b = folder.newFile("b").apply { writeText("one"); setLastModified(1600000000000L) }
+        val log = folder.newFile("log")
+        val rounded = "3/${b.stamp().modified}"
+        val before = "3/2020-09-13T12:26:41Z"
+        log.writeText("$a\t$temp\t$before\n+$before\n$temp\t$b\t$before\n+$rounded\n=\n")
+        val partial = Renames.undo(Renames.read(log)) { if (it.from == a) throw IOException() }
+        assertEquals("one", temp.readText())
+        assertEquals(partial.moves, Renames.read(log).moves)
+        assertTrue(Renames.undo(Renames.read(log)).complete)
+        assertEquals("one", a.readText())
+    }
 
     @Test fun rulesAndConflicts() = runBlocking<Unit> {
         val a = folder.newFile("Ab.X")

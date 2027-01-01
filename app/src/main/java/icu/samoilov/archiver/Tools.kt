@@ -15,6 +15,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -48,11 +50,12 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
 
     var open by mutableStateOf<Tool?>(null); private set
 
-    private val journal = app.filesDir.resolve("renames")
+    private val journal by lazy { app.filesDir.resolve("renames") }
+    private val lock = Mutex()
 
     fun close() {
         open?.job?.cancel()
-        if ((open as? RenameView)?.done != null) journal.delete()
+        if ((open as? RenameView)?.done != null) model.viewModelScope.launch { pending() }
         open = null
         model.changed()
     }
@@ -62,11 +65,12 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         if (tool is RoomView && tool.back != null) { tool.job?.cancel(); open = tool.back; if (tool.back.found == null || tool.back.running) scan(tool.back) } else close()
     }
 
-    fun show(file: File) { close(); model.reveal(file) }
+    fun show(file: File) { if (!file.inPrivateFolder()) { close(); model.reveal(file) } }
 
     // --- what takes room
 
     fun room(folder: File) {
+        if (folder.inPrivateFolder()) return
         val tool = open as? RoomView
         tool?.job?.cancel()
         scan(RoomView(tool?.top ?: folder, folder, tool))
@@ -135,7 +139,12 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
                     for (group in groups) for (file in group.marked) {
                         currentCoroutineContext().ensureActive()
                         // Hours may have passed since the search, and the copy that was to stay may be gone.
-                        if (Twins.still(group, file)) { gone += model.trash(file); out += file } else kept += file.name
+                        // Another file may take the name right after the comparison: what went is looked at once more.
+                        val before = try { file.stamp() } catch (_: IOException) { null }
+                        val thrown = if (before != null && Twins.still(group, file)) model.trash(file) else null
+                        if (thrown == null) kept += file.name
+                        else if (thrown.item.stamp() != before) { gone += thrown; model.restore(thrown); gone -= thrown; kept += file.name }
+                        else { gone += thrown; out += file }
                         model.advance(Step((gone.size + kept.size) * 100 / total))
                     }
                 }
@@ -151,10 +160,13 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
     }
 
     fun undoTwins(tool: TwinsView) {
-        val items = tool.thrown
-        tool.thrown = emptyList()
-        model.actions.bringBack(items)
-        twins(tool.folder)
+        if (open !== tool) return
+        val panel = model.active
+        val same = panel.sameList()
+        model.actions.bringBack(tool.thrown) {
+            tool.thrown = emptyList()
+            if (open === tool && model.active === panel && same()) twins(tool.folder)
+        }
     }
 
     // --- names of a group
@@ -178,11 +190,13 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
     fun apply(tool: RenameView) {
         val rule = tool.rule
         model.work(R.string.renaming) {
+            val same = sameList()
+            if (pending()) throw ArchiveError(app.getString(R.string.names_stuck, ""))
             // The folder may have changed since the table was drawn.
             val rows = Renames.plan(tool.files, rule)
+            if (open !== tool || model.active !== this || !same() || tool.rule != rule) return@work
             tool.rows = rows
             if (!tool.ready) throw ArchiveError(app.getString(R.string.names_changed))
-            withContext(Dispatchers.IO) { journal.delete() }
             val done = try { Renames.execute(rows, journal) } catch (e: CancellationException) {
                 withContext(NonCancellable) { putBack() }
                 throw e
@@ -192,32 +206,36 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
                 throw ArchiveError(app.getString(if (whole) R.string.names_back else R.string.names_stuck, done.error?.message.orEmpty()))
             }
             rows.forEach { if (!it.unchanged) model.media.changed(it.file, it.file.resolveSibling(it.name)) }
-            selected = emptySet()
-            tool.done = done
+            if (same()) selected = emptySet()
+            if (open === tool) tool.done = done
         }
     }
 
     fun undoNames(tool: RenameView) = model.work(R.string.renaming) {
         val done = tool.done ?: return@work
+        tool.done = null
         val whole = putBack()
         tool.rows?.forEach { if (!it.unchanged) model.media.changed(it.file.resolveSibling(it.name), it.file) }
-        tool.done = null
-        if (whole) change(tool, tool.rule) else throw ArchiveError(app.getString(R.string.names_stuck, done.error?.message.orEmpty()))
+        if (!whole) throw ArchiveError(app.getString(R.string.names_stuck, done.error?.message.orEmpty()))
+        if (open === tool) change(tool, tool.rule)
+    }
+
+    // Closing the screen and checking a newly mounted card can overlap the next rename.
+    private suspend fun pending() = lock.withLock {
+        try { withContext(Dispatchers.IO) { Renames.pending(journal) } } catch (_: IOException) { true }
     }
 
     /** @return whether all the files have their old names again. The journal stays until they do. */
     private suspend fun putBack(): Boolean = withContext(Dispatchers.IO) {
-        if (!journal.exists()) return@withContext true
         try { Renames.undo(Renames.read(journal)).complete.also { if (it) journal.delete() } } catch (_: IOException) { false }
     }
 
     /** The app was killed halfway: files under names of nobody's choosing are as good as lost. */
     suspend fun recover() {
-        if (!withContext(Dispatchers.IO) { journal.exists() }) return
-        val done = try { Renames.read(journal) } catch (_: IOException) { return }
-        if (done.complete || done.moves.isEmpty()) { withContext(Dispatchers.IO) { journal.delete() }; return }
-        model.error = app.getString(if (putBack()) R.string.names_interrupted else R.string.names_stuck, "")
-        model.changed()
+        if ((open as? RenameView)?.done != null || !pending() || model.busy != null) return
+        model.work(R.string.renaming) {
+            model.error = app.getString(if (putBack()) R.string.names_interrupted else R.string.names_stuck, "")
+        }
     }
 
     private companion object { const val BIGGEST = 100 }

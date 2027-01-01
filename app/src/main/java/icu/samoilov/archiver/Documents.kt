@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import icu.samoilov.archiver.engine.*
 import icu.samoilov.archiver.scan.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -42,7 +43,7 @@ internal class Book(val dir: File, val home: File, val name: String, pages: List
 
     fun commit(part: File, next: PageList, check: () -> Unit) {
         checkpoint(part, -1, next, check)
-        val old = latest(dir)
+        val old = latest(dir.listFiles().orEmpty())
         val number = (old?.nameWithoutExtension?.toLong() ?: 0) + 1
         check()
         Files.move(part.toPath(), dir.resolve("$number.pages").toPath())
@@ -68,18 +69,26 @@ internal class Book(val dir: File, val home: File, val name: String, pages: List
     }
 
     companion object {
-        private fun latest(dir: File) = dir.listFiles { file -> file.extension == "pages" }.orEmpty()
+        private fun latest(files: Array<out File>) = files.filter { it.extension == "pages" }
             .maxByOrNull { it.nameWithoutExtension.toLong() }
 
-        fun draft(scans: File, check: () -> Unit): Book? {
+        fun draft(scans: File, pending: String? = null, orphan: ((File) -> Unit)? = null, check: () -> Unit): Book? {
+            var found: Book? = null
             for (dir in scans.listFiles().orEmpty()) {
                 check()
                 if (dir.extension == "part") continue
-                val file = latest(dir) ?: continue
+                val file = latest(dir.listFiles() ?: continue)
+                if (file == null) {
+                    if (dir.name != pending?.substringBefore('/')) orphan?.invoke(dir)
+                    continue
+                }
+                if (found != null) continue
                 val b = restore(file, check).first
-                if (b.list.pages.isNotEmpty()) return b
+                if (b.list.pages.isEmpty()) continue
+                if (orphan == null) return b
+                found = b
             }
-            return null
+            return found
         }
 
         fun restore(file: File, check: () -> Unit) = DataInputStream(file.inputStream().buffered()).use { input ->
@@ -118,8 +127,17 @@ internal class Documents(private val app: Application, private val model: Archiv
         pending = saved
         model.viewModelScope.launch {
             try {
-                val found = withContext(Dispatchers.IO) { Book.draft(scans) { ensureActive() } }
+                val old = mutableListOf<File>()
+                val found = withContext(Dispatchers.IO) { Book.draft(scans, saved, old::add) { ensureActive() } }
                 if (book == null) draft = found
+                if (old.isEmpty()) return@launch
+                snapshotFlow { model.busy }.first { it == null }
+                model.work(R.string.deleting) {
+                    for (dir in old) {
+                        currentCoroutineContext().ensureActive()
+                        if (dir != book?.dir && dir.name != pending?.substringBefore('/')) erase(dir, unconfirmed = true)
+                    }
+                }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { model.error = model.words(R.string.no_picture) }
         }
@@ -147,10 +165,12 @@ internal class Documents(private val app: Application, private val model: Archiv
         }
     }
 
-    private suspend fun erase(b: Book) = withContext(Dispatchers.IO) {
-        if (!b.dir.exists()) return@withContext
+    private suspend fun erase(dir: File, unconfirmed: Boolean = false) = withContext(Dispatchers.IO) {
+        if (!dir.exists()) return@withContext
+        // A page may have been accepted while startup waited for other work.
+        if (unconfirmed && dir.listFiles()?.none { it.extension == "pages" } != true) return@withContext
         val part = model.temporary(scans)
-        try { Files.move(b.dir.toPath(), part.toPath()) }
+        try { Files.move(dir.toPath(), part.toPath()) }
         finally { model.discard(part, true) }
     }
 
@@ -158,7 +178,7 @@ internal class Documents(private val app: Application, private val model: Archiv
         if (!b.scan) { leave(); return }
         model.work(R.string.deleting) {
             withContext(NonCancellable) {
-                erase(b)
+                erase(b.dir)
                 if (book === b) leave()
                 if (draft === b) { draft = null; pending = null }
             }
@@ -294,17 +314,19 @@ internal class Documents(private val app: Application, private val model: Archiv
         if (free < need) throw ArchiveError(model.words(R.string.no_space, Storage.size(app, need), Storage.size(app, free)))
     }
 
-    private suspend fun copies(files: List<File>, dir: File): List<File> {
+    private suspend fun copies(files: List<File>, dir: File, view: PdfPages?): List<File> {
         val part = model.temporary(model.opened)
         try {
             val context = currentCoroutineContext()
             val plan = Storage.Delivery(files.indices.map { context.ensureActive(); "$it.pdf" }, null, emptyList())
-            val sizes = files.map { context.ensureActive(); it.length() }
+            if (view != null && !view.unchanged()) throw ArchiveError(model.words(R.string.doc_changed))
+            val sizes = files.map { context.ensureActive(); view?.size ?: it.length() }
             val need = Storage.copySize(sizes)
             checkSpace(app.cacheDir, need)
             val copies = Storage.copyFiles(part, plan, sizes, need, noSpace = { model.words(R.string.doc_changed) }) {
-                files[it].inputStream()
+                view?.input() ?: files[it].inputStream()
             }
+            if (view != null && !view.unchanged()) throw ArchiveError(model.words(R.string.doc_changed))
             for ((i, file) in copies.withIndex()) {
                 context.ensureActive()
                 if (file.length() != sizes[i]) throw ArchiveError(model.words(R.string.doc_changed))
@@ -323,12 +345,7 @@ internal class Documents(private val app: Application, private val model: Archiv
         val still = current()
         model.work(R.string.opening) {
             val pages = withContext(Dispatchers.IO) {
-                val sources = if (view == null) copies(files, b.dir) else {
-                    // The person signs what the viewer shows, so the copy has to be of the same bytes.
-                    if (view.file.identity() != view.stamp) throw ArchiveError(model.words(R.string.doc_changed))
-                    copies(files, b.dir).also { if (view.file.identity() != view.stamp) throw ArchiveError(model.words(R.string.doc_changed)) }
-                }
-                load(b, sources)
+                load(b, copies(files, b.dir, view?.pages))
             }
             if (!still()) return@work
             b.list = PageList(pages)
@@ -361,8 +378,6 @@ internal class Documents(private val app: Application, private val model: Archiv
     private val positions = app.getSharedPreferences("pdf", 0)
 
     suspend fun read(item: ArchiverModel.Shown, file: File, folder: File?, open: ArchiverModel.OpenArchive?): ArchiverModel.Document? {
-        // Looked at before the opening: a change after it shows when the editor takes its copy.
-        val stamp = withContext(Dispatchers.IO) { file.identity() }
         val pages = try { PdfPages.open(file) }
         catch (_: SecurityException) { throw ArchiveError(model.words(R.string.doc_locked)) }
         if (pages == null) {
@@ -374,7 +389,7 @@ internal class Documents(private val app: Application, private val model: Archiv
         }
         val key = positionKey(item, file, open)
         val page = key?.let { positions.getInt(it, 0) } ?: 0
-        return ArchiverModel.Document(item, pages, folder, file, key, stamp, page.coerceIn(0, pages.count - 1))
+        return ArchiverModel.Document(item, pages, folder, file, key, page.coerceIn(0, pages.count - 1))
     }
 
     private fun positionKey(item: ArchiverModel.Shown, file: File, open: ArchiverModel.OpenArchive?): String? {
@@ -496,7 +511,7 @@ internal class Documents(private val app: Application, private val model: Archiv
                     Files.move(target.toPath(), made.toPath())
                     model.media.added(made)
                     withContext(NonCancellable + Dispatchers.Main) {
-                        book?.takeIf { it.scan }?.let { erase(it) }
+                        book?.takeIf { it.scan }?.let { erase(it.dir) }
                         if (still()) model.documentReady(made)
                     }
                 } finally { model.discard(part, false) }
@@ -504,6 +519,3 @@ internal class Documents(private val app: Application, private val model: Archiv
         }
     }
 }
-
-/** Tells a file from another one put in its place. */
-private fun File.identity(): List<Any> = Files.readAttributes(toPath(), java.nio.file.attribute.BasicFileAttributes::class.java).let { listOf(it.size(), it.lastModifiedTime()) }

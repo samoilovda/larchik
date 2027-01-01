@@ -6,6 +6,9 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.StructStat
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CancellationException
@@ -16,15 +19,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import kotlin.math.sqrt
 
 class PdfMatch(val page: Int, val boxes: List<RectF>)
 
 /** A PDF drawn by Android itself, which can have only one page open at a time. */
-class PdfPages private constructor(private val renderer: PdfRenderer) {
+class PdfPages private constructor(private val renderer: PdfRenderer, private val source: FileInputStream, private val stamp: StructStat) {
     val count = renderer.pageCount
     private val turn = Mutex()
     private var closed = false
+
+    internal val size get() = stamp.st_size
+    internal fun input() = source.channel.pdfInput()
+    internal fun unchanged() = Os.fstat(source.fd).let { it.st_size == size && it.st_mtim == stamp.st_mtim }
 
     /** The page as big as fits into [width] by [height], times [scale]: letters stay sharp when it is brought closer. Null when it cannot be drawn. */
     suspend fun page(number: Int, width: Int, height: Int, scale: Float, hits: List<PdfMatch>? = null, active: PdfMatch? = null): ImageBitmap? = turn.withLock {
@@ -53,16 +61,29 @@ class PdfPages private constructor(private val renderer: PdfRenderer) {
         }
     }
 
-    suspend fun close() = withContext(NonCancellable) { turn.withLock { if (!closed) { closed = true; withContext(Dispatchers.IO) { renderer.close() } } } }
+    suspend fun close() = withContext(NonCancellable + Dispatchers.IO) {
+        turn.withLock {
+            if (!closed) {
+                closed = true
+                try { renderer.close() } finally { source.close() }
+            }
+        }
+    }
 
     companion object {
         /** Dots in one page: 48 MB of memory. */
         private const val MOST = 12_000_000f
 
         /** A locked file raises SecurityException. */
-        fun open(file: File): PdfPages? {
-            val renderer = try { file.renderer() } catch (e: SecurityException) { throw e } catch (_: Exception) { return null }
-            return PdfPages(renderer).takeIf { it.count > 0 } ?: run { renderer.close(); null }
-        }
+        fun open(file: File): PdfPages? = try {
+            val source = file.inputStream()
+            try {
+                val stamp = Os.fstat(source.fd)
+                val renderer = ParcelFileDescriptor.dup(source.fd).renderer()
+                try {
+                    PdfPages(renderer, source, stamp).also { check(it.count > 0) }
+                } catch (e: Throwable) { renderer.close(); throw e }
+            } catch (e: Throwable) { source.close(); throw e }
+        } catch (e: SecurityException) { throw e } catch (_: Exception) { null }
     }
 }

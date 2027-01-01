@@ -3,12 +3,15 @@ package icu.samoilov.archiver.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.scrollableArea
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -25,6 +28,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -35,6 +40,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import icu.samoilov.archiver.ArchiverModel
@@ -42,9 +48,12 @@ import icu.samoilov.archiver.Preview
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Table
 import icu.samoilov.archiver.cells
+import icu.samoilov.archiver.columnEdges
 import icu.samoilov.archiver.numeric
+import icu.samoilov.archiver.visibleColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 @Composable
 internal fun PageScreen(model: ArchiverModel, page: ArchiverModel.Page, snackbar: @Composable () -> Unit) {
@@ -212,22 +221,35 @@ internal fun Cells(model: ArchiverModel, count: Int, sample: IntArray, list: Laz
     row: (Int) -> List<String>?) {
     var cell by remember { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
-    val widths = remember(sample, density) { with(density) { sample.map { (it * 9).sp.toDp().coerceAtMost(260.dp) + 24.dp } } }
-    val edges = remember(widths, density) { widths.runningFold(0) { sum, w -> sum + with(density) { w.roundToPx() } } }
-    val scroll = rememberScrollState()
+    val pixels by produceState<IntArray?>(null, sample, density) {
+        value = withContext(Dispatchers.Default) {
+            with(density) { columnEdges(sample) { ((it * 9).sp.toDp().coerceAtMost(260.dp) + 24.dp).roundToPx() } }
+        }
+    }
+    val edges = pixels ?: return
+    var offset by rememberSaveable { mutableDoubleStateOf(0.0) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val room = constraints.maxWidth
-        val visible by remember(scroll, edges, room) { derivedStateOf(structuralEqualityPolicy()) {
-            fun at(x: Int) = edges.binarySearch(x).let { if (it >= 0) it else -it - 2 }
-            at(scroll.value)..minOf(widths.lastIndex, at(scroll.value + room))
+        val limit = (edges.last() - room).coerceAtLeast(0)
+        fun left() = offset.roundToInt().coerceAtMost(limit)
+        val scroll = rememberScrollableState { delta ->
+            val start = offset.coerceAtMost(limit.toDouble())
+            offset = (start + delta).coerceIn(0.0, limit.toDouble())
+            (offset - start).toFloat()
+        }
+        val visible by remember(edges, room) { derivedStateOf(structuralEqualityPolicy()) {
+            visibleColumns(edges, left(), room)
         } }
-        val width = maxOf(maxWidth, with(density) { edges.last().toDp() })
         val draw = @Composable { row: List<String>, head: Boolean ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(if (head) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface)) {
-                Spacer(Modifier.width(with(density) { edges[visible.first].toDp() }))
-                for (i in visible) {
+            val columns = visible
+            val colors = MaterialTheme.colorScheme
+            // Only the two partially visible cells can extend beyond the viewport.
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(if (head) colors.surfaceContainerHigh else colors.surface)
+                .wrapContentWidth(Alignment.Start, unbounded = true).offset { IntOffset(edges[columns.first] - left(), 0) }) {
+                for (i in columns) {
                     val value = row.getOrNull(i).orEmpty()
-                    Text(value.take(256), Modifier.width(widths[i]).clickable { cell = value }.heightIn(min = 48.dp)
+                    val width = with(density) { (edges[i + 1] - edges[i]).toDp() }
+                    Text(value.take(256), Modifier.width(width).clickable { cell = value }.heightIn(min = 48.dp)
                         .wrapContentHeight().padding(horizontal = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = if (head) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
                         textAlign = if (value.numeric()) TextAlign.End else TextAlign.Start)
@@ -235,8 +257,10 @@ internal fun Cells(model: ArchiverModel, count: Int, sample: IntArray, list: Laz
             }
             HorizontalDivider()
         }
-        Box(Modifier.horizontalScroll(scroll)) {
-            LazyColumn(Modifier.fillMaxHeight().width(width), list) {
+        Box(Modifier.scrollableArea(scroll, Orientation.Horizontal, enabled = limit > 0).semantics {
+            horizontalScrollAxisRange = ScrollAxisRange({ left().toFloat() }, { limit.toFloat() })
+        }) {
+            LazyColumn(Modifier.fillMaxSize(), list) {
                 if (count > 0) {
                     stickyHeader { draw(row(0).orEmpty(), true) }
                     items(count - 1) {

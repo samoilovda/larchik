@@ -45,6 +45,21 @@ class ReadingTest {
         }
     }
 
+    @Test fun onlyLocalPicturesReachThePage() = runBlocking {
+        val parts = epub() + ("Книга/2.xhtml" to """<body><img src="рис.png"/>
+            <img src="https://example.org/p.png" alt="remote"/><img src="//example.org/q.png"/></body>""")
+        val file = folder.newFile("pictures.epub").apply { writeBytes(zipped(parts)) }
+        openBook(file, webLinks = true).use { book ->
+            val html = book.page(book.parts.last().address)
+            val image = Regex("<img[^>]*>").findAll(html).single().value
+            val src = image.substringAfter("src=\"").substringBefore('"')
+            assertEquals(book.cover, src)
+            val (mime, bytes) = book.file(src)!!
+            assertEquals("image/png", mime)
+            assertArrayEquals(parts.getValue("Книга/рис.png").toByteArray(), bytes)
+        }
+    }
+
     @Test fun externalLinksInBooksAndDocuments() = runBlocking {
         val url = "https://example.org/page"
         val link = """<a href="$url">go</a>"""
@@ -92,6 +107,57 @@ class ReadingTest {
         assertEquals("/c" to 2, matches.at(-1))
         assertEquals("/a" to 0, matches.at(5))
         assertNull(Matches(emptyList()) {}.at(0))
+    }
+
+    @Test fun documentProgressAfterLayout() = runBlocking {
+        val file = folder.newFile("long.docx").apply { writeBytes(zipped(docx)) }
+        openBook(file).use { book ->
+            val outline = Outline(book.parts, book.chapters) {}
+            val start = Place().scrolled(0, 0)
+            assertEquals(0, outline.percent(start))
+            val top = start.scrolled(0, 2000, drawn = true)
+            assertEquals(0, outline.percent(top))
+            val middle = top.scrolled(1000, 2000)
+            assertEquals(50, outline.percent(middle))
+            assertEquals(25, outline.percent(middle.scrolled(1000, 4000, drawn = true)))
+            assertEquals(100, outline.percent(middle.scrolled(2000, 2000)))
+        }
+    }
+
+    @Test fun wideTables() = runBlocking {
+        val excel = xlsx + ("xl/worksheets/а.xml" to """<worksheet><row><c r="XFD1"><v>7</v></c></row></worksheet>""")
+        val calc = mapOf("content.xml" to """<table name="A"><table-row>
+            <table-cell number-columns-repeated="16383"/><table-cell value="7"/></table-row></table>""")
+        suspend fun check(row: List<String>, widths: IntArray) {
+            assertEquals(16384, widths.size)
+            val edges = columnEdges(widths) { it * 9 + 24 }
+            val room = 345
+            val end = edges.last() - room
+            assertTrue(end > 1_000_000)
+            val last = visibleColumns(edges, end, room)
+            assertEquals(16379..16383, last)
+            assertEquals("7", row[last.last])
+            assertEquals(0..5, visibleColumns(edges, 1, room))
+            assertEquals(0..4, visibleColumns(edges, 0, room))
+        }
+        for ((name, data) in mapOf("wide.xlsx" to excel, "wide.ods" to calc)) {
+            val file = folder.newFile(name).apply { writeBytes(zipped(data)) }
+            openTable(file).use {
+                val sheet = sheetPages(it.rows(0), flowOf(0)).single()
+                check(sheet[0]!!, sheet.widths)
+            }
+        }
+        val (rows, widths) = icu.samoilov.archiver.Table(",".repeat(16383) + "7").cells()
+        check(rows.single(), widths)
+    }
+
+    @Test fun partialColumns() {
+        val edges = intArrayOf(0, 100, 400, 500)
+        assertEquals(1..1, visibleColumns(edges, 150, 200))
+        assertEquals(1..2, visibleColumns(edges, 350, 150))
+        assertEquals(0..2, visibleColumns(edges, 0, 800))
+        assertTrue(visibleColumns(edges, 0, 0).isEmpty())
+        assertTrue(visibleColumns(intArrayOf(0), 0, 800).isEmpty())
     }
 
     @Test fun keys() {
