@@ -11,3 +11,4 @@ if [ ! -x "$root/build/7zz-mac/7zz" ]; then
 fi
 python3 "$root/tests/core/compare.py" "$CARGO_TARGET_DIR/release/archiver-core" "$root/build/7zz-mac/7zz" "$root/build/compare"
 python3 "$root/tests/core/revise.py" "$CARGO_TARGET_DIR/release/archiver-core" "$root/build/7zz-mac/7zz" "$root/build/compare"
+python3 "$root/tests/core/safe.py" "$CARGO_TARGET_DIR/release/archiver-core" "$root/build/compare"
