@@ -8,34 +8,36 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.*
 
-internal class Player(private val model: ArchiverModel, val view: Playback, context: Context, private val lifecycle: Lifecycle) {
+/** One file being played. [Sound] has at most one of these. */
+internal class Player(private val context: Context, val view: Playback) {
     val item = view.item
     private val file = view.source
-    private val open = model.archive
     private var key: String? = null
     private var player: MediaPlayer? = null
     private var surface: SurfaceHolder? = null
     private var appliedSpeed = 1f
+    /** Silenced by a call or a voice message, not by the person. */
+    private var interrupted = false
     private val audio = context.getSystemService(AudioManager::class.java)
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(if (view.video) AudioAttributes.CONTENT_TYPE_MOVIE else AudioAttributes.CONTENT_TYPE_MUSIC).build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes)
-        .setWillPauseWhenDucked(true).setOnAudioFocusChangeListener { if (it < 0 && current) pause() }.build()
+        .setOnAudioFocusChangeListener {
+            when (it) {
+                AudioManager.AUDIOFOCUS_LOSS -> { interrupted = false; pause() }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (playing) { halt(); interrupted = true }
+                AudioManager.AUDIOFOCUS_GAIN -> if (interrupted) { interrupted = false; play() }
+            }
+        }.build()
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && current) pause()
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pause()
         }
     }
-    private val observer = LifecycleEventObserver { _, event ->
-        if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) pause()
-        if (event == Lifecycle.Event.ON_RESUME && view.play) start()
-    }
     private var closed = false
-    private val current get() = !closed && model.viewing === view && view.item === item
+    private val current get() = !closed && view.item === item
 
     var playing by mutableStateOf(false); private set
     var ready by mutableStateOf(false); private set
@@ -47,14 +49,15 @@ internal class Player(private val model: ArchiverModel, val view: Playback, cont
     var artist by mutableStateOf<String?>(null); private set
     var cover by mutableStateOf<ImageBitmap?>(null); private set
 
-    fun listen(context: Context) {
-        lifecycle.addObserver(observer)
+    val name get() = title?.takeIf { it.isNotBlank() } ?: item.name
+
+    init {
         ContextCompat.registerReceiver(context, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
-    fun close(context: Context) {
+    fun close() {
+        if (closed) return
         closed = true
-        lifecycle.removeObserver(observer)
         release()
         context.unregisterReceiver(noisy)
     }
@@ -62,7 +65,7 @@ internal class Player(private val model: ArchiverModel, val view: Playback, cont
     private fun save() {
         if (!ready) return
         if (view.item === item) view.position = position
-        model.documents.rememberTrack(key, duration, position)
+        Places.rememberTrack(context, key, duration, position)
     }
 
     private fun release() {
@@ -76,8 +79,10 @@ internal class Player(private val model: ArchiverModel, val view: Playback, cont
     }
 
     private fun fail() {
+        if (closed) return
         failed = true
         release()
+        Sound.failed(this)
     }
 
     private inline fun usePlayer(action: (MediaPlayer) -> Unit) {
@@ -100,7 +105,7 @@ internal class Player(private val model: ArchiverModel, val view: Playback, cont
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
                 }
                 withContext(Dispatchers.Main) {
-                    if (current) { title = name; artist = by; cover = art }
+                    if (current) { title = name; artist = by; cover = art; Sound.changed() }
                 }
             }
         } catch (e: CancellationException) { throw e }
@@ -113,7 +118,7 @@ internal class Player(private val model: ArchiverModel, val view: Playback, cont
         var pending: MediaPlayer? = null
         try {
             val (id, place) = withContext(Dispatchers.IO) {
-                val mark = model.documents.track(item, file, open)
+                val mark = Places.track(context, item, file, view.archive, view.origin)
                 ensureActive()
                 val p = MediaPlayer()
                 pending = p
@@ -144,7 +149,7 @@ internal class Player(private val model: ArchiverModel, val view: Playback, cont
                         ready = true
                         val start = view.position ?: playbackPlace(duration, place) ?: 0
                         if (start > 0) seek(start)
-                        if (view.play) start()
+                        if (view.play) play() else Sound.changed()
                     }
                 }
                 p.setOnCompletionListener { source ->
@@ -153,8 +158,9 @@ internal class Player(private val model: ArchiverModel, val view: Playback, cont
                         view.play = false
                         playing = false
                         save()
-                        runCatching { audio.abandonAudioFocusRequest(focus) }
-                        if (!view.video) skip(1)
+                        // The next track asks for the sound again, and nobody is to squeeze in between.
+                        if (view.video) runCatching { audio.abandonAudioFocusRequest(focus) }
+                        Sound.ended(this@Player)
                     }
                 }
                 surface?.let(p::setDisplay)
@@ -166,6 +172,7 @@ internal class Player(private val model: ArchiverModel, val view: Playback, cont
                 if (playing) usePlayer {
                     position = it.currentPosition.coerceIn(0, duration)
                     if (++ticks % 25 == 0) save()
+                    Sound.tick(this@Player, 400)
                 }
             }
         } catch (e: CancellationException) { throw e }
@@ -179,33 +186,49 @@ internal class Player(private val model: ArchiverModel, val view: Playback, cont
         usePlayer { it.setDisplay(holder) }
     }
 
-    private fun start() = usePlayer {
-        if (!ready || playing || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
-        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { view.play = false; return }
-        it.start()
-        playing = true
+    fun play() {
+        interrupted = false
         view.play = true
-        speed(view.speed)
+        usePlayer {
+            if (!ready || playing) return
+            if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { view.play = false; Sound.changed(); return }
+            it.start()
+            playing = true
+            speed(view.speed)
+        }
+        Sound.changed()
     }
 
-    private fun pause() {
+    /** Stops the sound, but still waits for its turn to go on. */
+    private fun halt() {
         view.play = false
         if (!playing) return
         usePlayer {
             it.pause()
             playing = false
             save()
-            audio.abandonAudioFocusRequest(focus)
         }
+        Sound.changed()
     }
 
-    fun toggle() { if (playing) pause() else if (!view.changing) start() }
+    fun pause() {
+        interrupted = false
+        halt()
+        runCatching { audio.abandonAudioFocusRequest(focus) }
+    }
+
+    fun again() {
+        seek(0)
+        play()
+    }
+
+    fun toggle() { if (playing) pause() else if (!view.changing) play() }
 
     fun speed(value: Float) {
         view.speed = value
         // Setting nonzero playback parameters also starts a paused player.
         if (playing && appliedSpeed != value) usePlayer {
-            try { it.playbackParams = it.playbackParams.setSpeed(value); appliedSpeed = value }
+            try { it.playbackParams = it.playbackParams.setSpeed(value); appliedSpeed = value; Sound.changed() }
             catch (_: IllegalArgumentException) { view.speed = appliedSpeed }
         }
     }
@@ -214,14 +237,8 @@ internal class Player(private val model: ArchiverModel, val view: Playback, cont
         if (!ready || duration == 0) return
         position = ms.coerceIn(0, duration)
         it.seekTo(position.toLong(), MediaPlayer.SEEK_CLOSEST)
+        Sound.changed()
     }
 
     fun jump(seconds: Int) = seek(seekPosition(position, seconds, duration))
-
-    fun skip(step: Int) {
-        if (!current || view.changing || view.at + step !in view.items.indices || model.busy != null) return
-        pause()
-        view.play = true
-        model.skip(view, step)
-    }
 }

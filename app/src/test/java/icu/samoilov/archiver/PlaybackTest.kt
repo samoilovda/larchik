@@ -68,3 +68,63 @@ class PlaybackTest {
         assertNull(command(KEYCODE_FORWARD_DEL, screen))
     }
 }
+
+class QueueTest {
+    @Test fun whatFollows() {
+        assertEquals(1, following(0, 1, 3, null, false))
+        assertNull(following(2, 1, 3, null, false))
+        assertNull(following(0, -1, 3, null, false))
+        assertEquals(0, following(2, 1, 3, null, true))
+        assertEquals(2, following(0, -1, 3, null, true))
+        assertNull(following(0, 1, 1, null, true))
+        assertNull(following(0, 1, 0, null, true))
+        assertEquals(0, following(2, 1, 3, listOf(1, 2, 0), false))
+        assertNull(following(0, 1, 3, listOf(1, 2, 0), false))
+    }
+
+    @Test fun shuffledGoesThroughAllOfThemOnce() {
+        val files = (0 until 50).map { File("/m/$it.mp3") }
+        val view = Playback(files.map(::Shown), 7, files[7], null, false)
+        view.shuffle(true, kotlin.random.Random(1))
+        val seen = generateSequence(7) { view.next(it, 1) }.toList()
+        assertEquals((0 until 50).toSet(), seen.toSet())
+        assertEquals(50, seen.size)
+        view.shuffle(false)
+        assertEquals(8, view.next(7, 1))
+    }
+
+    @Test fun widerFolderKeepsTheTrack() {
+        val files = listOf("/m/a/1.mp3", "/m/a/2.mp3").map(::File)
+        val view = Playback(files.map(::Shown), 1, files[1], null, false)
+        val now = view.item
+        view.replace(listOf(File("/m/0.mp3")) + files + File("/m/b/3.mp3"), File("/m"), true)
+        assertSame(now, view.item)
+        assertEquals(2, view.at)
+        assertTrue(view.deep)
+        view.replace(listOf(File("/m/x.mp3")), File("/m"), false)
+        assertSame(now, view.item)
+    }
+
+    @Test fun kindsAnotherAppTakes() {
+        assertTrue(Kinds(emptyList()).takes("x/y"))
+        assertTrue(Kinds(listOf("image/*", "*/*")).any)
+        val photos = Kinds(listOf("image/*", "VIDEO/mp4"))
+        assertTrue(photos.visual && photos.takes("image/png") && photos.takes("video/mp4"))
+        assertFalse(photos.takes("video/webm") || photos.takes("imagery/x"))
+        assertFalse(Kinds(listOf("application/pdf")).visual)
+    }
+
+    @Test fun pathsOfLentFiles() {
+        val root = "/storage/emulated/0"
+        assertEquals("$root/Download/a.pdf", publicPath("/mnt/user/0/emulated/0/Download/a.pdf", root))
+        assertEquals("$root/a b.pdf", publicPath("$root/a b.pdf", root))
+        assertEquals("/storage/12AB-34CD/x/y.mp3", publicPath("/mnt/media_rw/12AB-34CD/x/y.mp3", root))
+        assertNull(publicPath("/data/user/0/org.telegram/cache/a.pdf", root))
+        assertNull(publicPath("/storage/emulated/01/a", root))
+        assertEquals("note.pdf", viewName("note", "application/pdf"))
+        assertEquals("a.PDF", viewName("a.PDF", "text/plain"))
+        assertEquals("log.1.txt", viewName("log.1", "text/x-log"))
+        assertEquals("a.7z", viewName("a.7z", "text/plain"))
+        assertEquals("thing.bin", viewName("thing.bin", "application/octet-stream"))
+    }
+}

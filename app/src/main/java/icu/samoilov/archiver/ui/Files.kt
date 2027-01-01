@@ -132,6 +132,7 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
                 Pin(model, folder)
                 if (search == null && carried == null) {
                     item(R.string.room, Icons.Outlined.DataUsage) { model.tools.room(folder) }
+                    item(R.string.play_folder, Icons.Outlined.Headphones) { model.playFolder(folder) }
                     item(R.string.twins_find, Icons.Outlined.FileCopy) { model.tools.twins(folder) }
                 }
                 if (carried == null) item(R.string.trash, Icons.Outlined.DeleteOutline) { actions.openTrash() }

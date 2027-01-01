@@ -28,4 +28,20 @@
         <item quantity="many">%1$d fotos</item>
         <item quantity="other">%1$d fotos</item>
     </plurals>
+    <string name="player_channel">Reproductor</string>
+    <string name="player_shuffle">Aleatorio</string>
+    <string name="repeat_off">Sin repetición</string>
+    <string name="repeat_all">Repetir todo</string>
+    <string name="repeat_one">Repetir este archivo</string>
+    <string name="player_deep">Con las carpetas de dentro</string>
+    <string name="video_behind">El sonido sigue con la aplicación en segundo plano</string>
+    <string name="sleep_timer">Temporizador de apagado</string>
+    <string name="sleep_off">Quitar el temporizador</string>
+    <string name="sleep_track">Hasta el final de este archivo</string>
+    <string name="minutes">%1$d min</string>
+    <string name="go_on_from">Continuar desde %1$s</string>
+    <string name="open_player">Abrir el reproductor</string>
+    <string name="close_player">Cerrar el reproductor</string>
+    <string name="play_folder">Escuchar la carpeta</string>
+    <string name="no_sounds">Aquí no hay música ni grabaciones</string>
 </resources>

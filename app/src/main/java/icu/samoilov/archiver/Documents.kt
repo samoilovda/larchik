@@ -411,21 +411,8 @@ internal class Documents(private val app: Application, private val model: Archiv
 
     /** Copies from other apps, and the links they came by: the same file comes again under another name in the cache. */
     val origins = java.util.concurrent.ConcurrentHashMap<File, String>()
+    private fun positionKey(item: ArchiverModel.Shown, file: File, open: ArchiverModel.OpenArchive?) = Places.key(item, file, open, origins[file])
 
-    private fun positionKey(item: ArchiverModel.Shown, file: File, open: ArchiverModel.OpenArchive?): String? {
-        val chain = generateSequence(open) { it.outer }.toList()
-        return when {
-            origins.containsKey(file) -> JSONArray(listOf(origins[file], file.length())).toString()
-            item.file != null -> JSONArray(listOf(file.path, file.length(), file.lastModified())).toString()
-            item.entry?.encrypted == true || chain.any { it.content.password != null || it.content.entries.any { entry -> entry.encrypted } } -> null
-            else -> chain.lastOrNull()?.source?.let {
-                val path = chain.dropLast(1).asReversed().map { nested -> nested.source.name }
-                JSONArray(listOf(it.path, it.length(), it.lastModified(), path, item.key, item.entry?.size, item.entry?.modified)).toString()
-            }
-        }
-    }
-
-    private val queue = Dispatchers.IO.limitedParallelism(1)
     private val books = app.getSharedPreferences("books", 0)
 
     fun bookmark(view: Reading): Pair<String?, Long> {
@@ -435,35 +422,13 @@ internal class Documents(private val app: Application, private val model: Archiv
     }
 
     fun rememberBook(key: String?, value: Long) {
-        if (key != null) savePosition(books, key) { putLong(key, value) }
-    }
-
-    private val playback by lazy { app.getSharedPreferences("playback", 0) }
-
-    fun track(item: ArchiverModel.Shown, file: File, open: ArchiverModel.OpenArchive?): Pair<String?, Int> {
-        val key = positionKey(item, file, open)
-        return key to (key?.let { playback.getInt(it, 0) } ?: 0)
-    }
-
-    fun rememberTrack(key: String?, duration: Int, position: Int) {
-        val value = playbackPlace(duration, position) ?: return
-        if (key != null) savePosition(playback, key) { putInt(key, value) }
+        if (key != null) Places.save(books, key) { putLong(key, value) }
     }
 
     fun rememberPage(view: ArchiverModel.Document, page: Int) {
         view.page = page
         val key = view.key ?: return
-        savePosition(positions, key) { putInt(key, page) }
-    }
-
-    private fun savePosition(store: android.content.SharedPreferences, key: String, write: android.content.SharedPreferences.Editor.() -> Unit) {
-        model.viewModelScope.launch(queue) {
-            val old = JSONArray(store.getString("order", "[]"))
-            val keys = List(old.length()) { old.getString(it) } - key + key
-            val edit = store.edit().apply(write)
-            keys.dropLast(100).forEach { edit.remove(it) }
-            edit.putString("order", JSONArray(keys.takeLast(100)).toString()).apply()
-        }
+        Places.save(positions, key) { putInt(key, page) }
     }
 
     fun picture(view: ArchiverModel.Document) {

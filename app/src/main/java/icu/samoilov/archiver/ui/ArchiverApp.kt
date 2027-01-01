@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.R
 import icu.samoilov.archiver.Reading
+import icu.samoilov.archiver.Sound
 import icu.samoilov.archiver.Playback
 import icu.samoilov.archiver.handleBack
 
@@ -78,7 +79,11 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
             else -> Screen.Files
         }
         CompositionLocalProvider(LocalBottomHeight provides bottom, LocalKeys provides keys) {
-            Box(Modifier.fillMaxSize().keyboard(model, keys, model.panels.visible(both).size == 2, screen)) {
+            val lists = screen == Screen.Files || screen == Screen.Recent || screen == Screen.Archive || screen == Screen.Hits
+            val sound = lists && (Sound.player?.view?.let { it.folder == null && !it.video } == true || screen == Screen.Recent && Sound.last != null && Sound.player == null)
+            Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth().then(if (sound) Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier)
+                .keyboard(model, keys, model.panels.visible(both).size == 2, screen)) {
                 when {
                     book != null -> key(book) { DocumentEditor(model, book) }
                     model.about -> AboutScreen(model.actions::copy) { model.about = false }
@@ -100,6 +105,8 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
                     else -> Browser(model, host, wide)
                 }
                 TurnButton()
+            }
+            if (sound) SoundBar(model, screen == Screen.Recent)
             }
             model.lighter?.let { LighterDialog(model, it) }
             Draft(model)

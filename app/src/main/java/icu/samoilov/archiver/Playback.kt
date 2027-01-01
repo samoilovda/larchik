@@ -2,18 +2,18 @@ package icu.samoilov.archiver
 
 import android.media.MediaMetadataRetriever
 import androidx.compose.runtime.*
-import androidx.lifecycle.viewModelScope
 import icu.samoilov.archiver.ArchiverModel.Shown
 import icu.samoilov.archiver.engine.Entry
 import icu.samoilov.archiver.engine.ArchiveError
 import icu.samoilov.archiver.engine.PasswordNeeded
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.random.Random
 
-internal class Playback(val items: List<Shown>, start: Int, file: File, override val folder: File?, val video: Boolean) : ArchiverModel.Viewing {
+internal class Playback(items: List<Shown>, start: Int, file: File, override val folder: File?, val video: Boolean) : ArchiverModel.Viewing {
+    var items by mutableStateOf(items); private set
     var at by mutableIntStateOf(start)
     val item get() = items[at]
     var source by mutableStateOf(file)
@@ -23,6 +23,41 @@ internal class Playback(val items: List<Shown>, start: Int, file: File, override
     var changing by mutableStateOf(false)
     val shared = mutableSetOf<File>()
 
+    /** The folder being played, null for what comes from an archive or another app. */
+    var top by mutableStateOf(file.parentFile.takeIf { folder == null }); private set
+    var deep by mutableStateOf(false); private set
+    var repeat by mutableStateOf(Sound.Repeat.Off)
+    private var order by mutableStateOf<List<Int>?>(null)
+    val shuffled get() = order != null
+    /** This item came by itself after the one before. */
+    var auto = false
+    var archive: ArchiverModel.OpenArchive? = null
+    var origin: String? = null
+    /** Takes the next one out of the archive. */
+    var fromArchive: ((Int) -> Unit)? = null
+
+    /** What goes [step] after the one at [from], null at the end. */
+    fun next(from: Int, step: Int): Int? = following(from, step, items.size, order, repeat == Sound.Repeat.All)
+
+    fun shuffle(on: Boolean, random: Random = Random) {
+        // What sounds now is the first, so that all the rest are still ahead.
+        order = if (on) listOf(at) + (items.indices - at).shuffled(random) else null
+    }
+
+    fun move(index: Int, file: File) { position = null; at = index; source = file }
+
+    fun replace(files: List<File>, from: File, deep: Boolean) {
+        val now = item
+        val next = files.map { if (it == source) now else Shown(it) }
+        val index = next.indexOf(now)
+        if (index < 0) return
+        items = next
+        at = index
+        top = from
+        this.deep = deep
+        if (shuffled) shuffle(true)
+    }
+
     fun share(shown: Shown): File? {
         if (shown !== item) return null
         shared += source
@@ -30,8 +65,15 @@ internal class Playback(val items: List<Shown>, start: Int, file: File, override
     }
 }
 
+internal fun following(from: Int, step: Int, count: Int, order: List<Int>?, wrap: Boolean): Int? {
+    if (count == 0) return null
+    val place = (order?.indexOf(from) ?: from) + step
+    val next = if (wrap && count > 1) place.mod(count) else place
+    return if (next in 0 until count) order?.get(next) ?: next else null
+}
+
 // 3GP carries both. In an archive we only find out when we take this entry out.
-private fun video(file: File): Boolean {
+internal fun video(file: File): Boolean {
     if (!file.extension.equals("3gp", true)) return movie(file.name)
     return try {
         MediaMetadataRetriever().use { reader ->
@@ -56,42 +98,44 @@ internal suspend fun playback(item: Shown, file: File, folder: File?, files: Lis
         if (start < 0) Playback(listOf(item), 0, file, folder, video) else Playback(items, start, file, folder, video)
     }
 
+/** A whole folder from its first track, or from [first]. */
+internal suspend fun playback(top: File, deep: Boolean, first: File? = null, position: Int? = null): Playback? = withContext(Dispatchers.IO) {
+    val files = if (deep) soundsBelow(top) else soundsIn(top)
+    val file = first ?: files.firstOrNull() ?: return@withContext null
+    val items = files.ifEmpty { listOf(file) }.map { ensureActive(); Shown(it) }
+    val at = items.indexOfFirst { it.file == file }
+    val view = if (at < 0) Playback(listOf(Shown(file)), 0, file, null, false) else Playback(items, at, file, null, false)
+    if (at >= 0) view.replace(files, top, deep)
+    view.position = position
+    view
+}
+
 internal fun ArchiverModel.skip(view: Playback, step: Int, password: String? = archive?.content?.password) {
     if (viewing !== view || view.changing || busy != null) return
     val current = documents.current()
-    val open = archive
-    val folder = view.folder
+    val open = archive ?: return
+    val folder = view.folder ?: return
     val retry = { key: String -> skip(view, step, key) }
-    suspend fun change() {
+    view.changing = true
+    work(R.string.opening, retry, finish = { view.changing = false; Sound.moved(view) }) {
         var index = view.at
-        while (current()) {
-            index += step
-            val item = view.items.getOrNull(index) ?: return
-            val entry = item.entry
-            val file = if (entry == null) item.file!! else {
-                if (open == null || folder == null) return
-                if (entry.encrypted && password == null) throw PasswordNeeded(false)
-                take(open.content.copy(password = password), entry, folder) ?: throw ArchiveError(words(R.string.no_file))
-            }
+        var left = view.items.size
+        while (current() && left-- > 0) {
+            index = view.next(index, step) ?: return@work
+            val entry = view.items[index].entry ?: return@work
+            if (entry.encrypted && password == null) throw PasswordNeeded(false)
+            val file = take(open.content.copy(password = password), entry, folder) ?: throw ArchiveError(words(R.string.no_file))
             val matches = withContext(Dispatchers.IO) { video(file) == view.video }
-            if (!current()) return
+            if (!current()) return@work
             if (!matches) {
-                if (entry != null) withContext(Dispatchers.IO) { file.delete() }
+                withContext(Dispatchers.IO) { file.delete() }
                 continue
             }
             val previous = view.source
-            view.position = null
-            view.source = file
-            view.at = index
-            if (entry != null && open != null) {
-                active.archive = open.copy(content = open.content.copy(password = password))
-                if (previous !in view.shared) withContext(Dispatchers.IO) { previous.delete() }
-            }
-            return
+            view.move(index, file)
+            active.archive = open.copy(content = open.content.copy(password = password))
+            if (previous !in view.shared) withContext(Dispatchers.IO) { previous.delete() }
+            return@work
         }
     }
-    view.changing = true
-    if (folder == null) viewModelScope.launch {
-        try { change() } finally { view.changing = false }
-    } else work(R.string.opening, retry, finish = { view.changing = false }) { change() }
 }

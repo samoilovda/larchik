@@ -1,5 +1,6 @@
 package icu.samoilov.archiver.ui
 
+import android.os.SystemClock
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.compose.foundation.*
@@ -13,38 +14,62 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import icu.samoilov.archiver.*
 import icu.samoilov.archiver.R
+import kotlinx.coroutines.delay
 import java.text.NumberFormat
 
 @Composable
-internal fun PlayerScreen(model: ArchiverModel, view: Playback, snackbar: @Composable () -> Unit) = key(view.item) {
-    val context = LocalContext.current
+internal fun PlayerScreen(model: ArchiverModel, view: Playback, snackbar: @Composable () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val p = remember { Player(model, view, context, lifecycle) }
+    LaunchedEffect(view, lifecycle) {
+        // After a long pause behind other apps there may be no player any more.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (view.folder != null && view.fromArchive == null && view.item.entry != null) {
+                view.archive = model.archive
+                view.fromArchive = { model.skip(view, it) }
+            }
+            view.origin = model.documents.origins[view.source]
+            Sound.take(view)
+        }
+    }
+    DisposableEffect(view, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && view.video && !Sound.videoBehind && Sound.view === view) Sound.player?.pause()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val p = Sound.player?.takeIf { it.view === view }
+    if (p == null) Surface(Modifier.fillMaxSize(), color = if (view.video) Color.Black else MaterialTheme.colorScheme.surface) {}
+    else key(p) { PlayerScreen(model, view, p, snackbar) }
+}
+
+@Composable
+private fun PlayerScreen(model: ArchiverModel, view: Playback, p: Player, snackbar: @Composable () -> Unit) {
     val keys = LocalKeys.current
     DisposableEffect(p) {
-        p.listen(context)
         keys.player = {
             when (it) {
                 Command.Toggle -> p.toggle()
                 Command.Left -> p.jump(-10)
                 Command.Right -> p.jump(10)
-                Command.Up -> p.skip(-1)
-                Command.Down -> p.skip(1)
+                Command.Up -> Sound.skip(-1)
+                Command.Down -> Sound.skip(1)
                 else -> Unit
             }
         }
-        onDispose { keys.player = null; p.close(context) }
+        onDispose { keys.player = null }
     }
-    LaunchedEffect(p) { p.prepare() }
     val video = view.video && !p.failed
     var bars by remember { mutableStateOf(true) }
     val visible = !video || bars || !p.ready
@@ -100,7 +125,7 @@ private fun Movie(p: Player, toggle: () -> Unit) {
 private fun Album(p: Player) {
     Column(Modifier.fillMaxSize().padding(16.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         p.cover?.let { Image(it, null, Modifier.weight(1f, false).fillMaxWidth().padding(bottom = 12.dp)) }
-        Text(p.title?.takeIf { it.isNotBlank() } ?: p.item.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(p.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         p.artist?.let { Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
@@ -133,14 +158,14 @@ private fun Controls(p: Player, modifier: Modifier) {
             }
             val state = stringResource(if (p.playing) R.string.playing_now else R.string.player_paused)
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
-                IconButton({ p.skip(-1) }, enabled = view.at > 0 && !view.changing) { Icon(Icons.Outlined.SkipPrevious, stringResource(R.string.player_previous)) }
+                IconButton({ Sound.skip(-1) }, enabled = view.next(view.at, -1) != null && !view.changing) { Icon(Icons.Outlined.SkipPrevious, stringResource(R.string.player_previous)) }
                 Tool(Icons.Outlined.Replay10, stringResource(R.string.back_ten)) { p.jump(-10) }
                 FilledIconButton(p::toggle, Modifier.size(56.dp).semantics { stateDescription = state }) {
                     if (p.playing) Icon(Icons.Outlined.Pause, stringResource(R.string.player_pause))
                     else Icon(Icons.Outlined.PlayArrow, stringResource(R.string.player_play))
                 }
                 Tool(Icons.Outlined.Forward30, stringResource(R.string.forward_thirty)) { p.jump(30) }
-                IconButton({ p.skip(1) }, enabled = view.at < view.items.lastIndex && !view.changing) { Icon(Icons.Outlined.SkipNext, stringResource(R.string.player_next)) }
+                IconButton({ Sound.skip(1) }, enabled = view.next(view.at, 1) != null && !view.changing) { Icon(Icons.Outlined.SkipNext, stringResource(R.string.player_next)) }
             }
             val speed = stringResource(R.string.player_speed)
             val format = NumberFormat.getNumberInstance()
@@ -153,6 +178,59 @@ private fun Controls(p: Player, modifier: Modifier) {
                         contentPadding = PaddingValues(horizontal = 6.dp)) { Text(label) }
                 }
             }
+            FlowRow(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.Center) {
+                if (view.video) Tool(Icons.Outlined.Headphones, stringResource(R.string.video_behind), checked = Sound.videoBehind) { Sound.behind(!Sound.videoBehind) }
+                else {
+                    if (view.items.size > 1) Tool(Icons.Outlined.Shuffle, stringResource(R.string.player_shuffle), checked = view.shuffled) { Sound.shuffle() }
+                    val again = stringResource(when (view.repeat) { Sound.Repeat.Off -> R.string.repeat_off; Sound.Repeat.All -> R.string.repeat_all; Sound.Repeat.One -> R.string.repeat_one })
+                    Tool(if (view.repeat == Sound.Repeat.One) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat, again, checked = view.repeat != Sound.Repeat.Off) { Sound.repeat() }
+                    if (view.top != null) Tool(Icons.Outlined.AccountTree, stringResource(R.string.player_deep), checked = view.deep) { Sound.deep() }
+                }
+                Sleep()
+            }
+            if (view.items.size > 1) Text(stringResource(R.string.one_of, view.at + 1, view.items.size), Modifier.padding(bottom = 8.dp),
+                style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun Sleep() {
+    var open by remember { mutableStateOf(false) }
+    val at = Sound.sleepAt
+    val left by produceState(0L, at) { while (at != null) { value = ((at - SystemClock.elapsedRealtime()) / 60_000 + 1).coerceAtLeast(1); delay(1000) } }
+    Box {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tool(Icons.Outlined.Bedtime, stringResource(R.string.sleep_timer), checked = at != null || Sound.sleepAfter) { open = true }
+            if (at != null) Text(stringResource(R.string.minutes, left), style = MaterialTheme.typography.bodySmall)
+        }
+        DropdownMenu(open, { open = false }) {
+            if (at != null || Sound.sleepAfter) DropdownMenuItem({ Text(stringResource(R.string.sleep_off)) }, { open = false; Sound.sleep(null) })
+            for (minutes in listOf(15, 30, 45, 60, 90)) DropdownMenuItem({ Text(stringResource(R.string.minutes, minutes)) }, { open = false; Sound.sleep(minutes) })
+            DropdownMenuItem({ Text(stringResource(R.string.sleep_track)) }, { open = false; Sound.sleep(0) })
+        }
+    }
+}
+
+/** What sounds now stays at hand below the lists. */
+@Composable
+internal fun SoundBar(model: ArchiverModel, home: Boolean) {
+    val p = Sound.player?.takeIf { it.view.folder == null && !it.view.video }
+    val last = Sound.last
+    if (p == null && (last == null || !home)) return
+    val open = stringResource(R.string.open_player)
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(Modifier.fillMaxWidth().clickable(onClickLabel = open) { model.openPlayer(play = false) }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                Text(p?.name ?: last!!.file.nameWithoutExtension, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val below = if (p == null) stringResource(R.string.go_on_from, time(last!!.position)) else p.artist ?: p.view.top?.name.orEmpty()
+                if (below.isNotEmpty()) Text(below, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (p?.playing == true) Tool(Icons.Outlined.Pause, stringResource(R.string.player_pause)) { p.pause() }
+            else Tool(Icons.Outlined.PlayArrow, stringResource(R.string.player_play)) { if (p != null) p.play() else model.openPlayer() }
+            if (p != null) Tool(Icons.Outlined.SkipNext, stringResource(R.string.player_next)) { Sound.skip(1) }
+            Tool(Icons.Outlined.Close, stringResource(R.string.close_player)) { Sound.forget() }
         }
     }
 }

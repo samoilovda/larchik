@@ -6,6 +6,7 @@ private val sounds = setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "w
 private val movies = setOf("mp4", "m4v", "mkv", "webm", "3gp", "mov")
 
 internal fun movie(name: String) = name.substringAfterLast('.', "").lowercase() in movies
+internal fun sounding(name: String) = name.substringAfterLast('.', "").lowercase() in sounds
 internal fun playable(name: String) = movie(name) || name.substringAfterLast('.', "").lowercase() in sounds
 
 internal fun <T> tracks(around: List<T>, current: String, video: Boolean, path: (T) -> String?): List<T> {

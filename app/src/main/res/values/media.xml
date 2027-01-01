@@ -27,4 +27,20 @@
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
     </plurals>
+    <string name="player_channel">Player</string>
+    <string name="player_shuffle">Shuffle</string>
+    <string name="repeat_off">No repeat</string>
+    <string name="repeat_all">Repeat all</string>
+    <string name="repeat_one">Repeat this file</string>
+    <string name="player_deep">With the folders inside</string>
+    <string name="video_behind">Sound goes on when the app is in the background</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_off">Turn the timer off</string>
+    <string name="sleep_track">Until the end of this file</string>
+    <string name="minutes">%1$d min</string>
+    <string name="go_on_from">Continue from %1$s</string>
+    <string name="open_player">Open the player</string>
+    <string name="close_player">Close the player</string>
+    <string name="play_folder">Play the folder</string>
+    <string name="no_sounds">No music or recordings here</string>
 </resources>

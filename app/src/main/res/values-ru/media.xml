@@ -29,4 +29,20 @@
         <item quantity="many">%1$d фото</item>
         <item quantity="other">%1$d фото</item>
     </plurals>
+    <string name="player_channel">Проигрыватель</string>
+    <string name="player_shuffle">Вразброс</string>
+    <string name="repeat_off">Без повтора</string>
+    <string name="repeat_all">Повторять всё</string>
+    <string name="repeat_one">Повторять этот файл</string>
+    <string name="player_deep">Вместе со вложенными папками</string>
+    <string name="video_behind">Звук продолжается, когда приложение свёрнуто</string>
+    <string name="sleep_timer">Таймер сна</string>
+    <string name="sleep_off">Выключить таймер</string>
+    <string name="sleep_track">До конца этого файла</string>
+    <string name="minutes">%1$d мин</string>
+    <string name="go_on_from">Продолжить с %1$s</string>
+    <string name="open_player">Открыть проигрыватель</string>
+    <string name="close_player">Закрыть проигрыватель</string>
+    <string name="play_folder">Слушать папку</string>
+    <string name="no_sounds">Здесь нет музыки и записей</string>
 </resources>

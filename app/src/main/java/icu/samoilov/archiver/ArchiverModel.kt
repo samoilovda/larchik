@@ -294,6 +294,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     init {
         if (!settings.contains("hidden")) settings.edit().putBoolean("hidden", hidden).apply()
         WorkService.onCancel = ::cancel
+        Sound.start(app)
         // A receiving activity can outlive our process. Keep its folder through startup and tidy().
         val old = listOf(opened, received, app.cacheDir.resolve("tar")).flatMap { it.listFiles().orEmpty().toList() }.filterNot(installs::holds)
         val sent = settings.getStringSet("sharedTracks", null).orEmpty()
@@ -308,7 +309,32 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             sweep(left)
         }
     }
-    override fun onCleared() { media.close(); WorkService.onCancel = null; WorkService.stop(app) }
+    /** Shows what sounds now, or goes on with what was listened to last. */
+    internal fun openPlayer(play: Boolean = true) {
+        val now = Sound.view
+        if (now != null) { if (viewing == null && now.folder == null) viewing = now; return }
+        val last = Sound.last ?: return
+        viewModelScope.launch {
+            val view = playback(last.top, last.deep, last.file, last.position) ?: return@launch
+            view.play = play
+            if (viewing == null && Sound.view == null) viewing = view
+        }
+    }
+
+    internal fun playFolder(folder: File) {
+        val same = active.sameList()
+        viewModelScope.launch {
+            val view = playback(folder, true)
+            if (!same() || viewing != null) return@launch
+            if (view == null) message = app.getString(R.string.no_sounds) else viewing = view
+        }
+    }
+
+    override fun onCleared() {
+        // What lies on the phone itself sounds on without the screens, the rest goes with them.
+        Sound.view?.let { if (it.folder != null || it.video) Sound.stop() }
+        media.close(); WorkService.onCancel = null; WorkService.stop(app)
+    }
 
     internal val viewFolder get() = folder.takeIf { archive == null && actions.search == null }
     fun nextView() {
@@ -1062,6 +1088,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val closed = viewing ?: return
         viewing = null
         visiting = null
+        if (closed is Playback && (closed.folder != null || closed.video || !Sound.playing)) Sound.stop(closed)
         if (closed is Pictures && archive == null && result == null && comparison == null)
             selected = visibleSelection(selected, active.search?.info ?: active.page.info, choosing)
         if (closed is Document) viewModelScope.launch { closed.pages.close() }
