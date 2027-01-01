@@ -56,4 +56,12 @@
     <string name="print">Imprimir</string>
     <string name="paint_title">Editar</string>
     <string name="finish_edit">Primero guarda los cambios o sal sin guardar.</string>
+    <string name="stitch">Unir en una imagen</string>
+    <string name="stitched_name">%1$s (unida)</string>
+    <string name="stitch_long">La imagen sería demasiado larga. Elige menos.</string>
+    <plurals name="stitched_apart">
+        <item quantity="one">Unidas. En %1$d lugar no hay nada en común, así que van una debajo de otra.</item>
+        <item quantity="many">Unidas. En %1$d lugares no hay nada en común, así que van una debajo de otra.</item>
+        <item quantity="other">Unidas. En %1$d lugares no hay nada en común, así que van una debajo de otra.</item>
+    </plurals>
 </resources>

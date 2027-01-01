@@ -49,8 +49,8 @@ class TrailTest {
 
     @Test fun keepsFew() {
         var at = home
-        repeat(10) { val next = Spot("$it", it + 1); trail.turn(at, "p$it", next); at = next }
+        repeat(16) { val next = Spot("$it", it + 1); trail.turn(at, "p$it", next); at = next }
         assertEquals(listOf("p0", "p1", "p2", "p3"), gone)
-        assertEquals("p9", trail.under(at))
+        assertEquals("p15", trail.under(at))
     }
 }

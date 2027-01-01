@@ -70,6 +70,7 @@ internal fun MoreScope.DocumentActions(model: ArchiverModel) {
             value = withContext(Dispatchers.Default) { sources.all { ensureActive(); canLighten(it) } }
         } }
         if (allowed) item(R.string.lighter, Icons.Outlined.PhotoSizeSelectSmall) { model.lighter = sources }
+        if (sources.size in 2..STITCHED) item(R.string.stitch, Icons.Outlined.VerticalAlignCenter) { model.stitch(sources.sortedWith(compareBy(Storage.natural) { it.path })) }
         item(R.string.doc_make, Icons.Outlined.PictureAsPdf) { model.documents.scan(sources) }
     } else item(R.string.doc_join, Icons.Outlined.LibraryBooks) { model.documents.open(sources) }
 }

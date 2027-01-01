@@ -55,4 +55,11 @@
     <string name="print">Print</string>
     <string name="paint_title">Edit</string>
     <string name="finish_edit">Save your changes or leave them first.</string>
+    <string name="stitch">Join into one picture</string>
+    <string name="stitched_name">%1$s (joined)</string>
+    <string name="stitch_long">The picture would be too long. Pick fewer.</string>
+    <plurals name="stitched_apart">
+        <item quantity="one">Joined. In %1$d place nothing overlaps, so the pictures stand one under another.</item>
+        <item quantity="other">Joined. In %1$d places nothing overlaps, so the pictures stand one under another.</item>
+    </plurals>
 </resources>

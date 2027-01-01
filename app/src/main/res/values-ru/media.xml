@@ -57,4 +57,13 @@
     <string name="print">Напечатать</string>
     <string name="paint_title">Правка</string>
     <string name="finish_edit">Сначала сохрани правку или выйди из неё.</string>
+    <string name="stitch">Склеить в один снимок</string>
+    <string name="stitched_name">%1$s (склейка)</string>
+    <string name="stitch_long">Получится слишком длинный снимок. Выбери поменьше картинок.</string>
+    <plurals name="stitched_apart">
+        <item quantity="one">Склеено. %1$d стык без общего места: картинки поставлены одна под другой.</item>
+        <item quantity="few">Склеено. %1$d стыка без общего места: там картинки поставлены одна под другой.</item>
+        <item quantity="many">Склеено. %1$d стыков без общего места: там картинки поставлены одна под другой.</item>
+        <item quantity="other">Склеено. %1$d стыка без общего места: там картинки поставлены одна под другой.</item>
+    </plurals>
 </resources>
