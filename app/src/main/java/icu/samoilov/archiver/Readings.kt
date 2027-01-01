@@ -18,6 +18,22 @@ internal suspend fun Table.cells(): Pair<List<List<String>>, IntArray> {
 
 internal fun String.numeric() = length <= 128 && trim().replace(',', '.').toDoubleOrNull() != null
 
+internal suspend fun columnEdges(sample: IntArray, pixels: (Int) -> Int): IntArray {
+    val context = currentCoroutineContext()
+    val edges = IntArray(sample.size + 1)
+    for (i in sample.indices) {
+        context.ensureActive()
+        edges[i + 1] = edges[i] + pixels(sample[i])
+    }
+    return edges
+}
+
+internal fun visibleColumns(edges: IntArray, left: Int, room: Int): IntRange {
+    if (room == 0) return 0 until 0
+    fun at(x: Int) = edges.binarySearch(x).let { if (it >= 0) it else -it - 2 }
+    return at(left)..minOf(edges.size - 2, at(left + room - 1))
+}
+
 internal suspend fun List<Sums.Line>.problemsFirst(): List<Sums.Line> {
     val context = currentCoroutineContext()
     val (good, bad) = partition { context.ensureActive(); it.state == Sums.State.Ok }

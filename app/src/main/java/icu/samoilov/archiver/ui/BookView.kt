@@ -1,6 +1,7 @@
 package icu.samoilov.archiver.ui
 
 import android.content.Context
+import android.graphics.Canvas
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -41,7 +42,8 @@ internal class BookView(context: Context, private val book: Book, private val ou
         settings.apply {
             javaScriptEnabled = false
             blockNetworkLoads = true
-            blockNetworkImage = true
+            // The image filter also blocks our intercepted https URLs.
+            blockNetworkImage = false
             allowFileAccess = false
             allowContentAccess = false
             domStorageEnabled = false
@@ -108,10 +110,8 @@ internal class BookView(context: Context, private val book: Book, private val ou
                 postVisualStateCallback(serial, object : VisualStateCallback() {
                     override fun onComplete(requestId: Long) {
                         if (requestId != serial || !requests.isActive) return
-                        restore?.let { scrollTo(0, (range() * it).roundToInt()) }
-                        restore = null
                         ready = true
-                        position()
+                        invalidate()
                     }
                 })
             }
@@ -169,11 +169,16 @@ internal class BookView(context: Context, private val book: Book, private val ou
 
     private fun range() = (computeVerticalScrollRange() - height).coerceAtLeast(0)
 
-    private fun position() {
+    private fun position(drawn: Boolean = false) {
         if (!ready || height == 0) return
         val limit = range()
+        restore?.let {
+            if (!drawn) return
+            restore = null
+            scrollTo(0, (limit * it).roundToInt())
+        }
         end = scrollY >= limit - 1
-        place = Place(place.part, if (limit == 0) 1f else (scrollY.toFloat() / limit).coerceIn(0f, 1f))
+        place = place.scrolled(scrollY, limit, drawn)
     }
 
     override fun onScrollChanged(x: Int, y: Int, oldX: Int, oldY: Int) {
@@ -181,9 +186,10 @@ internal class BookView(context: Context, private val book: Book, private val ou
         position()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
-        super.onSizeChanged(w, h, oldW, oldH)
-        post { if (requests.isActive) position() }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        // WebView can update the scroll range without scrolling or resizing the view.
+        position(drawn = true)
     }
 
     fun move(command: Command) {

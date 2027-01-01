@@ -75,6 +75,11 @@ internal fun Store.clean(root: Node, base: String, chapters: MutableList<Chapter
         if (tag !in tags) { n.children.forEach(::visit); return }
         if (tag == "link" && (base.isEmpty() || !n["rel"].equals("stylesheet", true) ||
                 mime(resolve(base, n["href"]).orEmpty()) != "text/css")) return
+        val image = if (tag == "img") {
+            val path = resolve(base, n["src"]) ?: return
+            if (mime(path)?.startsWith("image/") != true) return
+            address(path)
+        } else null
         append('<').append(tag)
         fun attr(key: String, value: String) { append(" $key=\"").append(value.escape()).append('"') }
         for ((key, value) in n.attrs) if (key in attributes && value.isNotEmpty()) attr(key, value)
@@ -88,10 +93,7 @@ internal fun Store.clean(root: Node, base: String, chapters: MutableList<Chapter
             if (href != null) attr("href", href)
         }
         if (tag == "link") attr("rel", "stylesheet")
-        if (tag == "img") {
-            val path = resolve(base, n["src"])
-            if (path != null && mime(path)?.startsWith("image/") == true) attr("src", address(path))
-        }
+        if (image != null) attr("src", image)
         if ("style" in n.attrs) declarations(n["style"], base).takeIf { it.isNotEmpty() }?.let { attr("style", it) }
         append('>')
         if (tag !in empty) {
