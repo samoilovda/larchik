@@ -335,7 +335,7 @@ fun Nothing(text: String, modifier: Modifier) = Box(modifier.fillMaxSize().paddi
 
 /** The chest from the icon, where a screen would otherwise be only words. */
 @Composable
-fun Mark() = Icon(painterResource(R.drawable.ic_box), null, Modifier.size(96.dp), MaterialTheme.colorScheme.primary)
+fun Mark() = Icon(painterResource(R.drawable.ic_mark), null, Modifier.size(96.dp), androidx.compose.ui.graphics.Color.Unspecified)
 
 fun size(context: Context, bytes: Long): String = Storage.size(context, bytes)
 /** 1.2 of 3.4 GB */
