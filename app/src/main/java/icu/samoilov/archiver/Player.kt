@@ -3,6 +3,8 @@ package icu.samoilov.archiver
 import android.content.*
 import android.graphics.BitmapFactory
 import android.media.*
+import android.os.Handler
+import android.os.Looper
 import android.view.SurfaceHolder
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
@@ -25,7 +27,7 @@ internal class Player(private val context: Context, val view: Playback) {
         .setContentType(if (view.video) AudioAttributes.CONTENT_TYPE_MOVIE else AudioAttributes.CONTENT_TYPE_MUSIC).build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes)
         .setOnAudioFocusChangeListener {
-            when (it) {
+            if (!leaving) when (it) {
                 AudioManager.AUDIOFOCUS_LOSS -> { interrupted = false; pause() }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (playing) { halt(); interrupted = true }
                 AudioManager.AUDIOFOCUS_GAIN -> if (interrupted) { interrupted = false; play() }
@@ -33,10 +35,13 @@ internal class Player(private val context: Context, val view: Playback) {
         }.build()
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pause()
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && !leaving) pause()
         }
     }
     private var closed = false
+    /** The next one counts already, and this one only fades out. */
+    private var leaving = false
+    private var level = 1f
     private val current get() = !closed && view.item === item
 
     var playing by mutableStateOf(false); private set
@@ -54,6 +59,20 @@ internal class Player(private val context: Context, val view: Playback) {
     init {
         ContextCompat.registerReceiver(context, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
+
+    fun leave() {
+        leaving = true
+        // It has been heard to the end.
+        position = 0
+    }
+
+    fun volume(value: Float) {
+        level = value
+        runCatching { player?.setVolume(value, value) }
+    }
+
+    /** Milliseconds by the clock until the end, null when it is silent. */
+    fun left(): Long? = runCatching { player?.takeIf { it.isPlaying }?.let { ((duration - it.currentPosition) / view.speed).toLong().coerceAtLeast(0) } }.getOrNull()
 
     fun close() {
         if (closed) return
@@ -123,6 +142,7 @@ internal class Player(private val context: Context, val view: Playback) {
                 val p = MediaPlayer()
                 pending = p
                 p.setAudioAttributes(attributes)
+                p.audioSessionId = Sound.tone.session
                 file.inputStream().use { p.setDataSource(it.fd) }
                 mark
             }
@@ -140,6 +160,8 @@ internal class Player(private val context: Context, val view: Playback) {
                     if (missing && player === source && current) fail()
                     missing
                 }
+                p.addOnRoutingChangedListener({ if (player === p && current) Sound.tone.route(p.routedDevice) }, Handler(Looper.getMainLooper()))
+                p.setVolume(level, level)
                 p.setOnVideoSizeChangedListener { source, w, h ->
                     if (player === source && current && w > 0 && h > 0) ratio = w.toFloat() / h
                 }
@@ -194,6 +216,7 @@ internal class Player(private val context: Context, val view: Playback) {
             if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { view.play = false; Sound.changed(); return }
             it.start()
             playing = true
+            Sound.tone.route(it.routedDevice)
             speed(view.speed)
         }
         Sound.changed()
@@ -201,6 +224,7 @@ internal class Player(private val context: Context, val view: Playback) {
 
     /** Stops the sound, but still waits for its turn to go on. */
     private fun halt() {
+        Sound.drop(this)
         view.play = false
         if (!playing) return
         usePlayer {

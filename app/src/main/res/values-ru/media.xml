@@ -66,4 +66,27 @@
         <item quantity="many">Склеено. %1$d стыков без общего места: там картинки поставлены одна под другой.</item>
         <item quantity="other">Склеено. %1$d стыка без общего места: там картинки поставлены одна под другой.</item>
     </plurals>
+    <string name="all_music">Вся музыка</string>
+    <string name="no_music">В папке Music пока нет музыки</string>
+    <string name="queue">Очередь</string>
+    <string name="queue_search">Найти в очереди</string>
+    <string name="tone">Звук</string>
+    <string name="crossfade">Плавный переход</string>
+    <string name="crossfade_off">выключен</string>
+    <string name="crossfade_albums">Альбомы подряд — без перехода</string>
+    <string name="seconds">%1$d с</string>
+    <string name="equalizer">Эквалайзер</string>
+    <string name="output_phone">Динамик телефона</string>
+    <string name="output_wire">Проводные наушники</string>
+    <string name="output_other">Другое устройство</string>
+    <string name="tone_play_first">Включи музыку, чтобы настроить звук устройства, через которое она играет.</string>
+    <string name="tone_missing">Этот телефон не даёт приложению менять звук.</string>
+    <string name="tone_flat">Ровно</string>
+    <string name="tone_bass">Больше баса</string>
+    <string name="tone_voice">Голос</string>
+    <string name="tone_bright">Ярче</string>
+    <string name="hertz">%1$d Гц</string>
+    <string name="kilohertz">%1$d кГц</string>
+    <string name="decibels">%1$s дБ</string>
+    <string name="tone_kept">Настройка запомнится для этого устройства. У других она своя и включится сама.</string>
 </resources>

@@ -20,5 +20,11 @@ internal fun <T> tracks(around: List<T>, current: String, video: Boolean, path: 
 internal fun playbackPlace(duration: Int, position: Int): Int? =
     if (duration <= 600_000) null else if (position in 0 until duration) position else 0
 
+/** How long two tracks sound together: a short one is not to drown in it. */
+internal fun overlap(seconds: Int, duration: Int) = minOf(seconds * 1000, duration / 3)
+
+/** One after another in an album they were recorded to go on without a break. */
+internal fun album(from: File, to: File, top: File?, shuffled: Boolean) = !shuffled && from.parentFile == to.parentFile && from.parentFile != top
+
 internal fun seekPosition(position: Int, seconds: Int, duration: Int) =
     (position + seconds * 1000L).coerceIn(0, duration.toLong()).toInt()

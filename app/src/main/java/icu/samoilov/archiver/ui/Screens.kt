@@ -76,6 +76,7 @@ internal fun RecentTop(model: ArchiverModel, wide: Boolean, both: Boolean) {
         Tool(Icons.Outlined.Search, stringResource(R.string.inside_archives), act = model::searchInside)
     } else {
         val tools: @Composable RowScope.() -> Unit = {
+            Tool(Icons.Outlined.MusicNote, stringResource(R.string.all_music)) { model.showing.playMusic() }
             ViewButton(model)
             if (wide) PanelButton(model)
             Tool(Icons.Outlined.Info, stringResource(R.string.about)) { model.about = true }
@@ -149,14 +150,14 @@ internal fun RecentList(model: ArchiverModel, panel: Panel, modifier: Modifier) 
             val paths = remember(recent) { recent.map { it.file.path } }
             val list = keyList(model, panel, "", state, paths, { positions.position(it) + 1 + if (shelf) 1 else 0 }) { model.showing.openRecent(recent[it].file) }
             LazyColumn(modifier.fillMaxSize(), state) {
-                if (shelf) item("shelf") { ShelfRow(model) }
+                if (shelf) item("shelf", "shelf") { ShelfRow(model) }
                 item {
                     Text(stringResource(R.string.recent_archives), Modifier.padding(16.dp, 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                     if (detailed) Summary(stringResource(R.string.sum_archives, recent.size) + " · " + size(context, recent.sumOf { it.size }))
                 }
                 for ((age, found) in groups) {
-                    item(age) { Text(stringResource(when (age) { Storage.Age.Today -> R.string.today; Storage.Age.Week -> R.string.this_week; Storage.Age.Earlier -> R.string.earlier }), Modifier.padding(16.dp, 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
-                    items(found, key = { it.file.path }) { item ->
+                    item(age, "age") { Text(stringResource(when (age) { Storage.Age.Today -> R.string.today; Storage.Age.Week -> R.string.this_week; Storage.Age.Earlier -> R.string.earlier }), Modifier.padding(16.dp, 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+                    items(found, key = { it.file.path }, contentType = { 0 }) { item ->
                         val (file, added) = item
                         val from = if (detailed) exactDate(added) + " · " + place(file.parentFile!!) else file.parentFile?.name.orEmpty() + " · " + date(context, added)
                         FileRow(file.name, false, from, size = if (detailed) exactSize(item.size) else size(context, item.size), detailed = detailed,
@@ -204,7 +205,7 @@ internal fun InsideScreen(model: ArchiverModel, search: Inside, snackbar: @Compo
         LazyColumn(Modifier.fillMaxSize(), state) {
             for (group in groups) if (group.problem == null) {
                 item { Summary(group.file.name + " · " + stringResource(R.string.found, group.paths.size)) }
-                items(group.paths, key = { "${group.file}\u0000$it" }) { path ->
+                items(group.paths, key = { "${group.file}\u0000$it" }, contentType = { 0 }) { path ->
                     FileRow(path.substringAfterLast('/'), false, path.substringBeforeLast('/', ""), modifier = Modifier.row(list, model, "${group.file}\u0000$path")) { model.openHit(group, path) }
                 }
             }
@@ -444,7 +445,7 @@ internal fun ArchiveList(model: ArchiverModel, panel: Panel, rows: ArchiveRows, 
         val paths = remember(shown) { paths(shown.size) { shown[it].path } }
         val list = keyList(model, panel, display.open.listKey, state, paths) { model.showing.openEntry(shown[it], shown) }
         LazyColumn(with(drag) { Modifier.fillMaxSize().track(state) }, state) {
-            items(shown, key = { it.path }) { entry ->
+            items(shown, key = { it.path }, contentType = { 0 }) { entry ->
                 val inside = totals?.get(entry.path)
                 val bytes = if (entry.isFolder) inside?.size else entry.size
                 FileRow(

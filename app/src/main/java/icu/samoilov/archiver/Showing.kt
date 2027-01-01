@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import android.os.Environment
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -76,6 +77,21 @@ internal class Showing(private val app: Application, private val model: Archiver
             val view = playback(last.top, last.deep, last.file, last.position) ?: return@launch
             view.play = play
             if (model.viewing == null && Sound.view == null) model.viewing = view
+        }
+    }
+
+    /** The folder for music with all its folders, at random, from where it was left. */
+    internal fun playMusic() {
+        val music = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+        if (Sound.view?.let { it.top == music && it.deep } == true) { openPlayer(); return }
+        val last = Sound.last?.takeIf { it.top == music && it.deep }
+        model.viewModelScope.launch {
+            val view = if (last != null) playback(music, true, last.file, last.position) else playback(music, true)
+            if (model.viewing != null) return@launch
+            if (view == null) { model.message = app.getString(R.string.no_music); return@launch }
+            if (last == null) { val at = view.items.indices.random(); view.items[at].file?.let { view.move(at, it) } }
+            Sound.endless()
+            model.viewing = view
         }
     }
 

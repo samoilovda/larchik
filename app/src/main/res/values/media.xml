@@ -62,4 +62,27 @@
         <item quantity="one">Joined. In %1$d place nothing overlaps, so the pictures stand one under another.</item>
         <item quantity="other">Joined. In %1$d places nothing overlaps, so the pictures stand one under another.</item>
     </plurals>
+    <string name="all_music">All music</string>
+    <string name="no_music">The Music folder is still empty</string>
+    <string name="queue">Queue</string>
+    <string name="queue_search">Search the queue</string>
+    <string name="tone">Sound</string>
+    <string name="crossfade">Crossfade</string>
+    <string name="crossfade_off">off</string>
+    <string name="crossfade_albums">No crossfade inside an album played in order</string>
+    <string name="seconds">%1$d s</string>
+    <string name="equalizer">Equalizer</string>
+    <string name="output_phone">Phone speaker</string>
+    <string name="output_wire">Wired headphones</string>
+    <string name="output_other">Another device</string>
+    <string name="tone_play_first">Start the music to set up the sound of the device it plays on.</string>
+    <string name="tone_missing">This phone does not let apps change the sound.</string>
+    <string name="tone_flat">Flat</string>
+    <string name="tone_bass">More bass</string>
+    <string name="tone_voice">Voice</string>
+    <string name="tone_bright">Brighter</string>
+    <string name="hertz">%1$d Hz</string>
+    <string name="kilohertz">%1$d kHz</string>
+    <string name="decibels">%1$s dB</string>
+    <string name="tone_kept">The setting is kept for this device. Others have their own, and it turns on by itself.</string>
 </resources>

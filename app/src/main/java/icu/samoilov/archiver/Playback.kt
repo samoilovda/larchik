@@ -44,6 +44,18 @@ internal class Playback(items: List<Shown>, start: Int, file: File, override val
         order = if (on) listOf(at) + (items.indices - at).shuffled(random) else null
     }
 
+    /** Chosen by hand: it goes right after what sounds now, and nothing is left out because of it. */
+    fun pick(index: Int) {
+        val now = order ?: return
+        if (index == at) return
+        val rest = now - index
+        val place = rest.indexOf(at) + 1
+        order = rest.take(place) + index + rest.drop(place)
+    }
+
+    /** How many have sounded with this one, in the order they go. */
+    val place get() = order?.indexOf(at) ?: at
+
     fun move(index: Int, file: File) { position = null; at = index; source = file }
 
     fun replace(files: List<File>, from: File, deep: Boolean) {

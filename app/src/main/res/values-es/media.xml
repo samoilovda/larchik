@@ -64,4 +64,27 @@
         <item quantity="many">Unidas. En %1$d lugares no hay nada en común, así que van una debajo de otra.</item>
         <item quantity="other">Unidas. En %1$d lugares no hay nada en común, así que van una debajo de otra.</item>
     </plurals>
+    <string name="all_music">Toda la música</string>
+    <string name="no_music">La carpeta Music todavía está vacía</string>
+    <string name="queue">Cola</string>
+    <string name="queue_search">Buscar en la cola</string>
+    <string name="tone">Sonido</string>
+    <string name="crossfade">Transición suave</string>
+    <string name="crossfade_off">desactivada</string>
+    <string name="crossfade_albums">Sin transición dentro de un álbum seguido</string>
+    <string name="seconds">%1$d s</string>
+    <string name="equalizer">Ecualizador</string>
+    <string name="output_phone">Altavoz del teléfono</string>
+    <string name="output_wire">Auriculares con cable</string>
+    <string name="output_other">Otro dispositivo</string>
+    <string name="tone_play_first">Pon música para ajustar el sonido del dispositivo por el que suena.</string>
+    <string name="tone_missing">Este teléfono no permite a las aplicaciones cambiar el sonido.</string>
+    <string name="tone_flat">Plano</string>
+    <string name="tone_bass">Más graves</string>
+    <string name="tone_voice">Voz</string>
+    <string name="tone_bright">Más brillo</string>
+    <string name="hertz">%1$d Hz</string>
+    <string name="kilohertz">%1$d kHz</string>
+    <string name="decibels">%1$s dB</string>
+    <string name="tone_kept">El ajuste se guarda para este dispositivo. Los demás tienen el suyo y se activa solo.</string>
 </resources>

@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import android.media.AudioDeviceInfo
 import android.view.KeyEvent.*
 import icu.samoilov.archiver.ui.Command.*
 import icu.samoilov.archiver.ui.Screen
@@ -126,5 +127,63 @@ class QueueTest {
         assertEquals("log.1.txt", viewName("log.1", "text/x-log"))
         assertEquals("a.7z", viewName("a.7z", "text/plain"))
         assertEquals("thing.bin", viewName("thing.bin", "application/octet-stream"))
+    }
+
+    private fun queue(count: Int): Playback {
+        val files = List(count) { File("Music/$it.mp3") }
+        return Playback(files.map { Shown(it) }, 0, files[0], null, false)
+    }
+
+    @Test fun theChosenOneGoesNextAndNothingIsLost() {
+        val view = queue(8)
+        view.shuffle(true, kotlin.random.Random(1))
+        val before = generateSequence(0) { view.next(it, 1) }.toList()
+        val chosen = before[5]
+        view.pick(chosen)
+        assertEquals(chosen, view.next(view.at, 1))
+        view.move(chosen, view.items[chosen].file!!)
+        assertEquals(1, view.place)
+        assertEquals(before - chosen, generateSequence(0) { view.next(it, 1) }.toList() - chosen)
+        // One that has sounded already comes again, and the way on is the same.
+        val next = view.next(view.at, 1)
+        view.pick(0)
+        view.move(0, view.items[0].file!!)
+        assertEquals(next, view.next(view.at, 1))
+    }
+
+    @Test fun twoTracksOverlapOnlyWhereItFits() {
+        assertEquals(5000, overlap(5, 200_000))
+        assertEquals(3000, overlap(12, 9_000))
+        val top = File("Music")
+        assertTrue(album(File("Music/A/1.mp3"), File("Music/A/2.mp3"), top, false))
+        assertFalse(album(File("Music/A/1.mp3"), File("Music/A/2.mp3"), top, true))
+        assertFalse(album(File("Music/A/2.mp3"), File("Music/B/1.mp3"), top, false))
+        assertFalse(album(File("Music/1.mp3"), File("Music/2.mp3"), top, false))
+    }
+
+    @Test fun curveIsKeptAndChangesEvenly() {
+        val curve = Curve(true, Curve.BASS)
+        assertEquals(curve, Curve.of(curve.text()))
+        for (bad in listOf(null, "", "1;3", "1;NaN;0;0;0;0;0;0;0;0;0", "x;;;")) assertEquals(Curve(), Curve.of(bad))
+        assertEquals(12f, Curve.of("1;99;0;0;0;0;0;0;0;0;0").gains[0])
+        assertEquals(6f, curve.at(20f)); assertEquals(0f, curve.at(20000f)); assertEquals(3f, curve.at(177f), .05f)
+        assertEquals(-6f, curve.headroom); assertEquals(0f, Curve(true, List(10) { -3f }).headroom, 0f)
+        assertTrue(Tone.centre(0) < 21 && Tone.centre(Tone.BANDS - 1) in 15_000f..17_000f)
+        assertTrue((0 until Tone.BANDS).all { Tone.edge(it) > Tone.centre(it) && (it == 0 || Tone.edge(it - 1) < Tone.centre(it)) })
+    }
+
+    @Test fun everyDeviceHasItsOwnCurve() {
+        fun key(type: Int, name: String, address: String = "") = Output.of(type, name, address).key
+        assertEquals(key(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "x"), key(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE, "y"))
+        assertNotEquals(key(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "Speaker", "1"), key(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "Speaker", "2"))
+        assertNotEquals(key(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "Speaker"), key(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "Speaker"))
+    }
+
+    @Test fun queueIsFoundByAnyOfItsWords() {
+        val tag = Tag("One More Time", "Daft Punk", "Discovery", 321_000)
+        assertEquals("Daft Punk — One More Time", heading("01.mp3", tag))
+        assertEquals("01", heading("01.mp3", null))
+        assertTrue(matches("time daft", "01.mp3", tag)); assertTrue(matches("discov", "01.mp3", tag)); assertFalse(matches("daft moon", "01.mp3", tag))
+        assertTrue(matches("01", "01.mp3", null))
     }
 }

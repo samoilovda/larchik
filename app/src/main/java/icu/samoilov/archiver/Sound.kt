@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -17,6 +19,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -28,6 +31,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** For what must be finished when the screens are gone already. */
 internal val process = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -45,6 +51,11 @@ internal object Sound {
     var sleepAfter by mutableStateOf(false); private set
     var videoBehind by mutableStateOf(true); private set
 
+    /** Seconds for which the end of a track and the beginning of the next one sound together. */
+    var fade by mutableIntStateOf(0); private set
+    var albums by mutableStateOf(true); private set
+    val tone by lazy { Tone(app.getSystemService(AudioManager::class.java), settings) }
+
     val view get() = player?.view
     val playing get() = player?.playing == true
 
@@ -57,11 +68,19 @@ internal object Sound {
     private var idle: Job? = null
     private var heard = 0L
     private var failures = 0
+    /** Goes silent while [player] is getting louder. */
+    private var tail: Player? = null
+    private var blend: Job? = null
+    /** The one whose end has been met with the next one already. */
+    private var crossed: Player? = null
+    private var crossing = false
 
     fun start(context: Context) {
         if (::app.isInitialized) return
         app = context.applicationContext
         videoBehind = settings.getBoolean("videoBehind", true)
+        fade = settings.getInt("fade", 0).coerceIn(0, LONGEST)
+        albums = settings.getBoolean("albums", true)
         val file = settings.getString("file", null)?.let(::File) ?: return
         val top = settings.getString("top", null)?.let(::File) ?: return
         val found = Last(file, top, settings.getBoolean("deep", false), settings.getInt("position", 0))
@@ -81,19 +100,75 @@ internal object Sound {
 
     private fun load(view: Playback) {
         job?.cancel()
-        player?.close()
+        val old = player
+        val cross = crossing && view.play && old?.playing == true
+        crossing = false
         val next = Player(app, view)
         player = next
+        if (cross) blend(old, next) else { drop(); old?.close() }
         job = process.launch { next.prepare() }
         changed()
+    }
+
+    private fun blend(old: Player, next: Player) {
+        drop()
+        tail = old
+        old.leave()
+        next.volume(0f)
+        blend = process.launch {
+            try {
+                while (player === next && !next.playing && !next.failed && old.left() != null) delay(20)
+                val length = minOf(fade * 1000L, old.left() ?: 0)
+                val start = SystemClock.elapsedRealtime()
+                while (player === next && old.left() != null) {
+                    val part = (SystemClock.elapsedRealtime() - start).toFloat() / length.coerceAtLeast(1)
+                    if (part >= 1) break
+                    // Together they stay as loud as one.
+                    old.volume(cos(part * PI / 2).toFloat())
+                    next.volume(sin(part * PI / 2).toFloat())
+                    delay(30)
+                }
+            } finally {
+                next.volume(1f)
+                if (tail === old) tail = null
+                old.close()
+            }
+        }
+    }
+
+    /** The track on its way out is silenced at once. */
+    fun drop(by: Player? = player) {
+        if (by !== player) return
+        blend?.cancel()
+        blend = null
+    }
+
+    fun guess() = tone.guess(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+
+    /** All the music from now on comes at random and does not end. */
+    fun endless() = settings.edit().putBoolean("shuffle", true).apply {
+        if (settings.getString("repeat", null) in listOf(null, Repeat.Off.name)) putString("repeat", Repeat.All.name)
+    }.apply()
+
+    fun fade(seconds: Int) {
+        fade = seconds.coerceIn(0, LONGEST)
+        settings.edit().putInt("fade", fade).apply()
+    }
+
+    fun albums(whole: Boolean) {
+        albums = whole
+        settings.edit().putBoolean("albums", whole).apply()
     }
 
     fun stop(only: Playback? = null) {
         val old = player ?: return
         if (only != null && old.view !== only) return
         save()
+        drop()
+        crossing = false
         player = null
         old.close()
+        tone.release()
         job?.cancel()
         idle?.cancel()
         sleep(null)
@@ -164,13 +239,24 @@ internal object Sound {
         }
     }
 
-    fun skip(step: Int, ended: Boolean = false) {
+    /** One of the queue, chosen by hand. */
+    fun go(index: Int) {
+        val view = view ?: return
+        if (view.changing || view.fromArchive != null || index !in view.items.indices) return
+        if (index == view.at) { player?.play(); return }
+        view.pick(index)
+        failures = 0
+        player?.pause()
+        start(view, index, 1, false)
+    }
+
+    fun skip(step: Int, ended: Boolean = false, cross: Boolean = false) {
         val view = view ?: return
         if (view.changing) return
         val leave = player
         val index = view.next(view.at, step) ?: return
         if (!ended) failures = 0
-        leave?.pause()
+        if (!cross) leave?.pause()
         view.play = true
         view.auto = ended
         view.fromArchive?.let {
@@ -179,6 +265,13 @@ internal object Sound {
             if (ended) changed() else leave?.play()
             return
         }
+        crossing = cross
+        start(view, index, step, ended)
+    }
+
+    private fun start(view: Playback, index: Int, step: Int, ended: Boolean) {
+        view.play = true
+        view.auto = ended
         view.changing = true
         changed()
         process.launch {
@@ -208,6 +301,8 @@ internal object Sound {
         if (player !== p) return
         failures = 0
         val view = p.view
+        // The next one is on its way already, only not in time.
+        if (crossing) { view.play = true; return }
         if (sleepAfter) { sleepAfter = false; rest(); return }
         if (view.video) { rest(); return }
         if (view.repeat == Repeat.One || view.repeat == Repeat.All && view.items.size == 1) { p.again(); return }
@@ -228,6 +323,20 @@ internal object Sound {
         if (player !== p) return
         heard += ms
         if (heard % 10_000 < ms) save()
+        cross(p)
+    }
+
+    /** Near its end the track meets the next one. */
+    private fun cross(p: Player) {
+        val view = p.view
+        if (fade == 0 || crossed === p || tail != null || view.changing || sleepAfter || view.video || view.top == null || view.repeat == Repeat.One) return
+        val left = p.left() ?: return
+        // Opening the next one takes a moment too.
+        if (left > overlap(fade, p.duration) / view.speed + 400) return
+        val next = view.next(view.at, 1)?.takeIf { it != view.at } ?: return
+        crossed = p
+        if (albums && album(view.source, view.items[next].file ?: return, view.top, view.shuffled)) return
+        skip(1, ended = true, cross = true)
     }
 
     /** A minute of listening is worth coming back to, a second of trying what it is is not. */
@@ -322,6 +431,8 @@ internal object Sound {
     private const val PREVIOUS = "previous"
     private const val CLOSE = "close"
     private const val CHANNEL = "player"
+    /** Seconds. */
+    const val LONGEST = 12
     private const val IDLE = 30 * 60_000L
 }
 
