@@ -72,4 +72,8 @@
     <string name="link_skipped">Omitidos, enlaces o ilegibles: %1$d.</string>
     <string name="link_renew">Crear una clave nueva</string>
     <string name="link_pin">%1$s pide un PIN y Larchik no puede introducirlo. Desactiva el PIN en LocalSend en ese dispositivo.</string>
+    <string name="link_pair_asked">«%1$s» pide vincularse</string>
+    <string name="link_pair_stranger">Lo inició el otro dispositivo. Si no fuiste tú, toca «No».</string>
+    <string name="link_first_title">¿Enviar a «%1$s»?</string>
+    <string name="link_first_text">Es un dispositivo nuevo y el nombre se puede inventar. El código en su pantalla debe ser este:</string>
 </resources>

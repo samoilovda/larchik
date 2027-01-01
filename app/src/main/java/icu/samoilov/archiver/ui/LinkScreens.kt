@@ -215,7 +215,11 @@ internal fun LinkDock(model: ArchiverModel, modifier: Modifier) {
                 ) {
                     Row(Modifier.heightIn(min = 64.dp).widthIn(min = 112.dp, max = 220.dp).padding(14.dp, 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                         Icon(icon(peer), null, tint = MaterialTheme.colorScheme.primary)
-                        Text(peer.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Column {
+                            Text(peer.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (peer.trust == Near.Trust.New) Hint(stringResource(R.string.link_new))
+                            else if (peer.trust == Near.Trust.Open) Text(stringResource(R.string.link_open), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
@@ -227,37 +231,56 @@ internal fun LinkDock(model: ArchiverModel, modifier: Modifier) {
 @Composable
 internal fun LinkDialogs(model: ArchiverModel) {
     val link = model.link
-    link.near.pairing?.let { pairing ->
-        AlertDialog(
-            onDismissRequest = {}, title = { Text(stringResource(R.string.link_pair_title, pairing.name)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                    val spoken = pairing.digits.toList().joinToString(" ")
-                    Text(pairing.digits.chunked(3).joinToString(" "), Modifier.semantics { contentDescription = spoken }, style = MaterialTheme.typography.displaySmall)
-                    Text(stringResource(if (pairing.said) R.string.link_pair_wait else R.string.link_pair_text))
-                }
-            },
-            confirmButton = { if (!pairing.said) TextButton({ link.match(true) }) { Text(stringResource(R.string.link_match)) } },
-            dismissButton = { TextButton({ link.match(false) }) { Text(stringResource(if (pairing.said) R.string.cancel else R.string.link_no_match)) } },
-        )
+    link.failed?.let { text ->
+        AlertDialog(onDismissRequest = {}, text = { Text(text) }, confirmButton = { TextButton({ link.failed = null }) { Text(stringResource(R.string.ok)) } })
         return
     }
+    link.near.pairing?.let { pairing -> key(pairing.peer, pairing.digits) { Pairing(pairing, link::match) }; return }
     link.near.offers.firstOrNull { it.asks }?.let { key(it.id) { Asked(it) { yes -> link.answer(it, yes) } }; return }
     link.plain?.let { (peer, files) ->
+        val open = peer.trust == Near.Trust.Open
         AlertDialog(
-            onDismissRequest = { link.plain = null }, title = { Text(stringResource(R.string.link_plain_title)) }, text = { Text(stringResource(R.string.link_plain_text, peer.name)) },
+            onDismissRequest = { link.plain = null }, title = { Text(if (open) stringResource(R.string.link_plain_title) else stringResource(R.string.link_first_title, peer.name)) },
+            text = {
+                if (open) Text(stringResource(R.string.link_plain_text, peer.name))
+                else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(stringResource(R.string.link_first_text)); Code(peer.code) }
+            },
             confirmButton = { TextButton({ link.send(peer, files, sure = true) }) { Text(stringResource(R.string.link_send)) } },
             dismissButton = { TextButton({ link.plain = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
 
+/** What comes by itself may come right under a finger that was about to tap something else. */
+@Composable
+private fun settled(): Boolean {
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(800); ready = true }
+    return ready
+}
+
+@Composable
+private fun Pairing(pairing: Near.Pairing, match: (Boolean) -> Unit) {
+    val ready = settled()
+    AlertDialog(
+        onDismissRequest = {}, title = { Text(stringResource(if (pairing.here) R.string.link_pair_title else R.string.link_pair_asked, pairing.name)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+                val spoken = pairing.digits.toList().joinToString(" ")
+                Text(pairing.digits.chunked(3).joinToString(" "), Modifier.semantics { contentDescription = spoken }, style = MaterialTheme.typography.displaySmall)
+                Text(stringResource(if (pairing.said) R.string.link_pair_wait else R.string.link_pair_text))
+                if (!pairing.here && !pairing.said) Text(stringResource(R.string.link_pair_stranger))
+            }
+        },
+        confirmButton = { if (!pairing.said) TextButton({ match(true) }, enabled = ready) { Text(stringResource(R.string.link_match)) } },
+        dismissButton = { TextButton({ match(false) }, enabled = ready) { Text(stringResource(if (pairing.said) R.string.cancel else R.string.link_no_match)) } },
+    )
+}
+
 @Composable
 private fun Asked(offer: Near.Offer, answer: (Boolean) -> Unit) {
     val context = LocalContext.current
-    // The question comes by itself, maybe right under a finger that was about to tap something else.
-    var ready by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(800); ready = true }
+    val ready = settled()
     AlertDialog(
         onDismissRequest = {}, title = { Text(stringResource(R.string.link_wants, offer.name), Modifier.semantics { liveRegion = LiveRegionMode.Assertive; heading() }) },
         text = {

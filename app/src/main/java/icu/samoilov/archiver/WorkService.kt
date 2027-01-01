@@ -19,7 +19,8 @@ class WorkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == CANCEL) { onCancel?.invoke(); return START_NOT_STICKY }
-        title = intent?.getStringExtra("title").orEmpty()
+        // The job this was started for may be over, and files on their way have given the title since.
+        title = (if (working) null else beside) ?: intent?.getStringExtra("title").orEmpty()
         startForeground(ID, notification(this, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         running = true
         // The job may have ended before Android got round to starting the service.
@@ -83,7 +84,10 @@ class WorkService : Service() {
         @Volatile private var shown = -1
         var onCancel: (() -> Unit)? = null
 
+        /** The one work of the app, for which [start] and [stop] are called. */
+        private var working = false
         fun start(context: Context, title: String) {
+            if (title != beside) working = true
             wanted = true
             shown = 0
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -102,11 +106,12 @@ class WorkService : Service() {
             val before = beside
             beside = title
             if (title != null && !wanted) start(context, title)
-            else if (title == null && before != null && this.title == before) stop(context)
+            else if (title == null && before != null && !working) stop(context)
         }
 
         fun stop(context: Context) {
             // The service stays as it is, and Android would not let a hidden app start it again.
+            working = false
             beside?.let { title = it; shown = -1; if (running) progress(context, 0) else start(context, it); return }
             wanted = false
             // Stopped between startForegroundService and startForeground, it would crash the app: then it stops itself.

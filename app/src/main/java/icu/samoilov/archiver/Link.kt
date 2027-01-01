@@ -35,8 +35,11 @@ internal data class Near(
     data class Entry(val number: Int, val bytes: Long, val name: String)
     /** @property name of the other device: it may be gone from the list before the parcel ends */
     data class Parcel(val id: String, val out: Boolean, val peer: String, val name: String, val count: Int, val bytes: Long, val done: Long = 0, val waits: Boolean = false)
-    /** @property said this side has answered, and waits for the other */
-    data class Pairing(val peer: String, val name: String, val digits: String, val said: Boolean = false)
+    /**
+     * @property here it was begun on this phone, and not by the other one
+     * @property said this side has answered, and waits for the other
+     */
+    data class Pairing(val peer: String, val name: String, val digits: String, val here: Boolean = false, val said: Boolean = false)
 
     /** What is worth telling once. */
     sealed interface News {
@@ -71,11 +74,12 @@ internal data class Near(
         "unpaired" -> copy(known = known.filter { it.id != f[1] }) to null
         "skipped" -> this to News.Skipped(f[2].toInt())
         "gone" -> copy(peers = peers.filter { it.id != f[1] }) to null
-        "offer" -> copy(offers = offers + Offer(f[1], f[2], f[3], f[4], when (f[5]) { "paired" -> Proof.Paired; "met" -> Proof.Met; "shown" -> Proof.Shown; else -> Proof.None }, f[6].toInt(), f[7].toLong())) to null
-        "file" -> copy(offers = offers.map { if (it.id == f[1]) it.copy(files = it.files + Entry(f[2].toInt(), f[3].toLong(), f[4])) else it }) to null
-        "asks" -> copy(offers = offers.map { if (it.id == f[1]) it.copy(asks = true) else it }) to null
+        "offer" -> copy(offers = offers + Offer(f[1], f[2], f[3], f[4], when (f[5]) { "paired" -> Proof.Paired; "met" -> Proof.Met; "shown" -> Proof.Shown; else -> Proof.None }, f[6].toInt(), f[7].toLong(), ArrayList())) to null
+        // There may be thousands. Until all are here nobody looks at the list, so it grows in place.
+        "file" -> { (offers.find { it.id == f[1] && !it.asks }?.files as? ArrayList)?.add(Entry(f[2].toInt(), f[3].toLong(), f[4])); this to null }
+        "asks" -> copy(offers = offers.map { if (it.id == f[1]) it.copy(files = it.files.toList(), asks = true) else it }) to null
         "withdrawn" -> copy(offers = offers.filter { it.id != f[1] }) to null
-        "began" -> Parcel(f[1], f[2] == "out", f[3], name(f[3]), f[4].toInt(), f[5].toLong()).let { copy(parcels = parcels.filter { p -> p.id != it.id } + it, offers = offers.filter { o -> o.id != it.id }) to null }
+        "began" -> Parcel(f[1], f[2] == "out", f[3], offers.find { it.id == f[1] }?.name ?: name(f[3]), f[4].toInt(), f[5].toLong()).let { copy(parcels = parcels.filter { p -> p.id != it.id } + it, offers = offers.filter { o -> o.id != it.id }) to null }
         "waits" -> parcel(f[1]) { it.copy(waits = true) } to null
         "at" -> parcel(f[1]) { it.copy(waits = false, done = f[2].toLong()) } to null
         "kept" -> this to News.Kept(f[2])
@@ -84,7 +88,7 @@ internal data class Near(
             val parcel = parcels.find { it.id == f[1] } ?: offers.find { it.id == f[1] }?.let { Parcel(it.id, false, it.peer, it.name, it.count, it.bytes) }
             copy(parcels = parcels.filter { it.id != f[1] }, offers = offers.filter { it.id != f[1] }) to parcel?.let { News.End(it, f[2], f[3].toInt(), f[4].toInt(), f.getOrElse(5) { "" }) }
         }
-        "code" -> copy(pairing = Pairing(f[1], name(f[1]), f[2])) to null
+        "code" -> copy(pairing = Pairing(f[1], name(f[1]), f[2], f.getOrNull(3) == "here")) to null
         "paired" -> copy(pairing = pairing?.takeIf { it.peer != f[1] }, known = known.filter { it.id != f[1] } + Known(f[1], name(f[1]), peers.find { it.id == f[1] }?.code.orEmpty())) to News.Paired(name(f[1]))
         "unmatched" -> copy(pairing = pairing?.takeIf { it.peer != f[1] }) to News.Unmatched(name(f[1]), f.getOrElse(2) { "" })
         "scanned" -> this to News.Scanned(f[1].toInt())
@@ -106,7 +110,9 @@ internal class Link(private val app: Application, private val model: ArchiverMod
     var near by mutableStateOf(Near()); private set
     /** Files in the hand, held over the devices at the bottom. */
     var held by mutableStateOf<Transfer?>(null)
-    /** A device without encryption is asked about first. */
+    /** A pairing that failed. It has to be read before the next one may ask: otherwise other digits could slip under the finger. */
+    var failed by mutableStateOf<String?>(null)
+    /** A device without encryption, or a stranger files were dropped on, is asked about first. */
     var plain by mutableStateOf<kotlin.Pair<Near.Peer, List<File>>?>(null)
     val folder: File get() = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).resolve("Larchik")
 
@@ -210,7 +216,7 @@ internal class Link(private val app: Application, private val model: ArchiverMod
             is Near.News.Kept -> model.media.added(File(news.path))
             is Near.News.End -> { model.message = describe(news) + if (skipped > 0) " " + app.getString(R.string.link_skipped, skipped) else ""; skipped = 0; if (!news.parcel.out && news.done > 0) model.changed() }
             is Near.News.Paired -> model.message = app.getString(R.string.link_paired, news.name)
-            is Near.News.Unmatched -> model.message = app.getString(R.string.link_unmatched, news.name)
+            is Near.News.Unmatched -> failed = app.getString(R.string.link_unmatched, news.name)
             is Near.News.Skipped -> skipped = news.count
             is Near.News.Scanned -> if (asked) { asked = false; if (news.found == 0) model.message = app.getString(R.string.link_scan_none) }
             is Near.News.Trouble -> model.message = when (news.what) {
@@ -248,10 +254,13 @@ internal class Link(private val app: Application, private val model: ArchiverMod
 
     fun show(files: List<File>) { model.tools.show(LinkView(files)); settle() }
 
-    /** @param sure the person knows that the device takes files only without encryption */
-    fun send(peer: Near.Peer, files: List<File>, sure: Boolean = false) {
+    /**
+     * @param sure the person has been asked
+     * @param seen the person saw that it is a new device, and its code
+     */
+    fun send(peer: Near.Peer, files: List<File>, sure: Boolean = false, seen: Boolean = true) {
         if (files.isEmpty()) return
-        if (peer.trust == Near.Trust.Open && !sure) { plain = peer to files; return }
+        if (!sure && (peer.trust == Near.Trust.Open || peer.trust == Near.Trust.New && !seen)) { plain = peer to files; return }
         plain = null
         if (near.parcels.any { it.out && it.peer == peer.id }) { model.message = app.getString(R.string.link_one, peer.name); return }
         say("send", peer.id)

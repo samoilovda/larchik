@@ -204,7 +204,7 @@ internal class Drag(private val model: ArchiverModel, private val panel: Panel, 
         onMoved(event)
         Dock.over?.let { id ->
             val peer = model.link.near.peers.find { it.id == id } ?: return false
-            model.link.send(peer, source?.files ?: return false)
+            model.link.send(peer, source?.files ?: return false, seen = false)
             return true
         }
         if (panel.accepts(source)) { model.making.addAcross(source!!, panel); return true }
