@@ -1,5 +1,5 @@
 """Exercise the command line, then ask PDFKit and CoreGraphics to read the results."""
-import os, random, subprocess, tempfile, time, zlib
+import os, random, re, subprocess, tempfile, time, zlib
 from pathlib import Path
 
 binary = Path("build/rust-docs/release/larchik-docs")
@@ -146,6 +146,55 @@ for i in range(600):
     if test.returncode in (3, 4):
         assert b"X\t" in test.stdout and not target.exists()
 print("600 mutations, no timeout or signal")
+
+
+def contents(objects):
+    """Nested headings with every kind of place, as makers write them."""
+    objects[0] = objects[0].replace(b"/Lang", b"/Outlines 16 0 R /Lang").replace(b"[(last)", b"[(a) [5 0 R /XYZ 0 300 0] (b) << /D [4 0 R /FitH 200] >> (last)")
+    places = [b"/Dest [3 0 R /Fit]", b"/Dest [4 0 R /XYZ 0 500 null]", b"/Dest (a)", b"/A << /S /GoTo /D (b) >>", b"/A << /S /URI /URI (x) >>", b"/Dest [1 /FitR 0 0 9 99]", b""]
+    objects.append(b"<< /Type /Outlines /First 17 0 R /Last 29 0 R /Count 13 >>")
+    for n in range(17, 30):
+        kid = b"/First %d 0 R /Last %d 0 R /Count 1 " % (n + 1, n + 1) if n % 3 == 2 else b""
+        after = n + 2 if n % 3 == 2 else n + 1
+        following = b"/Next %d 0 R " % after if after < 30 and n % 3 != 0 else b""
+        objects.append(b"<< /Parent 16 0 R /Title <FEFF0413043B%04X> " % n + kid + following + places[n % len(places)] + b" >>")
+
+
+headed = generate("headed", contents)
+whole = subprocess.run([binary, "outline", headed], capture_output=True, timeout=10)
+assert whole.returncode == 0 and len(whole.stdout.splitlines()) > 5, whole
+data = headed.read_bytes()
+# Another number or name in the right place goes deeper than a spoilt byte, which mostly breaks the file as a whole.
+start = data.index(b"/Type /Outlines")
+spots = [m for m in re.finditer(rb"\d+|/[A-Za-z]+|null", data) if m.start() > start or b"/Dests" in data[max(0, m.start() - 90):m.end() + 90]]
+words = [b"0", b"1", b"16", b"17", b"20", b"29", b"999999", b"4294967296", b"99999999999999999999", b"/First", b"/Next", b"/Dest", b"/A", b"/D", b"/Fit", b"/XYZ", b"null"]
+read = 0
+for i in range(1500):
+    changed = data
+    for m in sorted(rng.sample(spots, rng.randint(1, 4)), key=lambda m: -m.start()):
+        changed = changed[:m.start()] + rng.choice(words) + changed[m.end():]
+    bad.write_bytes(changed)
+    test = subprocess.run([binary, "outline", bad], capture_output=True, timeout=10)
+    assert test.returncode in (0, 2, 3, 4), (i, test.returncode)
+    if test.returncode == 0:
+        read += 1
+        for line in test.stdout.decode().splitlines():
+            kind, depth, page, down, title = line.split("\t")
+            assert kind == "O" and 0 <= int(depth) < 20 and 0 <= int(page) <= 20 and 0 <= float(down) <= 1, line
+    else:
+        assert b"X\t" in test.stdout, (i, test.stdout)
+assert read > 300, read
+for i in range(300):
+    changed = bytearray(originals[i % len(originals)])
+    for j in range(rng.randint(1, 8)):
+        changed[rng.randrange(len(changed))] ^= rng.randrange(1, 256)
+    bad.write_bytes(changed)
+    raw.write_bytes(b"RGBA 4 6\n" + bytes(96))
+    target = folder / f"stamped-{i}"
+    test = subprocess.run([binary, "stamp", bad, target], input=f"1\t.1\t.2\t.3\t.4\t{raw}\n".encode(), capture_output=True, timeout=10)
+    assert test.returncode in (0, 2, 3, 4), (i, test.returncode)
+    assert test.returncode == 0 or not target.exists()
+print(f"1500 outlines with other numbers in them, {read} still read; 300 stamps")
 
 for action in ["info", "build"]:
     request = folder / "request"
