@@ -73,7 +73,7 @@ fn modified<R: Read>(entry: &ZipFile<R>) -> Option<i64> {
 }
 
 /// A name is known to be UTF-8 when the archive says so, one way or the other.
-fn name<'a, R: Read>(entry: &'a ZipFile<R>, extra: &'a [u8]) -> Name<'a> {
+pub fn name<'a, R: Read>(entry: &'a ZipFile<R>, extra: &'a [u8]) -> Name<'a> {
     let bytes = entry.name_raw();
     let declared = if entry.flags().as_u16() & UTF8_FLAG != 0 { Some(bytes) } else { unicode_path(extra, bytes) };
     declared.and_then(|name| std::str::from_utf8(name).ok()).map_or(Name::Raw(bytes), Name::Declared)

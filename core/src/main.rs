@@ -7,19 +7,27 @@
 //! archiver-core revise SOURCE TARGET   stdin: empty password, "version TAB version", then "keep TAB index TAB key" or "add TAB path TAB name"
 //! archiver-core create TARGET LEVEL SIZE   stdin: password, then a path on each line
 //!     Level 0 only stores. SIZE cuts the archive into TARGET.001, TARGET.002 and so on, 0 does not.
+//! archiver-core grep LIMIT             stdin: the words to find, then a path on each line; see grep.rs
+//! archiver-core logs FILE [OLD]        what a log says in short, compared with an older one; see logs.rs
 //!
 //! The app names the files itself: it knows the encodings, this program only reports the bytes.
 //! See `proto.rs` for the output and the exit codes.
 #![deny(unsafe_code)]
 
 mod create;
+mod docs;
+mod find;
+mod grep;
+mod logs;
 mod out;
 mod parallel;
 mod proto;
 mod revise;
 mod sevenz;
 mod tarball;
+mod text;
 mod time;
+mod xml;
 mod zipped;
 
 use proto::{Fail, Input};
@@ -52,6 +60,13 @@ fn format(file: &mut File) -> Result<Format, Fail> {
 fn run() -> Result<bool, Fail> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // `logs` is told everything by its arguments and must not wait for stdin to close.
+    if let ["logs", file, ref old @ ..] = args[..]
+        && old.len() <= 1
+    {
+        logs::run(Path::new(file), old.first().map(Path::new))?;
+        return Ok(true);
+    }
     let input = Input::read(args.first() == Some(&"revise"))?;
     match args[..] {
         ["list", path] => {
@@ -88,7 +103,11 @@ fn run() -> Result<bool, Fail> {
             create::create(Path::new(target), level, size, &input.password, &input.lines)?;
             Ok(true)
         }
-        _ => Err(Fail::Broken("usage: archiver-core list|extract|test|create|revise".into())),
+        ["grep", limit] => {
+            let limit = limit.parse().map_err(|_| Fail::Broken("bad limit".into()))?;
+            grep::run(limit, &input.password, &input.lines)
+        }
+        _ => Err(Fail::Broken("usage: archiver-core list|extract|test|create|revise|grep|logs".into())),
     }
 }
 
