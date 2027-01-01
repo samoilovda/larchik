@@ -135,16 +135,16 @@ fun QuickFolders(model: ArchiverModel, go: (File) -> Unit) = Row(
     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp),
 ) {
     val shape = RoundedCornerShape(8.dp)
-    for ((folder, name) in model.quick) key(folder) {
-        val pinned = folder in model.pins
-        val missing = folder in model.unavailable
+    for ((folder, name) in model.folders.quick) key(folder) {
+        val pinned = folder in model.folders.pins
+        val missing = folder in model.folders.unavailable
         var menu by remember { mutableStateOf(false) }
         Box {
             Row(Modifier.clip(shape).combinedClickable(
                 onLongClick = if (pinned) ({ menu = true }) else null,
                 onLongClickLabel = if (pinned) stringResource(R.string.unpin) else null,
             ) {
-                model.openQuick(folder, go)
+                model.folders.openQuick(folder, go)
             }.heightIn(min = 48.dp).padding(vertical = 5.dp).alpha(if (missing) 0.45f else 1f)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).padding(12.dp, 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -152,7 +152,7 @@ fun QuickFolders(model: ArchiverModel, go: (File) -> Unit) = Row(
                 Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
             DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text(stringResource(R.string.unpin)) }, { menu = false; model.pin(folder) })
+                DropdownMenuItem({ Text(stringResource(R.string.unpin)) }, { menu = false; model.folders.pin(folder) })
             }
         }
     }
@@ -177,7 +177,7 @@ fun OrderButton(order: ArchiverModel.Order, change: (ArchiverModel.Order) -> Uni
     }
 }
 
-internal fun ArchiverModel.nextLayout() = when (views.next(viewFolder).at(viewFolder)) {
+internal fun ArchiverModel.nextLayout() = when (folders.views.next(folders.viewFolder).at(folders.viewFolder)) {
     Layout.List -> R.string.simple_list to Icons.Outlined.ViewHeadline
     Layout.Details -> R.string.detailed to Icons.Outlined.ViewAgenda
     Layout.Grid -> R.string.grid to Icons.Outlined.GridView
@@ -186,7 +186,7 @@ internal fun ArchiverModel.nextLayout() = when (views.next(viewFolder).at(viewFo
 @Composable
 fun ViewButton(model: ArchiverModel) {
     val (label, icon) = model.nextLayout()
-    Tool(icon, stringResource(label), act = model::nextView)
+    Tool(icon, stringResource(label), act = model.folders::nextView)
 }
 
 /** What stays under the thumb: one main action, the rest around it. */

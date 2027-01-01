@@ -162,7 +162,7 @@ internal fun CompareScreen(model: ArchiverModel, compare: Comparison, snackbar: 
                         item.size?.let { Text(exactSize(it)) }
                         item.modified?.let { Text(exactDate(it)) }
                         item.file?.let { file ->
-                            TextButton({ model.openCompared(file) }) { Text(stringResource(R.string.open)) }
+                            TextButton({ model.showing.openCompared(file) }) { Text(stringResource(R.string.open)) }
                         }
                     }
                     HorizontalDivider()
@@ -182,8 +182,8 @@ internal fun SumsScreen(model: ArchiverModel, file: ArchiverModel.Shown, snackba
     Scaffold(
         topBar = { Bar(file.name, { model.back() }) {} },
         bottomBar = { Bottom {
-            if (lines == null) Button({ model.checkFiles(file) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.check_files)) }
-            OutlinedButton({ model.asText(file) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.as_text)) }
+            if (lines == null) Button({ model.checking.checkFiles(file) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.check_files)) }
+            OutlinedButton({ model.checking.asText(file) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.as_text)) }
         } },
         snackbarHost = snackbar,
     ) { padding ->

@@ -85,10 +85,10 @@ private fun Bitmap.cover(covers: List<Cover>) {
 }
 
 internal suspend fun ArchiverModel.startPainting(item: ArchiverModel.Shown, view: ArchiverModel.Pictures) {
-    val file = picture(item, view.folder) ?: run { message = words(R.string.no_picture); return }
+    val file = showing.picture(item, view.folder) ?: run { message = words(R.string.no_picture); return }
     val home = when {
         item.entry != null -> archive?.home ?: Storage.downloads
-        borrowed(item) -> Storage.downloads
+        showing.borrowed(item) -> Storage.downloads
         else -> file.parentFile ?: Storage.downloads
     }
     if (viewing === view) painting = Painting(item, file, home)
@@ -97,8 +97,8 @@ internal suspend fun ArchiverModel.startPainting(item: ArchiverModel.Shown, view
 internal fun ArchiverModel.savePainting(p: Painting) {
     val state = p.now
     work(R.string.saving, into = p.home) {
-        checkPlace(p.home)
-        val part = temporary(p.home)
+        scratch.checkPlace(p.home)
+        val part = scratch.temporary(p.home)
         try {
             val target = withContext(Dispatchers.IO) {
                 part.mkdirs()
@@ -124,7 +124,7 @@ internal fun ArchiverModel.savePainting(p: Painting) {
             }
             media.added(target)
             message = words(R.string.saved, Storage.place(app(), target))
-            if (painting === p) painted(target)
-        } finally { discard(part, false) }
+            if (painting === p) showing.painted(target)
+        } finally { scratch.discard(part, false) }
     }
 }

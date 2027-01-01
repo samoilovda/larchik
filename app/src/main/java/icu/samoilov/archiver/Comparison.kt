@@ -77,8 +77,8 @@ internal fun ArchiverModel.takeChecked(compare: Comparison, rows: List<Compare.R
         var copying = false
         try {
             withContext(Dispatchers.IO) {
-                val part = temporary(home)
-                val source = comparisonSource(part, password) { temporary() }
+                val part = scratch.temporary(home)
+                val source = comparisonSource(part, password) { scratch.temporary() }
                 try {
                     if (!part.mkdir()) throw ArchiveError(words(R.string.no_place))
                     val open = from.open
@@ -105,8 +105,8 @@ internal fun ArchiverModel.takeChecked(compare: Comparison, rows: List<Compare.R
                         media.added(home.resolve(row.right?.path ?: item.path))
                     }
                 } finally {
-                    if (source.parentFile != part) discard(source, false)
-                    discard(part, false)
+                    if (source.parentFile != part) scratch.discard(source, false)
+                    scratch.discard(part, false)
                 }
             }
         } finally {

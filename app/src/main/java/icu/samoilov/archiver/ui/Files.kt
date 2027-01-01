@@ -114,13 +114,13 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
         if (search != null && single != null && !model.choosing) Tool(Icons.Outlined.FolderOpen, stringResource(R.string.show_in_folder)) { model.reveal(File(single)) }
         if (model.choosing) {
             find()
-            OrderButton(model.order, model::sortBy)
+            OrderButton(model.folders.order, model.folders::sortBy)
         }
     }
-    else frame(if (model.choosing) stringResource(if (model.adding != null) R.string.choose_add else R.string.choose_files) else model.title(folder), above(model, folder)) {
+    else frame(if (model.choosing) stringResource(if (model.adding != null) R.string.choose_add else R.string.choose_files) else model.folders.title(folder), above(model, folder)) {
         switch()
         find()
-        OrderButton(model.order, model::sortBy)
+        OrderButton(model.folders.order, model.folders::sortBy)
         if (extra == null) ViewButton(model)
         More {
             menu()
@@ -132,13 +132,13 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
                 Pin(model, folder)
                 if (search == null && carried == null) {
                     item(R.string.room, Icons.Outlined.DataUsage) { model.tools.room(folder) }
-                    item(R.string.play_folder, Icons.Outlined.Headphones) { model.playFolder(folder) }
+                    item(R.string.play_folder, Icons.Outlined.Headphones) { model.showing.playFolder(folder) }
                     item(R.string.twins_find, Icons.Outlined.FileCopy) { model.tools.twins(folder) }
                 }
                 if (carried == null) item(R.string.trash, Icons.Outlined.DeleteOutline) { actions.openTrash() }
             }
-            DropdownMenuItem({ Text(stringResource(R.string.show_hidden)) }, { model.showHidden(!model.hidden) },
-                trailingIcon = { Switch(model.hidden, null) })
+            DropdownMenuItem({ Text(stringResource(R.string.show_hidden)) }, { model.folders.showHidden(!model.folders.hidden) },
+                trailingIcon = { Switch(model.folders.hidden, null) })
             extra?.invoke(this)
         }
     }
@@ -146,11 +146,11 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
 
 @Composable
 private fun MoreScope.Pin(model: ArchiverModel, folder: File) {
-    item(if (folder in model.pins) R.string.unpin else R.string.pin, Icons.Outlined.PushPin) { model.pin(folder) }
+    item(if (folder in model.folders.pins) R.string.unpin else R.string.pin, Icons.Outlined.PushPin) { model.folders.pin(folder) }
 }
 
 private fun above(model: ArchiverModel, folder: File) =
-    generateSequence(model.up(folder), model::up).toList().asReversed().map { up -> model.title(up) to { model.browse(up, model.choosing) } }
+    generateSequence(model.folders.up(folder), model.folders::up).toList().asReversed().map { up -> model.folders.title(up) to { model.browse(up, model.choosing) } }
 
 @Composable
 internal fun FilesBottom(model: ArchiverModel, wide: Boolean) {
@@ -159,8 +159,8 @@ internal fun FilesBottom(model: ArchiverModel, wide: Boolean) {
     when {
         model.adding != null -> Bottom {
             Buttons(
-                { OutlinedButton(model::cancelAdding, it) { Text(stringResource(R.string.cancel)) } },
-                { Button(model::addSelected, it, enabled = model.selected.isNotEmpty()) { Text(stringResource(R.string.add_files)) } },
+                { OutlinedButton(model.making::cancelAdding, it) { Text(stringResource(R.string.cancel)) } },
+                { Button(model.making::addSelected, it, enabled = model.selected.isNotEmpty()) { Text(stringResource(R.string.add_files)) } },
             )
         }
         carried != null && !model.choosing -> CarryBar(actions, carried, model.folder ?: return)
@@ -180,18 +180,18 @@ internal fun FileList(model: ArchiverModel, panel: Panel, crumbs: Boolean, drag:
     val page = before?.second ?: panel.page
     val context = LocalContext.current
     val actions = model.actions
-    val detailed = model.detailed
+    val detailed = model.folders.detailed
     val carried = actions.carried
     val search = panel.search
-    val grid = search == null && model.views.at(folder) == Layout.Grid
+    val grid = search == null && model.folders.views.at(folder) == Layout.Grid
     val picking = panel.choosing || panel.picking
     val top = folder == model.root && search == null && (panel.choosing || !panel.picking)
-    val cards = if (top) model.cards else emptyList()
+    val cards = if (top) model.folders.cards else emptyList()
     val read = if (search == null) page.files else search.found
     val files = read.orEmpty()
     val info = search?.info ?: page.info
     if (crumbs && (panel.picking || search == null && folder != model.root))
-        Crumbs(above(model, folder), current = model.title(folder))
+        Crumbs(above(model, folder), current = model.folders.title(folder))
     if (search != null) Search(model, panel, folder, search)
     ListTools {
         if (carried != null && panel === model.active && search == null) {
@@ -301,7 +301,7 @@ private fun Search(model: ArchiverModel, panel: Panel, folder: File, search: Fil
                     TextButton({ model.activate(panel); actions.continueSearch() }, Modifier.weight(1f, false)) { Text(stringResource(R.string.search_more)) }
                 }
             }
-            if (empty) Summary(stringResource(R.string.search_below, model.title(folder)))
+            if (empty) Summary(stringResource(R.string.search_below, model.folders.title(folder)))
         }
     }
 }
@@ -319,7 +319,7 @@ fun Undo(actions: FileActions) = Row(Modifier.fillMaxWidth(), verticalAlignment 
 @Composable
 private fun OneFile(model: ArchiverModel, panel: Panel, file: File, info: FileInfo, where: String?, list: KeyList, picking: Boolean, carrying: Boolean) {
     val context = LocalContext.current
-    val detailed = model.detailed
+    val detailed = model.folders.detailed
     val keys = LocalKeys.current
     val folder = info.folder
     val modified = info.modified
@@ -461,7 +461,7 @@ private fun Places(places: List<File>, model: ArchiverModel) {
     if (places.isEmpty()) return
     Text(stringResource(R.string.recent_folders), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-        places.forEach { AssistChip({ model.browse(it) }, { Text(model.title(it), maxLines = 1) }) }
+        places.forEach { AssistChip({ model.browse(it) }, { Text(model.folders.title(it), maxLines = 1) }) }
     }
 }
 
@@ -490,8 +490,8 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
     val keys = LocalKeys.current
     var erasing by remember { mutableStateOf(false) }
     val compact = wide && !largeText()
-    val compress = RowAction(R.string.compress_now, Icons.Outlined.FolderZip) { model.compressSelected() }
-    val extract = RowAction(R.string.extract_all, Icons.Outlined.Unarchive, act = model::extractSelected)
+    val compress = RowAction(R.string.compress_now, Icons.Outlined.FolderZip) { model.making.compressSelected() }
+    val extract = RowAction(R.string.extract_all, Icons.Outlined.Unarchive, act = model.extracting::extractSelected)
     val archives = !model.choosing && picked.all(Storage::isArchive)
     if (!model.choosing) {
         val primary = listOf(
@@ -504,9 +504,9 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
             if (files && single != null && single.appFile()) item(R.string.install, Icons.Outlined.InstallMobile) { model.openArchive(single) }
             if (files) DocumentActions(model)
             if (files && archives) item(R.string.inside_archives, Icons.Outlined.Search, model::searchInside)
-            if (files) item(R.string.make_sums, Icons.Outlined.Tag, model::makeSums)
-            if (files) item(R.string.share, Icons.Outlined.Share) { model.shareSelected() }
-            if (!files || picked.size > ArchiverModel.SHARED) item(R.string.compress_share, Icons.Outlined.Share) { model.compressSelected(share = true) }
+            if (files) item(R.string.make_sums, Icons.Outlined.Tag, model.checking::makeSums)
+            if (files) item(R.string.share, Icons.Outlined.Share) { model.showing.shareSelected() }
+            if (!files || picked.size > ArchiverModel.SHARED) item(R.string.compress_share, Icons.Outlined.Share) { model.making.compressSelected(share = true) }
             if (single != null && (actions.search?.info ?: model.page.info)[single]?.folder == true) Pin(model, single)
             if (single != null) item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { keys.naming = single.path }
             else item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { model.tools.rename((actions.search?.found ?: model.files).filter { it.path in picked }) }
@@ -605,7 +605,7 @@ fun FileDialogs(model: ArchiverModel) {
         AlertDialog(
             onDismissRequest = { ask.answer(null) },
             title = { Text(stringResource(R.string.used_names)) },
-            text = { Text(model.listed(ask.names)) },
+            text = { Text(model.extracting.listed(ask.names)) },
             confirmButton = { TextButton({ ask.answer(true) }) { Text(stringResource(R.string.keep_both)) } },
             dismissButton = { TextButton({ ask.answer(null) }) { Text(stringResource(R.string.cancel)) } },
         )
@@ -734,7 +734,7 @@ fun TrashScreen(model: ArchiverModel, snackbar: @Composable () -> Unit) {
                         val toggle = { picked = if (one.item in picked) picked - one.item else picked + one.item }
                         FileRow(
                             one.item.name, one.directory, stringResource(R.string.trash_from, place(one.storage.resolve(one.from).parentFile!!), one.daysLeft(now)), size = sizes[one.item]?.let { size(context, it) }.orEmpty(),
-                            detailed = model.detailed, picked = one.item in picked, onPick = toggle, onClick = toggle,
+                            detailed = model.folders.detailed, picked = one.item in picked, onPick = toggle, onClick = toggle,
                         )
                     }
                 }

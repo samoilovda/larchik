@@ -47,16 +47,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
     override fun onStart() { super.onStart(); WorkService.visible(this, true) }
     override fun onStop() { WorkService.visible(this, false); super.onStop() }
-    override fun onResume() { super.onResume(); model.refresh() }
+    override fun onResume() { super.onResume(); model.folders.refresh() }
 
     private fun take(intent: Intent) {
         when (intent.action) {
             "icu.samoilov.archiver.DOWNLOADS" -> model.shortcut(Storage.downloads)
             "icu.samoilov.archiver.TRASH" -> model.shortcut(trash = true)
             "icu.samoilov.archiver.COMPRESS" -> model.shortcut(choose = true)
-            Sound.SHOW -> model.openPlayer()
+            Sound.SHOW -> model.showing.openPlayer()
             WorkService.OPEN -> model.shortcut(model.lastFolder)
-            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "content" }?.let { model.openUri(it, intent.type) }
+            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "content" }?.let { model.showing.openUri(it, intent.type) }
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 val uris = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                     ?: listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))

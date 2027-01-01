@@ -109,11 +109,11 @@ internal fun PageScreen(model: ArchiverModel, page: ArchiverModel.Page, snackbar
                 Tool(Icons.Outlined.Search, stringResource(R.string.text_find)) { find() }
                 Actions(model, page.item) {
                     if (csv) item(if (table) R.string.as_text else R.string.as_table, Icons.Outlined.TableChart) { table = !table }
-                    if (!table) DropdownMenuItem({ Text(stringResource(R.string.wrap)) }, { model.wrapLines(!model.wrap) },
-                        Modifier.semantics { selected = model.wrap }, leadingIcon = { Checkbox(model.wrap, null) })
+                    if (!table) DropdownMenuItem({ Text(stringResource(R.string.wrap)) }, { model.showing.wrapLines(!model.showing.wrap) },
+                        Modifier.semantics { selected = model.showing.wrap }, leadingIcon = { Checkbox(model.showing.wrap, null) })
                     if (page.whole) {
-                        item(R.string.copy_text, Icons.Outlined.ContentCopy) { model.copyText() }
-                        if (!csv && text.old) item(R.string.save_utf8, Icons.Outlined.Translate, model::saveUtf8)
+                        item(R.string.copy_text, Icons.Outlined.ContentCopy) { model.showing.copyText() }
+                        if (!csv && text.old) item(R.string.save_utf8, Icons.Outlined.Translate, model.showing::saveUtf8)
                     }
                 }
             }
@@ -125,15 +125,15 @@ internal fun PageScreen(model: ArchiverModel, page: ArchiverModel.Page, snackbar
             if (query != null) Text(stringResource(R.string.one_of, if (matches.isEmpty()) 0 else index + 1, matches.size),
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
             else {
-                text.encoding?.let { Encodings(it, text.samples, R.string.text_in, R.string.text_title, model::readAs) }
+                text.encoding?.let { Encodings(it, text.samples, R.string.text_in, R.string.text_title, model.showing::readAs) }
                 if (!page.whole) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    FilterChip(!page.end, { if (page.end) model.readFrom(false) }, { Text(stringResource(R.string.text_start)) })
-                    FilterChip(page.end, { if (!page.end) model.readFrom(true) }, { Text(stringResource(R.string.text_end)) })
+                    FilterChip(!page.end, { if (page.end) model.showing.readFrom(false) }, { Text(stringResource(R.string.text_start)) })
+                    FilterChip(page.end, { if (!page.end) model.showing.readFrom(true) }, { Text(stringResource(R.string.text_end)) })
                     Text(stringResource(R.string.text_part, size(context, page.bytes.size.toLong()), size(context, page.size)), style = MaterialTheme.typography.bodySmall)
                 }
             }
             if (table) Sheet(model, text, separator, { separator = it }) { table = false }
-            else key(page.file, page.end) { Lines(text, matches, index, model.wrap, Preview.hasColumns(name)) }
+            else key(page.file, page.end) { Lines(text, matches, index, model.showing.wrap, Preview.hasColumns(name)) }
         }
     }
 }
@@ -276,7 +276,7 @@ internal fun Cells(model: ArchiverModel, count: Int, sample: IntArray, list: Laz
         AlertDialog(
             onDismissRequest = { cell = null },
             text = { SelectionContainer { Text(value, Modifier.verticalScroll(rememberScrollState())) } },
-            confirmButton = { TextButton({ model.copyText(value); cell = null }) { Text(stringResource(R.string.copy)) } },
+            confirmButton = { TextButton({ model.showing.copyText(value); cell = null }) { Text(stringResource(R.string.copy)) } },
             dismissButton = { TextButton({ cell = null }) { Text(stringResource(R.string.ok)) } },
         )
     }

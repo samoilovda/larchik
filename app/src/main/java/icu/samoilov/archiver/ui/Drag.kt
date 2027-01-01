@@ -132,7 +132,7 @@ internal class Drag(private val model: ArchiverModel, private val panel: Panel, 
         } as? String
     }
 
-    private fun directory(file: File) = (panel.search?.info ?: panel.page.info)[file]?.folder ?: model.cards.any { it.folder == file }
+    private fun directory(file: File) = (panel.search?.info ?: panel.page.info)[file]?.folder ?: model.folders.cards.any { it.folder == file }
 
     // Observe before clickable consumes the long press. A scroll before the timeout belongs to the list.
     fun Modifier.source(view: View, scope: CoroutineScope) = pointerInput(this@Drag) {
@@ -199,7 +199,7 @@ internal class Drag(private val model: ArchiverModel, private val panel: Panel, 
     override fun onDrop(event: DragAndDropEvent): Boolean {
         if (model.busy != null || model.askPassword != null) return false
         onMoved(event)
-        if (panel.accepts(source)) { model.addAcross(source!!, panel); return true }
+        if (panel.accepts(source)) { model.making.addAcross(source!!, panel); return true }
         val into = target ?: return false
         val drag = event.toAndroidDragEvent()
         if (drag.localState == null) return drag.external(activity ?: return false, model, into)
@@ -222,7 +222,7 @@ internal class Drag(private val model: ArchiverModel, private val panel: Panel, 
                     DropdownMenuItem({ Text(stringResource(R.string.copy)) }, { put(true) })
                 } else DropdownMenuItem({ Text(stringResource(R.string.extract_here)) }, {
                     pending = null
-                    model.unpackInto(drop.transfer, drop.folder)
+                    model.extracting.unpackInto(drop.transfer, drop.folder)
                 })
                 DropdownMenuItem({ Text(stringResource(R.string.cancel)) }, { pending = null })
             }

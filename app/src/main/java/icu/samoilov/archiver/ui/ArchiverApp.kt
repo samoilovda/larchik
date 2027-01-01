@@ -31,13 +31,13 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
     LarchikTheme {
         val snackbar = remember { SnackbarHostState() }
         val window = LocalWindowInfo.current.containerSize
-        val wide = with(LocalDensity.current) { window.width.toDp() >= 700.dp } && model.hasAccess && !model.choosing && model.inside == null
+        val wide = with(LocalDensity.current) { window.width.toDp() >= 700.dp } && model.folders.hasAccess && !model.choosing && model.inside == null
         val both = wide && model.two
         LaunchedEffect(model.message) { model.message?.let { snackbar.showSnackbar(it); model.message = null } }
         BackHandler(enabled = handleBack(model.canGoBack, model.busy != null, Build.VERSION.SDK_INT)) {
             when {
                 model.busy == null -> {
-                    val visit = model.painting == null && model.visiting != null && model.visiting === model.viewing && model.documents.book == null
+                    val visit = model.painting == null && model.showing.visiting != null && model.showing.visiting === model.viewing && model.documents.book == null
                     model.back(both)
                     if (visit && model.viewing == null) leave()
                 }
@@ -75,7 +75,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
             result != null || compare != null || sums != null -> Screen.Blocked
             archive != null -> Screen.Archive
             inside != null -> Screen.Hits
-            model.actions.trash != null || !model.hasAccess -> Screen.Blocked
+            model.actions.trash != null || !model.folders.hasAccess -> Screen.Blocked
             folder == null -> Screen.Recent
             else -> Screen.Files
         }
@@ -99,7 +99,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
                     sums != null -> SumsScreen(model, sums, host)
                     compare != null -> CompareScreen(model, compare, host)
                     // One archive needs no access to all the files: it is read from a copy and goes to Downloads.
-                    !model.hasAccess && result == null && archive == null && folder == null -> Access(askAccess, model::openUri) { model.receive(it, compress = true) }
+                    !model.folders.hasAccess && result == null && archive == null && folder == null -> Access(askAccess, model.showing::openUri) { model.receive(it, compress = true) }
                     result != null -> ResultScreen(model, result, host)
                     archive == null && inside != null -> InsideScreen(model, inside, host)
                     archive == null && folder != null && model.actions.trash != null -> TrashScreen(model, host)

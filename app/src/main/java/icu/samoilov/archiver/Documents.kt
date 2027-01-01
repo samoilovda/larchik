@@ -186,9 +186,9 @@ internal class Documents(private val app: Application, private val model: Archiv
         if (!dir.exists()) return@withContext
         // A page may have been accepted while startup waited for other work.
         if (unconfirmed && dir.listFiles()?.none { it.extension == "pages" } != true) return@withContext
-        val part = model.temporary(scans, own = true)
+        val part = model.scratch.temporary(scans, own = true)
         try { Files.move(dir.toPath(), part.toPath()) }
-        finally { model.discard(part, true) }
+        finally { model.scratch.discard(part, true) }
     }
 
     fun drop(b: Book) {
@@ -236,14 +236,14 @@ internal class Documents(private val app: Application, private val model: Archiv
         if (!b.scan) { b.list = next; return }
         val still = current()
         withContext(Dispatchers.IO) {
-            val part = model.temporary(b.dir, own = true)
+            val part = model.scratch.temporary(b.dir, own = true)
             try {
                 b.commit(part, next) { ensureActive() }
                 // A cancellation after the rename must not leave the grid one change behind.
                 withContext(NonCancellable + Dispatchers.Main) {
                     if (still()) { b.list = next; b.editing = null; b.shot = null }
                 }
-            } finally { model.discard(part, true) }
+            } finally { model.scratch.discard(part, true) }
         }
     }
 
@@ -267,12 +267,12 @@ internal class Documents(private val app: Application, private val model: Archiv
         val still = current()
         val shot = session(b.dir)
         val uri = withContext(Dispatchers.IO) {
-            val part = model.temporary(b.dir, own = true)
+            val part = model.scratch.temporary(b.dir, own = true)
             try {
                 b.checkpoint(part, replace) { ensureActive() }
                 ensureActive()
                 Files.move(part.toPath(), shot.toPath())
-            } finally { model.discard(part, true) }
+            } finally { model.scratch.discard(part, true) }
             Storage.shareable(app, File("$shot.jpg"))
         }
         if (still()) {
@@ -332,7 +332,7 @@ internal class Documents(private val app: Application, private val model: Archiv
     }
 
     private suspend fun copies(files: List<File>, dir: File, view: PdfPages?): List<File> {
-        val part = model.temporary(model.opened, own = true)
+        val part = model.scratch.temporary(model.opened, own = true)
         try {
             val context = currentCoroutineContext()
             val plan = Storage.Delivery(files.indices.map { context.ensureActive(); "$it.pdf" }, null, emptyList())
@@ -351,7 +351,7 @@ internal class Documents(private val app: Application, private val model: Archiv
             context.ensureActive()
             Files.move(part.toPath(), dir.toPath())
             return copies.map { context.ensureActive(); dir.resolve(it.name) }
-        } finally { model.discard(part, true) }
+        } finally { model.scratch.discard(part, true) }
     }
 
     fun open(files: List<File>, sign: Boolean = false) {
@@ -377,7 +377,7 @@ internal class Documents(private val app: Application, private val model: Archiv
         val still = current()
         model.work(R.string.opening) {
             val pages = withContext(Dispatchers.IO) {
-                val part = model.temporary(b.dir, own = true)
+                val part = model.scratch.temporary(b.dir, own = true)
                 try {
                     val files = Storage.copyIn(app, uris, part)
                     val dir = b.dir.resolve(UUID.randomUUID().toString())
@@ -386,7 +386,7 @@ internal class Documents(private val app: Application, private val model: Archiv
                     val ready = files.map { dir.resolve(it.name) }
                     val look = b.list.look
                     if (pdf) load(b, ready) else ready.map { ensureActive(); DocPage(it, look = look) }
-                } finally { model.discard(part, true) }
+                } finally { model.scratch.discard(part, true) }
             }
             if (still() && at in 0..b.list.pages.size) accept(b, b.list.add(at, pages))
         }
@@ -440,7 +440,7 @@ internal class Documents(private val app: Application, private val model: Archiv
 
     /** Only what lies on the phone itself can be opened again with one tap. */
     fun shelve(item: ArchiverModel.Shown, title: String, percent: Int, page: Int = 0, pages: Int? = null) {
-        val file = item.file?.takeUnless { model.borrowed(item) } ?: return
+        val file = item.file?.takeUnless { model.showing.borrowed(item) } ?: return
         Shelf.put(Shelf.Item(file, title, percent, page, pages, System.currentTimeMillis()))
     }
 
@@ -476,13 +476,13 @@ internal class Documents(private val app: Application, private val model: Archiv
             val progress = { s: Step -> model.advance(Step(base + s.percent * (80 - base) / 100)) }
             try {
                 if (ink != null) {
-                    val stamp = model.temporary()
+                    val stamp = model.scratch.temporary()
                     try {
                         ink.rgba(stamp) { ensureActive() }
                         docs.stamp(pages.first().file, target, marks.map { (n, m) ->
                             Docs.Stamp(n, m.x, m.y, m.width, m.height, stamp)
                         }, progress)
-                    } finally { model.discard(stamp, false) }
+                    } finally { model.scratch.discard(stamp, false) }
                 } else if (!b.scan) docs.build(target, picks, progress)
             } catch (e: CancellationException) { throw e }
             catch (_: PasswordNeeded) { throw ArchiveError(model.words(R.string.doc_locked)) }
@@ -499,10 +499,10 @@ internal class Documents(private val app: Application, private val model: Archiv
     private fun save(home: File, name: String, estimate: CoroutineScope.() -> Long, write: suspend CoroutineScope.(File, File) -> Unit) {
         val still = current()
         model.work(R.string.saving, into = home) {
-            model.checkPlace(home)
+            model.scratch.checkPlace(home)
             withContext(Dispatchers.IO) {
                 checkSpace(home, estimate())
-                val part = model.temporary(home)
+                val part = model.scratch.temporary(home)
                 try {
                     check(part.mkdir()) { model.words(R.string.no_place) }
                     val target = part.resolve("new")
@@ -519,7 +519,7 @@ internal class Documents(private val app: Application, private val model: Archiv
                         book?.takeIf { it.scan }?.let { erase(it.dir) }
                         if (still()) model.documentReady(made)
                     }
-                } finally { model.discard(part, false) }
+                } finally { model.scratch.discard(part, false) }
             }
         }
     }

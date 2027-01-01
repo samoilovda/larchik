@@ -80,7 +80,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     /** Called when another folder comes on screen. */
     fun leave() { endSearch(); thrown = emptyList() }
 
-    private fun system(file: File) = file.name == "Android" && model.storage(file) == file.parentFile
+    private fun system(file: File) = file.name == "Android" && model.folders.storage(file) == file.parentFile
     private fun picked(): List<File>? {
         val files = model.selected.map(::File).sortedWith(compareBy(Storage.natural) { it.path })
         // Apps keep their own things there, and Android would not let it go anyway.
@@ -109,7 +109,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         model.work(if (copy) R.string.copying else R.string.moving, panel = from ?: model.active, into = into) {
             val origin = folder
             val query = search
-            model.checkPlace(into)
+            model.scratch.checkPlace(into)
             if (withContext(Dispatchers.IO) { files.any { !it.exists() } }) throw ArchiveError(app.getString(R.string.share_missing))
             if (withContext(Dispatchers.IO) { files.any { Disk.within(into, it) } }) throw ArchiveError(app.getString(R.string.into_itself))
             val names = withContext(Dispatchers.IO) { Disk.namesakes(files.filter { it.parentFile != into }, into) }
@@ -119,21 +119,21 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                 try { answer.await() } finally { askMerge = null } ?: throw kotlinx.coroutines.CancellationException()
             }
             // Within one storage files only change their folder, and that takes neither time nor room.
-            val far = copy || files.any { model.storage(it) != model.storage(into) }
+            val far = copy || files.any { model.folders.storage(it) != model.folders.storage(into) }
             val total = if (far) withContext(Dispatchers.IO) { Disk.size(files) } else 0
             val free = withContext(Dispatchers.IO) { into.usableSpace }
             if (total > free) throw ArchiveError(app.getString(R.string.no_space, Storage.size(app, total), Storage.size(app, free)))
-            model.checkPlace(into)
-            val part = model.temporary(into)
+            model.scratch.checkPlace(into)
+            val part = model.scratch.temporary(into)
             var done = false
             try {
                 val report = { bytes: Long -> if (total > 0) model.advance(Step((bytes * 100 / total).toInt().coerceAtMost(99), bytes, total)) }
-                var pins = model.pins
+                var pins = model.folders.pins
                 val result = try {
                     withContext(Dispatchers.IO) {
-                        Disk.bring(files, into, part, copy, !copy, merge, report, model.privateFolders, { old, new -> pins = pins.moved(old, new) }, model.media::changed)
+                        Disk.bring(files, into, part, copy, !copy, merge, report, model.scratch.privateFolders, { old, new -> pins = pins.moved(old, new) }, model.media::changed)
                     }
-                } finally { model.movedPins(pins) }
+                } finally { model.folders.movedPins(pins) }
                 done = true
                 if (from == null) carried = null else if (folder == origin && archive == null && search === query) {
                     selected -= files.map { it.path }.toSet()
@@ -145,10 +145,10 @@ class FileActions(private val app: Application, private val model: ArchiverModel
             } catch (e: IOException) {
                 // A card pulled out on the way, from either end, is the one trouble with plain words for it. Android knows of it a little later.
                 delay(1000)
-                (files.mapNotNull { it.parentFile } + into).distinct().forEach { model.checkPlace(it) }
+                (files.mapNotNull { it.parentFile } + into).distinct().forEach { model.scratch.checkPlace(it) }
                 throw e
             } finally {
-                model.discard(part, done)
+                model.scratch.discard(part, done)
             }
         }
     }
@@ -157,8 +157,8 @@ class FileActions(private val app: Application, private val model: ArchiverModel
 
     internal fun importFiles(uris: List<Uri>, into: File, release: () -> Unit) {
         model.work(R.string.copying, finish = release, into = into) {
-            model.checkPlace(into)
-            val part = model.temporary(into)
+            model.scratch.checkPlace(into)
+            val part = model.scratch.temporary(into)
             try {
                 val files = withContext(Dispatchers.IO) {
                     Storage.copyShared(app, uris, part, into = into) { bytes, total ->
@@ -171,7 +171,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                     conflicts = Ask(names) { answer.complete(it) }
                     if (try { answer.await() } finally { conflicts = null } != true) throw kotlinx.coroutines.CancellationException()
                 }
-                model.checkPlace(into)
+                model.scratch.checkPlace(into)
                 withContext(Dispatchers.IO) {
                     for (file in files) {
                         ensureActive()
@@ -182,7 +182,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                 }
                 remember(into)
                 model.message = app.getString(R.string.copied, files.size)
-            } finally { model.discard(part, false) }
+            } finally { model.scratch.discard(part, false) }
         }
     }
 
@@ -202,12 +202,12 @@ class FileActions(private val app: Application, private val model: ArchiverModel
             model.work(R.string.rename, into = file.parentFile) {
                 val at = folder
                 val query = search
-                val renamed = try { withContext(Dispatchers.IO) { Disk.rename(file, name, model.privateFolders) } }
+                val renamed = try { withContext(Dispatchers.IO) { Disk.rename(file, name, model.scratch.privateFolders) } }
                 catch (_: IOException) { throw ArchiveError(app.getString(R.string.not_renamed)) }
                 if (!renamed) throw ArchiveError(app.getString(R.string.exists))
                 val target = file.resolveSibling(name)
                 model.media.changed(file, target)
-                model.movedPins(model.pins.moved(file, target))
+                model.folders.movedPins(model.folders.pins.moved(file, target))
                 if (folder == at && search === query && archive == null) {
                     dropSelection()
                     if (at != null) revealed = target
@@ -224,21 +224,21 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         val query = search
         model.work(if (directory) R.string.new_folder else R.string.new_file, into = at) {
             withContext(Dispatchers.IO) {
-                val part = model.temporary(at)
+                val part = model.scratch.temporary(at)
                 try {
                     if (directory) Files.createDirectory(part.toPath()) else Files.createFile(part.toPath())
                     ensureActive()
                     Files.move(part.toPath(), made.toPath())
                 } catch (_: FileAlreadyExistsException) { throw ArchiveError(app.getString(R.string.exists)) }
                 catch (_: IOException) { throw ArchiveError(app.getString(if (directory) R.string.no_folder else R.string.no_new_file)) }
-                finally { model.discard(part, true) }
+                finally { model.scratch.discard(part, true) }
             }
             if (!directory) model.media.added(made)
             if (model.active !== this || model.picker !== picker) return@work
             if (picker != null) model.pickIn(made)
             else if (folder == at && search === query && archive == null) {
                 if (directory) model.browse(made, choosing) else {
-                    if (!visible(name, model.hidden)) model.showHidden(true)
+                    if (!visible(name, model.folders.hidden)) model.folders.showHidden(true)
                     model.reveal(made)
                 }
             }
@@ -261,7 +261,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
 
     internal fun recent(share: Boolean, files: List<File>) {
         confirmRecent = null
-        if (share) model.shareSelected(files) else throwAway(files)
+        if (share) model.showing.shareSelected(files) else throwAway(files)
     }
 
     // --- the trash
@@ -322,7 +322,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     }
     private suspend fun reload() {
         if (trash == null) return
-        val items = withContext(Dispatchers.IO) { model.storages().flatMap(Trash::list).sortedByDescending { it.time } }
+        val items = withContext(Dispatchers.IO) { model.folders.storages().flatMap(Trash::list).sortedByDescending { it.time } }
         if (trash != null) { trash = items; readingTrash = false }
     }
 
@@ -343,7 +343,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         val changed = search?.text != text || search?.chips != chips
         if (changed) list("search").requestScrollToItem(0)
         val running = text.isNotBlank() || chips.isNotEmpty()
-        val hidden = model.hidden
+        val hidden = model.folders.hidden
         val query = Search(text, chips, running = running)
         // Nothing waiting for the next batch may be acted on.
         val previous = selected.ifEmpty { search?.waiting.orEmpty() }
@@ -412,7 +412,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         val query = panel.search ?: return
         if (query.running || query.found == null) return
         panel.sorting?.cancel()
-        val order = model.order
+        val order = model.folders.order
         panel.sorting = model.viewModelScope.launch {
             val sorted = withContext(Dispatchers.Default) {
                 val weights = HashMap<File, Long>()

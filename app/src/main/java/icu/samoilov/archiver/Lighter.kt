@@ -139,13 +139,13 @@ internal suspend fun estimate(files: List<File>, size: PhotoSize) = withContext(
 }
 
 internal fun ArchiverModel.lighten(files: List<File>, size: PhotoSize, share: Boolean) {
-    if (share && files.size > ArchiverModel.SHARED) { shareLimit(files.size); return }
+    if (share && files.size > ArchiverModel.SHARED) { showing.shareLimit(files.size); return }
     val home = if (share) opened else folder ?: return
     val still = documents.current()
     work(R.string.saving, into = home) {
-        if (!share) checkPlace(home)
+        if (!share) scratch.checkPlace(home)
         if (!still()) return@work
-        val part = withContext(NonCancellable + Dispatchers.IO) { temporary(home, own = share) }
+        val part = withContext(NonCancellable + Dispatchers.IO) { scratch.temporary(home, own = share) }
         try {
             val (dir, made) = withContext(Dispatchers.IO) {
                 if (share) home.mkdirs()
@@ -184,11 +184,11 @@ internal fun ArchiverModel.lighten(files: List<File>, size: PhotoSize, share: Bo
             if (!still()) return@work
             if (share) {
                 copies += dir
-                shareSelected(made.map { dir.resolve(it.name) })
+                showing.shareSelected(made.map { dir.resolve(it.name) })
             } else {
                 dropSelection()
                 message = words(R.string.saved, dir.path)
             }
-        } finally { withContext(NonCancellable + Dispatchers.IO) { discard(part, false) } }
+        } finally { withContext(NonCancellable + Dispatchers.IO) { scratch.discard(part, false) } }
     }
 }

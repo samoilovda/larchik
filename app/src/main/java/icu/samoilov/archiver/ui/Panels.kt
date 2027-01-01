@@ -47,7 +47,7 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
     val open = active.archive
     val panels = if (model.adding != null) listOf(active) else model.panels.visible(both)
     if (both && panels.size == 1) {
-        if (model.busy == null) LaunchedEffect(active) { model.showOther() }
+        if (model.busy == null) LaunchedEffect(active) { model.folders.showOther() }
         if (active.start) { HomeScreen(model, snackbar, wide); return }
     }
 
@@ -62,7 +62,7 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
     val tight = both && compact || !wide && (width < 360.dp || largeText())
     val extra: (@Composable MoreScope.() -> Unit)? = if (!tight) null else ({
         val (label, icon) = model.nextLayout()
-        item(label, icon, model::nextView)
+        item(label, icon, model.folders::nextView)
         if (both) item(R.string.one_panel, Icons.Outlined.CropSquare) { model.split(false) }
     })
     val menu: @Composable MoreScope.() -> Unit = {
@@ -79,7 +79,7 @@ internal fun Browser(model: ArchiverModel, snackbar: @Composable () -> Unit, wid
             model.panels.other.destination(transfer)?.let { target ->
                 // Up to five icons and the selection count share the bar with the two buttons.
                 val room = ((width - 400.dp) / 2).coerceIn(80.dp, 240.dp)
-                val name = if (target == model.root) stringResource(R.string.storage) else model.title(target)
+                val name = if (target == model.root) stringResource(R.string.storage) else model.folders.title(target)
                 val right = active === model.panels.both.first()
                 if (open != null) Across(R.string.extract_all, R.string.extract_other, name, target.path, room, right) { model.across(transfer, true) }
                 else {
@@ -180,7 +180,7 @@ private fun Path(model: ArchiverModel, panel: Panel, modifier: Modifier, pathsOn
     Row(modifier.background(if (active) colors.primaryContainer else colors.surfaceVariant).then(area)
         .semantics { if (active) stateDescription = label }, verticalAlignment = Alignment.CenterVertically) {
         if (!pathsOnly) {
-            val parent = folder?.let(model::up)
+            val parent = folder?.let(model.folders::up)
             if (parent != null || open != null) Tool(Icons.Outlined.ArrowUpward, stringResource(R.string.up_level)) {
                 model.activate(panel)
                 model.upLevel(split = true)
@@ -189,7 +189,7 @@ private fun Path(model: ArchiverModel, panel: Panel, modifier: Modifier, pathsOn
         }
         val path = when {
             open != null -> (generateSequence(open) { it.outer }.toList().asReversed().map { it.source.name } + open.path).joinToString("/").trimEnd('/')
-            folder == model.root -> model.title(model.root)
+            folder == model.root -> model.folders.title(model.root)
             folder != null -> place(folder)
             else -> stringResource(R.string.recent)
         }

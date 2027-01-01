@@ -118,7 +118,7 @@ internal fun ReadingScreen(model: ArchiverModel, view: Reading, snackbar: @Compo
                 problem != 0 -> Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
                     Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
                     Text(stringResource(problem))
-                    Button({ model.openOutside(view.item) }) { Text(stringResource(R.string.open_outside)) }
+                    Button({ model.showing.openOutside(view.item) }) { Text(stringResource(R.string.open_outside)) }
                 }
                 sheets != null -> Sheets(model, sheets, fail)
                 else -> CircularProgressIndicator()
@@ -233,10 +233,10 @@ private fun BookScreen(model: ArchiverModel, view: Reading, book: Book, outline:
                 Tool(Icons.Outlined.Search, stringResource(R.string.text_find)) { find() }
                 More {
                     item(R.string.read_look, Icons.Outlined.TextFields) { appearance = true }
-                    item(R.string.share, Icons.Outlined.Share) { model.shareShown(view.item) }
-                    if (model.borrowed(view.item)) item(R.string.keep_file, Icons.Outlined.SaveAlt) { model.keep(view.item) }
-                    view.item.entry?.let { entry -> item(R.string.extract_shown, Icons.Outlined.SaveAlt) { model.extractShown(entry) } }
-                    item(R.string.open_outside, Icons.AutoMirrored.Outlined.OpenInNew) { model.openOutside(view.item) }
+                    item(R.string.share, Icons.Outlined.Share) { model.showing.shareShown(view.item) }
+                    if (model.showing.borrowed(view.item)) item(R.string.keep_file, Icons.Outlined.SaveAlt) { model.showing.keep(view.item) }
+                    view.item.entry?.let { entry -> item(R.string.extract_shown, Icons.Outlined.SaveAlt) { model.extracting.extractShown(entry) } }
+                    item(R.string.open_outside, Icons.AutoMirrored.Outlined.OpenInNew) { model.showing.openOutside(view.item) }
                 }
             }
         }

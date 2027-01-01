@@ -89,11 +89,11 @@ internal fun ArchiverModel.importInk(book: Book, uri: Uri, show: (Bitmap) -> Uni
     val still = documents.current()
     work(R.string.opening) {
         val image = withContext(Dispatchers.IO) {
-            val part = temporary()
+            val part = scratch.temporary()
             try { smallPhoto(Storage.copyIn(app, listOf(uri), part).single(), 1600) }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { throw icu.samoilov.archiver.engine.ArchiveError(words(R.string.no_picture)) }
-            finally { discard(part, false) }
+            finally { scratch.discard(part, false) }
         }
         if (still() && documents.book === book) show(image)
     }
@@ -105,12 +105,12 @@ internal fun ArchiverModel.keepInk(book: Book, file: File, image: Bitmap?, done:
         withContext(Dispatchers.IO) {
             if (image == null) check(file.delete()) { words(R.string.doc_failed) }
             else {
-                val part = temporary(file.parentFile!!, own = true)
+                val part = scratch.temporary(file.parentFile!!, own = true)
                 try {
                     part.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) { words(R.string.doc_failed) } }
                     ensureActive()
                     Files.move(part.toPath(), file.toPath())
-                } finally { discard(part, true) }
+                } finally { scratch.discard(part, true) }
             }
         }
         if (still() && documents.book === book) done()

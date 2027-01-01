@@ -97,7 +97,7 @@ private fun PlayerScreen(model: ArchiverModel, view: Playback, p: Player, snackb
                     p.failed -> Column(Modifier.fillMaxSize().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                         Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                         Text(stringResource(R.string.cannot_play))
-                        Button({ model.openOutside(p.item) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.open_outside)) }
+                        Button({ model.showing.openOutside(p.item) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.open_outside)) }
                     }
                     !p.ready -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                     low -> Row(Modifier.fillMaxSize().navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
@@ -235,7 +235,7 @@ internal fun SoundBar(model: ArchiverModel, home: Boolean) {
     if (p == null && (last == null || !home)) return
     val open = stringResource(R.string.open_player)
     Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
-        Row(Modifier.fillMaxWidth().clickable(onClickLabel = open) { model.openPlayer(play = false) }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+        Row(Modifier.fillMaxWidth().clickable(onClickLabel = open) { model.showing.openPlayer(play = false) }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             .padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                 Text(p?.name ?: last!!.file.nameWithoutExtension, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -243,7 +243,7 @@ internal fun SoundBar(model: ArchiverModel, home: Boolean) {
                 if (below.isNotEmpty()) Text(below, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (p?.playing == true) Tool(Icons.Outlined.Pause, stringResource(R.string.player_pause)) { p.pause() }
-            else Tool(Icons.Outlined.PlayArrow, stringResource(R.string.player_play)) { if (p != null) p.play() else model.openPlayer() }
+            else Tool(Icons.Outlined.PlayArrow, stringResource(R.string.player_play)) { if (p != null) p.play() else model.showing.openPlayer() }
             if (p != null) Tool(Icons.Outlined.SkipNext, stringResource(R.string.player_next)) { Sound.skip(1) }
             Tool(Icons.Outlined.Close, stringResource(R.string.close_player)) { Sound.forget() }
         }

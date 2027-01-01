@@ -124,7 +124,7 @@ internal fun ArchiverModel.skip(view: Playback, step: Int, password: String? = a
             index = view.next(index, step) ?: return@work
             val entry = view.items[index].entry ?: return@work
             if (entry.encrypted && password == null) throw PasswordNeeded(false)
-            val file = take(open.content.copy(password = password), entry, folder) ?: throw ArchiveError(words(R.string.no_file))
+            val file = showing.take(open.content.copy(password = password), entry, folder) ?: throw ArchiveError(words(R.string.no_file))
             val matches = withContext(Dispatchers.IO) { video(file) == view.video }
             if (!current()) return@work
             if (!matches) {

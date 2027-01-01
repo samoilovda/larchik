@@ -49,7 +49,7 @@ fun Dialogs(model: ArchiverModel) {
     if (model.dropping) AlertDialog(
         onDismissRequest = { model.dropping = false },
         title = { Text(stringResource(R.string.drop_question)) },
-        confirmButton = { TextButton(model::dropRevision) { Text(stringResource(R.string.drop_changes)) } },
+        confirmButton = { TextButton(model.making::dropRevision) { Text(stringResource(R.string.drop_changes)) } },
         dismissButton = { TextButton({ model.dropping = false }) { Text(stringResource(R.string.cancel)) } },
     )
     // Out of the way while a folder is being chosen for the archive.
@@ -106,7 +106,7 @@ fun Dialogs(model: ArchiverModel) {
         AlertDialog(
             onDismissRequest = { model.gaps = null },
             title = { Text(stringResource(R.string.gaps_title)) },
-            text = { Text(stringResource(R.string.gaps_text, model.listed(gaps.names))) },
+            text = { Text(stringResource(R.string.gaps_text, model.extracting.listed(gaps.names))) },
             confirmButton = { TextButton({ model.gaps = null; gaps.again() }) { Text(stringResource(R.string.again)) } },
             dismissButton = { TextButton({ model.gaps = null; gaps.anyway() }) { Text(stringResource(R.string.open_anyway)) } },
         )
@@ -139,7 +139,7 @@ fun Dialogs(model: ArchiverModel) {
                     if (renewal.locked) Text(stringResource(R.string.renew_locked))
                 }
             },
-            confirmButton = { TextButton({ model.renew() }) { Text(stringResource(R.string.save)) } },
+            confirmButton = { TextButton({ model.making.renew() }) { Text(stringResource(R.string.save)) } },
             dismissButton = { TextButton({ model.renewal = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
@@ -163,18 +163,18 @@ private fun CreateDialog(model: ArchiverModel, new: ArchiverModel.NewArchive) {
     val context = LocalContext.current
     if (new.revising) {
         AlertDialog(
-            onDismissRequest = model::dropNew,
+            onDismissRequest = model.making::dropNew,
             title = { Text(stringResource(R.string.save_copy)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(new.stem, { model.change(new.copy(name = it)) }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.name)) },
+                    OutlinedTextField(new.stem, { model.making.change(new.copy(name = it)) }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.name)) },
                         suffix = { Text(new.suffix) }, singleLine = true)
-                    Where(new.home, Modifier.fillMaxWidth(), model.hasAccess) { model.pickFolder(null) }
+                    Where(new.home, Modifier.fillMaxWidth(), model.folders.hasAccess) { model.pickFolder(null) }
                     Text(stringResource(R.string.keep_old))
                 }
             },
-            confirmButton = { TextButton(model::create, enabled = new.ready) { Text(stringResource(R.string.save)) } },
-            dismissButton = { TextButton(model::dropNew) { Text(stringResource(R.string.cancel)) } },
+            confirmButton = { TextButton(model.making::create, enabled = new.ready) { Text(stringResource(R.string.save)) } },
+            dismissButton = { TextButton(model.making::dropNew) { Text(stringResource(R.string.cancel)) } },
         )
         return
     }
@@ -191,33 +191,33 @@ private fun CreateDialog(model: ArchiverModel, new: ArchiverModel.NewArchive) {
         }
     }
     AlertDialog(
-        onDismissRequest = model::dropNew,
+        onDismissRequest = model.making::dropNew,
         title = { Text(stringResource(R.string.new_archive)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
                 Text(inside?.let { (files, bytes) -> pluralStringResource(R.plurals.files, files, files) + " · " + size(context, bytes) } ?: "…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(new.stem, { model.change(new.copy(name = it)) }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.name)) },
+                OutlinedTextField(new.stem, { model.making.change(new.copy(name = it)) }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.name)) },
                     suffix = { Text(new.suffix) }, singleLine = true)
-                Choice(listOf("ZIP", "7z"), if (new.sevenZ) 1 else 0) { model.change(new.copy(sevenZ = it == 1)) }
+                Choice(listOf("ZIP", "7z"), if (new.sevenZ) 1 else 0) { model.making.change(new.copy(sevenZ = it == 1)) }
                 Text(stringResource(if (new.sevenZ) R.string.about_7z else R.string.about_zip), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val levels = listOf(0, 1, 5, 9)
                 Text(stringResource(R.string.level), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Choice(listOf(R.string.level_none, R.string.level_fast, R.string.level_normal, R.string.level_max).map { stringResource(it) }, levels.indexOf(new.level)) { model.change(new.copy(level = levels[it])) }
-                PasswordField(new.password, stringResource(R.string.password_optional), new.shown, { model.change(new.copy(shown = !new.shown)) }) {
-                    model.change(new.copy(password = it))
+                Choice(listOf(R.string.level_none, R.string.level_fast, R.string.level_normal, R.string.level_max).map { stringResource(it) }, levels.indexOf(new.level)) { model.making.change(new.copy(level = levels[it])) }
+                PasswordField(new.password, stringResource(R.string.password_optional), new.shown, { model.making.change(new.copy(shown = !new.shown)) }) {
+                    model.making.change(new.copy(password = it))
                 }
                 if (!new.shown) PasswordField(new.again, stringResource(R.string.once_more), mismatch = new.again.isNotEmpty() && new.again != new.password) {
-                    model.change(new.copy(again = it))
+                    model.making.change(new.copy(again = it))
                 }
-                Pieces(new.piece) { model.change(new.copy(piece = it)) }
+                Pieces(new.piece) { model.making.change(new.copy(piece = it)) }
                 if (inside?.third == true) Text(stringResource(R.string.same_names), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Where(new.home, Modifier.fillMaxWidth(), model.hasAccess) { model.pickFolder(null) }
+                Where(new.home, Modifier.fillMaxWidth(), model.folders.hasAccess) { model.pickFolder(null) }
             }
         },
         confirmButton = {
-            TextButton(model::create, enabled = new.ready) { Text(stringResource(if (new.share) R.string.compress_share else R.string.compress_now)) }
+            TextButton(model.making::create, enabled = new.ready) { Text(stringResource(if (new.share) R.string.compress_share else R.string.compress_now)) }
         },
-        dismissButton = { TextButton(model::dropNew) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { TextButton(model.making::dropNew) { Text(stringResource(R.string.cancel)) } },
     )
 }
 

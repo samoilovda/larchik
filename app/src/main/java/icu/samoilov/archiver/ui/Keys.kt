@@ -423,20 +423,20 @@ private fun Keys.execute(model: ArchiverModel, action: Command, shift: Boolean, 
             open == null && actions.search != null -> actions.endSearch()
             selected.isNotEmpty() -> dropPicked()
             carrying -> actions.dropCarried()
-            active.revision != null -> leaveRevision()
+            active.revision != null -> model.making.leaveRevision()
         }
         Command.Parent -> if (screen == Screen.Hits) back() else upLevel(both)
         Command.Find -> when {
             search != null -> search?.requestFocus()
             open != null -> { dropPicked(); find("") }
             active.start -> {
-                if (selected.isEmpty()) pick(recent.orEmpty().map { it.file.path })
+                if (selected.isEmpty()) pick(model.folders.recent.orEmpty().map { it.file.path })
                 searchInside()
             }
             else -> actions.startSearch()
         }
         Command.NewFolder -> naming = ""
-        Command.Paste -> if (active.revision != null) pasteIntoCopy() else actions.put()
+        Command.Paste -> if (active.revision != null) model.making.pasteIntoCopy() else actions.put()
         else -> {
             if (rows == null || rows.current == null && (rows.key in active.cursors || revealed != null)) return
             val at = rows.here()

@@ -158,7 +158,7 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
                     if (files.size > 1) Twins.Group(files, group.size) else null
                 }
             }
-            if (kept.isNotEmpty()) model.error = app.getString(R.string.twins_changed, model.listed(kept))
+            if (kept.isNotEmpty()) model.error = app.getString(R.string.twins_changed, model.extracting.listed(kept))
         }
     }
 
@@ -175,7 +175,7 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
     // --- names of a group
 
     fun rename(files: List<File>) {
-        if (files.any { it.name == "Android" && it.parentFile == model.storage(it) }) { model.error = app.getString(R.string.system_folder); return }
+        if (files.any { it.name == "Android" && it.parentFile == model.folders.storage(it) }) { model.error = app.getString(R.string.system_folder); return }
         val tool = RenameView(files)
         open = tool
         change(tool, tool.rule)

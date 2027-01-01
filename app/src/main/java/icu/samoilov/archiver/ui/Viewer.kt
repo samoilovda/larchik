@@ -61,13 +61,13 @@ import kotlinx.coroutines.launch
 /** What can be done with the thing on show. */
 @Composable
 internal fun Actions(model: ArchiverModel, item: ArchiverModel.Shown, more: @Composable MoreScope.() -> Unit = {}) {
-    Tool(Icons.Outlined.Share, stringResource(R.string.share)) { model.shareShown(item) }
+    Tool(Icons.Outlined.Share, stringResource(R.string.share)) { model.showing.shareShown(item) }
     // A file of the phone is where it should be already.
-    item.entry?.let { entry -> Tool(Icons.Outlined.SaveAlt, stringResource(R.string.extract_shown)) { model.extractShown(entry) } }
-    if (model.borrowed(item)) Tool(Icons.Outlined.SaveAlt, stringResource(R.string.keep_file)) { model.keep(item) }
+    item.entry?.let { entry -> Tool(Icons.Outlined.SaveAlt, stringResource(R.string.extract_shown)) { model.extracting.extractShown(entry) } }
+    if (model.showing.borrowed(item)) Tool(Icons.Outlined.SaveAlt, stringResource(R.string.keep_file)) { model.showing.keep(item) }
     More {
         more()
-        item(R.string.open_outside, Icons.AutoMirrored.Outlined.OpenInNew) { model.openOutside(item) }
+        item(R.string.open_outside, Icons.AutoMirrored.Outlined.OpenInNew) { model.showing.openOutside(item) }
     }
 }
 
@@ -132,7 +132,7 @@ private fun Leaves(
                 Actions(model, shown) {
                     item(R.string.print, Icons.Outlined.Print) { scope.launch {
                         val view = model.viewing as? ArchiverModel.Pictures ?: return@launch
-                        val file = model.picture(shown, view.folder)
+                        val file = model.showing.picture(shown, view.folder)
                         if (file == null) model.message = nothing else printPicture(context, shown.name, file)
                     } }
                 }
@@ -178,7 +178,7 @@ private fun result(picture: ImageBitmap?): Result<ImageBitmap> = if (picture != 
 fun PicturesScreen(model: ArchiverModel, view: ArchiverModel.Pictures, snackbar: @Composable () -> Unit) =
     Leaves(model, view.items.size, view.start, { view.items[it] }, snackbar) { number, turns, current, tapped, zoomed ->
         val item = view.items[number]
-        val picture by produceState<Result<ImageBitmap>?>(null, item) { value = result(model.picture(item, view.folder)?.let { withContext(Dispatchers.IO) { Preview.picture(it) } }) }
+        val picture by produceState<Result<ImageBitmap>?>(null, item) { value = result(model.showing.picture(item, view.folder)?.let { withContext(Dispatchers.IO) { Preview.picture(it) } }) }
         Leaf(picture, item.name, R.string.no_picture, turns, current, tapped, zoomed = zoomed)
     }
 

@@ -39,7 +39,7 @@ private fun Card(model: ArchiverModel, item: Shelf.Item) {
     var menu by remember { mutableStateOf(false) }
     val more = stringResource(R.string.more_actions)
     Box {
-        Surface(Modifier.width(if (largeText()) 260.dp else 200.dp).clip(MaterialTheme.shapes.medium).combinedClickable(onLongClickLabel = more, onLongClick = { menu = true }) { model.openShelf(item.file) },
+        Surface(Modifier.width(if (largeText()) 260.dp else 200.dp).clip(MaterialTheme.shapes.medium).combinedClickable(onLongClickLabel = more, onLongClick = { menu = true }) { model.showing.openShelf(item.file) },
             MaterialTheme.shapes.medium, MaterialTheme.colorScheme.surfaceContainer) {
             Column(Modifier.padding(12.dp), Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.heightIn(min = 44.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
