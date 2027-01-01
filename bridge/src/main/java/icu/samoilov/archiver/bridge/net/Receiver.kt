@@ -36,7 +36,7 @@ internal interface Sink {
 
 /** Times are in milliseconds. */
 internal class Limits(val head: Long = 15_000, val read: Int = 20_000, val answer: Long = 120_000, val idle: Long = 60_000, val json: Int = 2 shl 20, val files: Int = 1000,
-    val connections: Int = 24, val perAddress: Int = 8, val declines: Int = 3)
+    val connections: Int = 24, val perAddress: Int = 8, val tries: Int = 3)
 
 internal enum class End { Done, ByUs, ByThem, Broken }
 
@@ -49,8 +49,6 @@ internal interface Listener {
     fun ended(offer: Offer, saved: Int, how: End) {}
     fun noRoom(offer: Offer) {}
     fun cancelled(by: InetAddress, id: String?) {}
-    /** True while this phone is sending: one transfer at a time, in either direction. */
-    fun busy(): Boolean = false
 }
 
 /**
@@ -76,18 +74,25 @@ internal class Receiver(private val identity: Identity, private val store: Store
     private val servers = HashMap<InetAddress, ServerSocket>()
     private val open = HashSet<Socket>()
     private val each = ConcurrentHashMap<InetAddress, Int>()
-    private val declined = HashMap<InetAddress, Int>()
+    /** How often an address has come to the screen without being accepted. */
+    private val tries = HashMap<InetAddress, Int>()
+    private var sending = false
     private val threads = ThreadPoolExecutor(0, limits.connections, 10, TimeUnit.SECONDS, SynchronousQueue())
     private val reaper = clock.scheduleWithFixedDelay(::reap, 2, 2, TimeUnit.SECONDS)
     private val lock = Any()
     private var asking: Question? = null
-    private var session: Session? = null
+    @Volatile private var session: Session? = null
     private var closed = false
     @Volatile var port = 0
         private set
 
-    val received get() = synchronized(lock) { session?.bytes?.get() ?: 0 }
-    val current get() = synchronized(lock) { session?.current }
+    // For the screen, so without the lock: saving a file may hold it for a while.
+    val received get() = session?.bytes?.get() ?: 0
+    val current get() = session?.current
+
+    /** One transfer at a time, in either direction: before sending, this keeps requests out. False when one is here already, on the screen or about to be. */
+    fun claim(): Boolean = synchronized(lock) { if (closed || sending || asking != null || session != null) false else { sending = true; true } }
+    fun release() = synchronized(lock) { sending = false }
 
     /** Listens on these addresses and no others; calling it again follows a change of networks. Another LocalSend on this phone may have taken the usual port. */
     fun listen(addresses: Collection<InetAddress>, first: Int = PORT) = synchronized(lock) {
@@ -158,7 +163,8 @@ internal class Receiver(private val identity: Identity, private val store: Store
             "/register" -> {
                 val device = Device.read(Json.read(body.text(16 * 1024)))
                 reply(out, 200, me().json())
-                if (device.fingerprint != identity.fingerprint) listener.met(Peer(from, device))
+                // Without a fingerprint there would be nothing to hold its certificate against later.
+                if (device.fingerprint.isNotEmpty() && device.fingerprint != identity.fingerprint) listener.met(Peer(from, device))
             }
             "/prepare-upload" -> {
                 val text = body.text(limits.json)
@@ -175,9 +181,10 @@ internal class Receiver(private val identity: Identity, private val store: Store
         val question = Question(offer)
         val fits = offer.size < store.free()
         synchronized(lock) {
-            if (closed || asking != null || session != null || listener.busy()) throw Refusal(409, "busy")
-            // Whoever was sent away three times does not get to cover the screen again.
-            if ((declined[offer.from.address] ?: 0) >= limits.declines) throw Refusal(429, "declined before")
+            if (closed || asking != null || session != null || sending) throw Refusal(409, "busy")
+            // Declined, called off, unanswered or too big: after three in a row without a yes, this address does not get to the screen again.
+            if ((tries[offer.from.address] ?: 0) >= limits.tries) throw Refusal(429, "too many requests")
+            tries.merge(offer.from.address, 1, Int::plus)
             if (fits) { asking = question; listener.asked(offer) }
         }
         if (!fits) { listener.noRoom(offer); throw Refusal(500, "no room") }
@@ -212,8 +219,7 @@ internal class Receiver(private val identity: Identity, private val store: Store
         val question = asking?.takeIf { it.offer === offer } ?: return false
         asking = null
         question.verdict = yes
-        if (yes) { session = Session(offer, secret(), offer.files.associate { it.id to Item(it, secret()) }); listener.started(offer) }
-        else declined.merge(offer.from.address, 1, Int::plus)
+        if (yes) { tries -= offer.from.address; session = Session(offer, secret(), offer.files.associate { it.id to Item(it, secret()) }); listener.started(offer) }
         true
     }
 

@@ -17,13 +17,20 @@ internal interface Outgoing {
 internal class Changed : IOException("the file has changed")
 
 internal sealed interface Outcome {
+    /** All the other side chose. It may take fewer than were offered. */
     data class Sent(val count: Int, val total: Int) : Outcome
     data class Broken(val count: Int, val total: Int) : Outcome
+    /** A certificate other than the announced one, at the start or after [count] files. */
+    data class Stranger(val count: Int, val total: Int) : Outcome
+    /** Agreed, and then there was nothing to send: LocalSend says so when all files are unticked. */
+    data object Nothing : Outcome
     data object Refused : Outcome
     data object Busy : Outcome
     data object Locked : Outcome
     data object Unreachable : Outcome
-    data object Stranger : Outcome
+    /** It answered, but could not go on. */
+    data object Failed : Outcome
+    data object TooOften : Outcome
     data object Cancelled : Outcome
 }
 
@@ -37,7 +44,8 @@ internal class Sender(private val client: Client, private val me: Device, privat
     @Volatile var current = 0
         private set
     val sent get() = bytes.get()
-    val total = files.sumOf { it.size }
+    @Volatile var total = files.sumOf { it.size }
+        private set
 
     fun cancel() = line.close()
 
@@ -45,7 +53,7 @@ internal class Sender(private val client: Client, private val me: Device, privat
     fun cancelled(by: InetAddress, id: String?): Boolean = (by == peer.address && session != null && id == session).also { if (it) line.close() }
 
     fun send(): Outcome {
-        val outcome = try { transfer() } catch (_: WrongDevice) { Outcome.Stranger } catch (_: IOException) { if (session == null) Outcome.Unreachable else Outcome.Broken(0, files.size) } catch (_: Json.Bad) { Outcome.Unreachable }
+        val outcome = try { transfer() } catch (_: WrongDevice) { Outcome.Stranger(0, files.size) } catch (_: IOException) { Outcome.Unreachable } catch (_: Json.Bad) { Outcome.Failed }
         if (!line.closed) return outcome
         // The closed connection already tells a Bridge. LocalSend waits for these words.
         try { client.post(peer, "/cancel" + session?.let { "?sessionId=" + encode(it) }.orEmpty(), null, wait = 2000, connect = 2000, within = 3000) } catch (_: IOException) {}
@@ -57,26 +65,29 @@ internal class Sender(private val client: Client, private val me: Device, privat
         val answer = client.post(peer, "/prepare-upload", mapOf("info" to me.json(), "files" to files.withIndex().associate { (i, file) ->
             ids[i] to mapOf("id" to ids[i], "fileName" to file.name, "size" to file.size, "fileType" to file.type)
         }), line, wait = patience)
-        when (answer.code) { 200 -> {}; 204 -> return Outcome.Sent(files.size, files.size); 401 -> return Outcome.Locked; 403 -> return Outcome.Refused; 409, 429 -> return Outcome.Busy; else -> return Outcome.Unreachable }
+        when (answer.code) { 200 -> {}; 204 -> return Outcome.Nothing; 401 -> return Outcome.Locked; 403 -> return Outcome.Refused; 409 -> return Outcome.Busy; 429 -> return Outcome.TooOften; else -> return Outcome.Failed }
         val map = Json.read(answer.text) as? Map<*, *> ?: throw Json.Bad("no session")
         val id = (map["sessionId"] as? String)?.takeIf { it.length <= 512 } ?: throw Json.Bad("no session")
         val tokens = map["files"] as? Map<*, *> ?: throw Json.Bad("no tokens")
         // From here on the certificate has to stay the one that took the offer, also when the address was typed by hand.
         val same = if (answer.shown == null) peer else peer.copy(device = peer.device.copy(fingerprint = answer.shown))
         session = id
+        val chosen = files.indices.mapNotNull { i -> (tokens[ids[i]] as? String)?.takeIf { it.length <= 512 }?.let { i to it } }
+        if (chosen.isEmpty()) return Outcome.Nothing
+        total = chosen.sumOf { (i) -> files[i].size }
         accepted = true
         var done = 0
-        for ((i, file) in files.withIndex()) {
+        for ((i, token) in chosen) {
+            val file = files[i]
             current = i
-            // The other side may take only some of the files.
-            val token = (tokens[ids[i]] as? String)?.takeIf { it.length <= 512 } ?: continue
             val before = sent
             val code = try { upload(same, file, "$API/upload?sessionId=${encode(id)}&fileId=${encode(ids[i])}&token=${encode(token)}") }
                 catch (_: Changed) { bytes.set(before); continue }
-                catch (e: IOException) { if (e is WrongDevice) throw e; return Outcome.Broken(done, files.size) }
+                catch (_: WrongDevice) { return Outcome.Stranger(done, files.size) }
+                catch (_: IOException) { return Outcome.Broken(done, files.size) }
             if (code in 200..299) { done++; bytes.set(before + file.size) } else { bytes.set(before); if (code == 403 || code == 409) return Outcome.Broken(done, files.size) }
         }
-        return if (done == files.size) Outcome.Sent(done, files.size) else Outcome.Broken(done, files.size)
+        return if (done == chosen.size) Outcome.Sent(done, files.size) else Outcome.Broken(done, files.size)
     }
 
     private fun more(input: InputStream) = try { input.read() >= 0 } catch (_: Exception) { true }

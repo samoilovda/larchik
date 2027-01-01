@@ -23,7 +23,7 @@
     <string name="address_wrong">No es una dirección de la red local.</string>
     <string name="address_nobody">Nadie responde en esta dirección.</string>
     <string name="find">Buscar</string>
-    <string name="known">Ya habéis intercambiado archivos</string>
+    <string name="known">Ya has intercambiado archivos con este dispositivo</string>
     <string name="unknown">Dispositivo nuevo</string>
     <string name="unproved">El dispositivo no demostró quién es: el nombre puede ser inventado.</string>
     <string name="plain">Sin cifrar</string>
@@ -45,7 +45,7 @@
     <string name="keep_open">Mantén esta pantalla abierta hasta el final.</string>
     <string name="reading">Leyendo los archivos…</string>
     <string name="sent">Enviado a %1$s: %2$s</string>
-    <string name="sent_part">La transferencia a %1$s se interrumpió. Enviados %2$d de %3$d.</string>
+    <string name="sent_part">La transferencia a %1$s no terminó. Enviados %2$d de %3$d.</string>
     <string name="refused">%1$s rechazó los archivos.</string>
     <string name="busy">%1$s está ocupado con otra transferencia. Inténtalo más tarde.</string>
     <string name="locked">%1$s pide un PIN. Puente no puede introducirlo: desactívalo en LocalSend en ese dispositivo.</string>
@@ -65,6 +65,12 @@
     <string name="too_many">Como máximo %1$d archivos a la vez. Empaquétalos primero en un archivo.</string>
     <string name="no_key">Android no pudo crear una clave, así que no hay con qué cifrar. Puente no funciona aquí.</string>
     <string name="more">y %1$d más</string>
+    <string name="sent_some">Enviado a %1$s: %2$d de %3$d. El otro dispositivo no aceptó el resto.</string>
+    <string name="took_none">%1$s respondió que no hay nada que transferir. No se envió ningún archivo.</string>
+    <string name="failed">%1$s no pudo recibir los archivos. Puede que no tenga espacio suficiente.</string>
+    <string name="too_often">%1$s no acepta más solicitudes por ahora. Vuelve a abrir la aplicación allí e inténtalo de nuevo.</string>
+    <string name="stranger_later">La transferencia se detuvo: otro dispositivo empezó a responder en lugar de %1$s. Enviados antes: %2$d de %3$d.</string>
+    <string name="queued">Los archivos nuevos se podrán enviar después de esta transferencia.</string>
     <plurals name="files">
         <item quantity="one">%d archivo</item>
         <item quantity="many">%d de archivos</item>

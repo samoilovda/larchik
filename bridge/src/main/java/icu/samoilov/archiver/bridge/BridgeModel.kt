@@ -8,7 +8,6 @@ import android.os.SystemClock
 import android.text.format.Formatter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
@@ -39,9 +38,6 @@ internal sealed interface Status {
 /** One transfer on the screen, in or out. */
 internal data class Going(val peer: String, val out: Boolean, val accepted: Boolean, val done: Long, val total: Long, val file: String)
 
-/** With [stays] it was found on the user's word, by address or by a search, and is not expected to answer announcements. */
-internal class Seen(val peer: Peer, val at: Long, val stays: Boolean)
-
 /** All state is changed on the main thread. The network exists only between [start] and [stop], that is, while the screen is seen. */
 internal class BridgeModel(app: Application) : AndroidViewModel(app) {
     private val settings = app.getSharedPreferences("bridge", Context.MODE_PRIVATE)
@@ -54,11 +50,13 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
     var status by mutableStateOf<Status>(Status.Starting); private set
     var alias by mutableStateOf(settings.getString("alias", null) ?: safeText(Build.MODEL).ifEmpty { "Android" }); private set
     var code by mutableStateOf(""); private set
-    val peers = mutableStateListOf<Seen>()
+    var peers by mutableStateOf<List<Seen>>(emptyList()); private set
     var files by mutableStateOf<List<SharedFile>>(emptyList()); private set
     var reading by mutableStateOf(false); private set
     var request by mutableStateOf<Offer?>(null); private set
     var going by mutableStateOf<Going?>(null); private set
+    /** Files were handed over during a transfer, and their turn comes after it. */
+    var queued by mutableStateOf(false); private set
     var message by mutableStateOf<String?>(null)
     var scan by mutableFloatStateOf(-1f); private set
     var fresh = true; private set
@@ -77,16 +75,10 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
         fun me(): Device = Device(alias, safeText(Build.MANUFACTURER.replaceFirstChar(Char::uppercase), 40), "mobile", identity.fingerprint, receiver.port.takeIf { it != 0 } ?: PORT)
 
         /** Runs on the main thread, and not at all once the screen is gone. */
-        private fun here(act: () -> Unit) { viewModelScope.launch { if (engine === this@Engine) act() } }
+        fun here(act: () -> Unit) { viewModelScope.launch { if (engine === this@Engine) act() } }
 
         override fun met(peer: Peer) = met(peer, false)
-        fun met(peer: Peer, stays: Boolean) = here {
-            val old = peers.indexOfFirst { it.peer.address == peer.address && it.peer.device.fingerprint == peer.device.fingerprint }
-            val seen = Seen(peer, SystemClock.elapsedRealtime(), stays || old >= 0 && peers[old].stays)
-            // Invented devices must not grow the list without end.
-            if (old >= 0) peers[old] = seen else if (peers.size < 50) peers += seen
-        }
-        override fun busy() = sender != null
+        fun met(peer: Peer, stays: Boolean) = here { peers = peers.with(Seen(peer, SystemClock.elapsedRealtime(), stays)) }
         override fun asked(offer: Offer) = here { message = null; request = offer }
         override fun withdrawn(offer: Offer) = here { if (request === offer) request = null; message = text(R.string.withdrawn, offer.from.device.alias) }
         override fun noRoom(offer: Offer) = here { message = text(R.string.no_room, offer.from.device.alias, size(offer.size)) }
@@ -96,7 +88,7 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch { while (engine === this@Engine && going?.out == false) { going = going?.copy(done = receiver.received, file = receiver.current ?: going!!.file); delay(200) } }
         }
         override fun ended(offer: Offer, saved: Int, how: End) = here {
-            going = null
+            going = null; queued = false
             if (how == End.Done) offer.proved?.let(::remember)
             message = when (how) {
                 End.Done -> text(R.string.received, count(saved))
@@ -114,7 +106,7 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
                 here {
                     status = if (addresses.isEmpty()) Status.NoNetwork else Status.Ready(addresses)
                     // Devices answer every announcement, so one that was silent for a while has left.
-                    peers.removeAll { !it.stays && SystemClock.elapsedRealtime() - it.at > 20_000 }
+                    peers = peers.filter { it.stays || SystemClock.elapsedRealtime() - it.at <= 20_000 }
                 }
                 if (addresses.isNotEmpty()) discovery.announce(networks)
                 delay(4000)
@@ -160,8 +152,8 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
         this.engine = null
         if (going != null || request != null) message = text(R.string.left)
         sender?.cancel(); sender = null
-        going = null; request = null; scan = -1f
-        peers.clear()
+        going = null; queued = false; request = null; scan = -1f
+        peers = emptyList()
         status = Status.Starting
         // Not on this thread: closing waits for locks that a transfer may hold.
         closing = closers.launch { engine.close() }
@@ -181,11 +173,11 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
     fun take(intent: Intent) {
         fresh = false
         if (intent.action !in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE, "icu.samoilov.archiver.addon.FILES")) return
-        if (going != null) { message = text(R.string.finish_first); return }
         val uris = SharedFile.uris(getApplication(), intent)
         if (uris.isEmpty()) { message = text(R.string.nothing); return }
         if (uris.size > SharedFile.MOST) { message = text(R.string.too_many, SharedFile.MOST); return }
         message = null
+        queued = going != null
         reading = true
         files = emptyList()
         taking?.cancel()
@@ -193,7 +185,7 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
             val read = runInterruptible(Dispatchers.IO) { uris.mapNotNull { SharedFile.read(getApplication(), it) } }
             files = read
             reading = false
-            if (read.isEmpty()) message = text(R.string.nothing) else if (read.size < uris.size) message = text(R.string.skipped, uris.size - read.size)
+            if (read.isEmpty()) { queued = false; message = text(R.string.nothing) } else if (read.size < uris.size) message = text(R.string.skipped, uris.size - read.size)
         }
     }
     private var taking: Job? = null
@@ -216,22 +208,26 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
         val name = peer.device.alias
         going = Going(name, out = true, accepted = false, 0, sending.total, sent[0].name)
         viewModelScope.launch {
-            val job = launch { while (true) { delay(200); going = going?.copy(accepted = sending.accepted, done = sending.sent, file = sent[sending.current].name) } }
-            val outcome = withContext(Dispatchers.IO) { sending.send() }
+            val job = launch { while (true) { delay(200); going = going?.copy(accepted = sending.accepted, done = sending.sent, total = sending.total, file = sent[sending.current].name) } }
+            // Null when a request came in first and is about to be shown instead.
+            val outcome = withContext(Dispatchers.IO) { if (!engine.receiver.claim()) null else try { sending.send() } finally { engine.receiver.release() } }
             job.cancel()
             // The screen was closed, which has been said already.
             if (sender !== sending) return@launch
             sender = null
-            going = null
-            if (outcome is Outcome.Sent && peer.device.secure) remember(peer.device.fingerprint)
-            message = when (outcome) {
-                is Outcome.Sent -> text(R.string.sent, name, count(outcome.count))
+            going = null; queued = false
+            if (outcome is Outcome.Sent && outcome.count > 0 && peer.device.secure) remember(peer.device.fingerprint)
+            if (outcome != null) message = when (outcome) {
+                is Outcome.Sent -> if (outcome.count == outcome.total) text(R.string.sent, name, count(outcome.count)) else text(R.string.sent_some, name, outcome.count, outcome.total)
                 is Outcome.Broken -> text(R.string.sent_part, name, outcome.count, outcome.total)
                 Outcome.Refused -> text(R.string.refused, name)
                 Outcome.Busy -> text(R.string.busy, name)
                 Outcome.Locked -> text(R.string.locked, name)
                 Outcome.Unreachable -> text(R.string.unreachable, name)
-                Outcome.Stranger -> text(R.string.stranger, name)
+                is Outcome.Stranger -> if (outcome.count == 0) text(R.string.stranger, name) else text(R.string.stranger_later, name, outcome.count, outcome.total)
+                Outcome.Nothing -> text(R.string.took_none, name)
+                Outcome.Failed -> text(R.string.failed, name)
+                Outcome.TooOften -> text(R.string.too_often, name)
                 Outcome.Cancelled -> text(R.string.stopped)
             }
         }
@@ -251,11 +247,10 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
         if (scan >= 0) return
         scan = 0f
         val before = peers.size
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { scan(engine.client, engine.me(), networks(), { engine.met(it, true) }) { part -> viewModelScope.launch { if (scan >= 0) scan = part } } }
-            if (this@BridgeModel.engine !== engine) return@launch
-            scan = -1f
-            if (peers.size <= before) message = text(R.string.scan_none)
+        // In the scope of the engine, so that leaving the screen ends it.
+        engine.scope.launch {
+            runInterruptible { scan(engine.client, engine.me(), neighbours(networks()), PORT, { engine.met(it, true) }) { part -> engine.here { if (scan >= 0) scan = part } } }
+            engine.here { scan = -1f; if (peers.size <= before) message = text(R.string.scan_none) }
         }
     }
 
@@ -265,8 +260,8 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
         val engine = engine ?: return R.string.address_nobody
         val peer = withContext(Dispatchers.IO) { try { lookAt(engine.client, engine.me(), address, port, 3000) } catch (_: IOException) { null } } ?: return R.string.address_nobody
         if (peer.device.fingerprint == engine.identity.fingerprint) return R.string.address_nobody
-        peers.removeAll { it.peer.address == peer.address && it.peer.device.port == port }
-        peers.add(0, Seen(peer, SystemClock.elapsedRealtime(), stays = true))
+        // The screen may have been left meanwhile.
+        if (this.engine === engine) peers = peers.with(Seen(peer, SystemClock.elapsedRealtime(), stays = true), first = true)
         return null
     }
 }

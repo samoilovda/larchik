@@ -53,10 +53,11 @@ class TransferTest {
         var started = 0
         var dropped = 0
         var room = 1L shl 30
+        var hold: () -> Unit = {}
         override fun free() = room
         override fun create(name: String): Sink { synchronized(this) { started++ }; val out = ByteArrayOutputStream(); return object : Sink {
             override val output = out
-            override fun commit() { synchronized(this@Memory) { saved[name] = out.toByteArray() } }
+            override fun commit() { hold(); synchronized(this@Memory) { saved[name] = out.toByteArray() } }
             override fun discard() { synchronized(this@Memory) { dropped++ } }
         } }
     }
@@ -75,7 +76,6 @@ class TransferTest {
     private val noRoom = LinkedBlockingQueue<Offer>()
     /** What the user taps, or null to let the question stand. */
     private var tap: Boolean? = true
-    @Volatile private var away = false
     private lateinit var receiver: Receiver
     private val client by lazy { Client(two, clock) { true } }
     private val sender = Device("Отправитель", "Mac", "desktop", "", 1)
@@ -91,7 +91,6 @@ class TransferTest {
             override fun withdrawn(offer: Offer) { this@TransferTest.withdrawn += offer }
             override fun ended(offer: Offer, saved: Int, how: End) { ends += saved to how }
             override fun noRoom(offer: Offer) { this@TransferTest.noRoom += offer }
-            override fun busy() = away
         }, clock, limits, allowed) { Device("Приёмник", null, "mobile", one.fingerprint, receiver.port) }
         receiver.listen(listOf(home), 0)
     }
@@ -141,7 +140,7 @@ class TransferTest {
     @Test fun nothingArrivesWithoutATap() {
         tap = false
         repeat(3) { assertEquals(Outcome.Refused, send(Data("a", bytes(10))).send()) }
-        assertEquals("the fourth does not reach the screen", Outcome.Busy, send(Data("a", bytes(10))).send())
+        assertEquals("the fourth does not reach the screen", Outcome.TooOften, send(Data("a", bytes(10))).send())
         assertEquals(3, asked.size)
         assertEquals(0, store.started)
     }
@@ -155,7 +154,7 @@ class TransferTest {
     }
 
     @Test fun anotherCertificateGetsNothing() {
-        assertEquals(Outcome.Stranger, send(Data("a", bytes(10)), peer = peer(two.fingerprint)).send())
+        assertEquals(Outcome.Stranger(0, 1), send(Data("a", bytes(10)), peer = peer(two.fingerprint)).send())
         assertTrue(asked.isEmpty())
         assertThrows(IOException::class.java) { Client(two, clock).post(peer(), "/register", null) }
     }
@@ -163,8 +162,13 @@ class TransferTest {
     @Test fun meetingTakesTheFingerprintFromTheCertificate() {
         val found = lookAt(client, sender, home, receiver.port, 1000)!!
         assertEquals(one.fingerprint, found.device.fingerprint)
+        assertThrows("a listed device needs a fingerprint", IOException::class.java) { client.post(peer(""), "/register", sender.json()) }
         assertEquals("Приёмник", found.device.alias)
-        assertEquals("Отправитель", met.next().device.alias)
+        assertTrue("it said hello without a fingerprint", met.isEmpty())
+        for (bad in listOf("", "zz", "ab")) assertEquals(200, post("/register", Json.write(sender.copy(fingerprint = bad).json()).toByteArray()))
+        assertEquals(200, post("/register", Json.write(sender.copy(fingerprint = two.fingerprint).json()).toByteArray()))
+        assertEquals(two.fingerprint, met.next().device.fingerprint)
+        assertTrue(met.isEmpty())
         assertEquals(200, raw("GET $API/info HTTP/1.1\r\n\r\n"))
         assertNull(client.meet(sender, Peer(home, Device("", null, null, "", 1))))
     }
@@ -181,9 +185,9 @@ class TransferTest {
         session(Triple("c", 5L, null))
         assertEquals(Outcome.Busy, send(Data("b", bytes(10))).send())
         assertEquals("left alone, it makes room", 0 to End.Broken, ends.next())
-        away = true
+        assertTrue(receiver.claim())
         assertEquals("busy sending", Outcome.Busy, send(Data("b", bytes(10))).send())
-        away = false
+        receiver.release()
         assertEquals(Outcome.Sent(1, 1), send(Data("b", bytes(10))).send())
     }
 
@@ -342,16 +346,110 @@ class TransferTest {
     /** Receivers can be hostile too. */
     @Test fun aStrangeReceiver() {
         for (answer in listOf("", "hello\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}", "HTTP/1.1 200 OK\r\nContent-Length: 9999999999\r\n\r\n", "HTTP/1.1 200 OK\r\n\r\n" + "[".repeat(50_000), "HTTP/1.1 200 OK\r\n" + "x: y\r\n".repeat(50_000), "HTTP/1.1 302 Found\r\nLocation: http://example.com/\r\n\r\n",
-            "HTTP/1.1 200 OK\r\n\r\n{\"sessionId\":5,\"files\":{}}")) ServerSocket(0, 5, home).use { server ->
+            "HTTP/1.1 200 OK\r\n\r\n{\"sessionId\":5,\"files\":{}}", "HTTP/1.1 500 Oops\r\n\r\n")) ServerSocket(0, 5, home).use { server ->
             val thread = Thread { try { while (true) server.accept().use { Thread.sleep(50); it.getInputStream().read(ByteArray(10_000)); it.getOutputStream().write(answer.toByteArray()); it.getOutputStream().flush(); Thread.sleep(50) } } catch (_: IOException) {} }.apply { isDaemon = true; start() }
-            assertEquals(answer.take(60), Outcome.Unreachable, send(Data("a", bytes(10)), peer = Peer(home, Device("x", null, null, "", server.localPort, secure = false))).send())
+            val talks = "200 OK\r\nContent-Length: 2\r" in answer || "[[" in answer || " 302 " in answer || "sessionId" in answer || " 500 " in answer
+            assertEquals(answer.take(60), if (talks) Outcome.Failed else Outcome.Unreachable, send(Data("a", bytes(10)), peer = Peer(home, Device("x", null, null, "", server.localPort, secure = false))).send())
             server.close(); thread.join(2000)
         }
-        // Takes the offer but hands out no token: nothing counts as sent.
+        // Takes the offer but hands out no token that was asked for: nothing counts as sent.
         ServerSocket(0, 5, home).use { server ->
             Thread { try { server.accept().use { Thread.sleep(50); it.getInputStream().read(ByteArray(10_000)); it.getOutputStream().write("HTTP/1.1 200 OK\r\n\r\n{\"sessionId\":\"a\",\"files\":{\"zz\":\"t\"}}".toByteArray()) } } catch (_: IOException) {} }.apply { isDaemon = true }.start()
-            assertEquals(Outcome.Broken(0, 1), send(Data("a", bytes(10)), peer = Peer(home, Device("x", null, null, "", server.localPort, secure = false))).send())
+            assertEquals(Outcome.Nothing, send(Data("a", bytes(10)), peer = Peer(home, Device("x", null, null, "", server.localPort, secure = false))).send())
         }
+    }
+
+    /** A LocalSend that takes only what [take] says, answers an upload with [code], and changes its certificate after [same] uploads. */
+    private fun choosy(take: (String) -> Boolean, code: Int = 200, same: Int = 99, prepare: Int = 200, act: (Peer) -> Unit) = ServerSocket(0, 5, home).use { server ->
+        Thread { try {
+            var uploads = 0
+            while (true) server.accept().use { raw ->
+                val tls = (if (uploads < same) one else two).context(Pin(null)).socketFactory.createSocket(raw, "127.0.0.1", raw.port, true) as SSLSocket
+                tls.useClientMode = false
+                try {
+                    val input = tls.inputStream
+                    val request = Request.read(input)
+                    val body = Body(input, request.head)
+                    if (request.path.endsWith("/prepare-upload")) {
+                        val files = Json.read(body.text(100_000)).let { (it as Map<*, *>)["files"] as Map<*, *> }.filterValues { take((it as Map<*, *>)["fileName"] as String) }
+                        reply(tls.outputStream, prepare, if (prepare == 200) mapOf("sessionId" to "s", "files" to files.mapValues { "t" }) else null)
+                    } else { while (body.read(ByteArray(8192)) >= 0) { /* dropped */ }; uploads++; reply(tls.outputStream, code) }
+                } catch (_: IOException) {}
+            }
+        } catch (_: IOException) {} }.apply { isDaemon = true }.start()
+        act(Peer(home, Device("x", null, null, one.fingerprint, server.localPort)))
+    }
+
+    @Test fun theOtherSideMayTakeOnlySome() {
+        val files = arrayOf(Data("a", bytes(10)), Data("b", bytes(20)), Data("c", bytes(30)))
+        choosy({ it != "b" }) { val sending = send(*files, peer = it); assertEquals(Outcome.Sent(2, 3), sending.send()); assertEquals(40, sending.total); assertEquals(40, sending.sent) }
+        choosy({ false }) { assertEquals(Outcome.Nothing, send(*files, peer = it).send()) }
+        choosy({ true }, prepare = 204) { assertEquals(Outcome.Nothing, send(*files, peer = it).send()) }
+        choosy({ it != "b" }, code = 500) { assertEquals(Outcome.Broken(0, 3), send(*files, peer = it).send()) }
+    }
+
+    @Test fun everyAnswerHasItsOwnName() {
+        for ((code, outcome) in mapOf(500 to Outcome.Failed, 400 to Outcome.Failed, 429 to Outcome.TooOften, 409 to Outcome.Busy, 403 to Outcome.Refused, 401 to Outcome.Locked))
+            choosy({ true }, prepare = code) { assertEquals("$code", outcome, send(Data("a", bytes(1)), peer = it).send()) }
+        choosy({ true }, same = 2) { assertEquals(Outcome.Stranger(2, 3), send(Data("a", bytes(1)), Data("b", bytes(1)), Data("c", bytes(1)), peer = it).send()) }
+    }
+
+    @Test fun whoeverKeepsAskingIsNotShownForEver() {
+        tap = null
+        repeat(2) { val sending = send(Data("a", bytes(10))); val out = CompletableFuture.supplyAsync { sending.send() }; asked.next(); sending.cancel(); out.get(5, TimeUnit.SECONDS); withdrawn.next() }
+        store.room = 5
+        assertEquals(Outcome.Failed, send(Data("big", bytes(10))).send())
+        noRoom.next()
+        repeat(2) { assertEquals(Outcome.TooOften, send(Data("big", bytes(10))).send()) }
+        assertTrue(noRoom.isEmpty() && asked.isEmpty())
+        // A yes wipes the slate.
+        start(); store.room = 1000
+        tap = false; repeat(2) { send(Data("a", bytes(1))).send() }
+        tap = true; assertEquals(Outcome.Sent(1, 1), send(Data("a", bytes(1))).send())
+        tap = false; repeat(3) { assertEquals(Outcome.Refused, send(Data("a", bytes(1))).send()) }
+    }
+
+    @Test fun sendingAndARequestExcludeEachOther() {
+        tap = null
+        val out = CompletableFuture.supplyAsync { send(Data("a", bytes(10))).send() }
+        val offer = asked.next()
+        assertFalse("a request is waiting", receiver.claim())
+        receiver.decide(offer, true)
+        assertEquals(Outcome.Sent(1, 1), out.get(5, TimeUnit.SECONDS))
+        ends.next()
+        assertTrue(receiver.claim())
+        assertFalse(receiver.claim())
+    }
+
+    @Test fun savingDoesNotHoldUpTheScreen() {
+        val saving = CountDownLatch(1); val go = CountDownLatch(1)
+        store.hold = { saving.countDown(); go.await(5, TimeUnit.SECONDS) }
+        val out = CompletableFuture.supplyAsync { send(Data("a", bytes(10))).send() }
+        assertTrue(saving.await(5, TimeUnit.SECONDS))
+        assertEquals(10L, CompletableFuture.supplyAsync { receiver.received }.get(1, TimeUnit.SECONDS))
+        go.countDown()
+        assertEquals(Outcome.Sent(1, 1), out.get(5, TimeUnit.SECONDS))
+    }
+
+    @Test fun nothingStartsAfterTheEnd() {
+        val loop = java.net.NetworkInterface.getByInetAddress(home)
+        Discovery(client, { Device("me", null, null, one.fingerprint) }) {}.apply { close(); announce(listOf(Network(loop, home as java.net.Inet4Address))); assertFalse(listening) }
+        val late = ScheduledThreadPoolExecutor(1).apply { shutdownNow() }
+        assertNull("not a crash", Client(two, late) { true }.meet(sender, peer()))
+    }
+
+    @Test fun aSearchCanBeStopped() = ServerSocket(0, 50, home).use { server ->
+        val seen = java.util.concurrent.atomic.AtomicInteger()
+        Thread { val kept = ArrayList<Socket>(); try { while (true) { kept += server.accept(); seen.incrementAndGet() } } catch (_: IOException) {} finally { kept.forEach(::quietly) } }.apply { isDaemon = true }.start()
+        val search = Thread { try { scan(client, sender, List(300) { home }, server.localPort, {}, {}) } catch (_: InterruptedException) {} }.apply { start() }
+        Thread.sleep(500)
+        search.interrupt(); search.join(1000)
+        assertFalse(search.isAlive)
+        Thread.sleep(300)
+        val then = seen.get()
+        Thread.sleep(5000)
+        assertEquals("no new connections", then, seen.get())
+        assertTrue(then in 1..64)
     }
 
     @Test fun announcementsAreReadWithCare() {
