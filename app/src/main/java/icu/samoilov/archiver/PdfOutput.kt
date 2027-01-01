@@ -66,13 +66,11 @@ internal fun verifyPdf(file: File, count: Int, picks: List<Docs.Pick>, marks: Ma
     }
 }
 
-internal fun savePicture(file: File, number: Int, target: File) {
-    file.renderer().use { pdf ->
-        pdf.openPage(number).use { page ->
-            val size = pngSize(page.width, page.height)
-            val image = page.render(size)
-            try { target.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) } }
-            finally { image.recycle() }
-        }
+internal fun PdfRenderer.savePicture(number: Int, target: File) {
+    openPage(number).use { page ->
+        val size = pngSize(page.width, page.height)
+        val image = page.render(size)
+        try { target.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) } }
+        finally { image.recycle() }
     }
 }

@@ -77,14 +77,28 @@ internal class Book(val dir: File, val home: File, val name: String, pages: List
             for (dir in scans.listFiles().orEmpty()) {
                 check()
                 if (dir.extension == "part") continue
-                val file = latest(dir.listFiles() ?: continue)
+                val files = dir.listFiles() ?: continue
+                val file = latest(files)
                 if (file == null) {
                     if (dir.name != pending?.substringBefore('/')) orphan?.invoke(dir)
                     continue
                 }
-                if (found != null) continue
                 val b = restore(file, check).first
-                if (b.list.pages.isEmpty()) continue
+                if (orphan != null) {
+                    val kept = b.list.pages.mapTo(hashSetOf()) { check(); it.file }
+                    // Either half of a camera request can survive an interruption.
+                    for (shot in files) {
+                        check()
+                        val photo = when (shot.extension) {
+                            "jpg" -> shot
+                            "" -> File("$shot.jpg")
+                            else -> continue
+                        }
+                        if (photo in kept || shot in kept || "${dir.name}/${shot.nameWithoutExtension}" == pending) continue
+                        if (shot.isFile) orphan(shot)
+                    }
+                }
+                if (found != null || b.list.pages.isEmpty()) continue
                 if (orphan == null) return b
                 found = b
             }
@@ -133,9 +147,12 @@ internal class Documents(private val app: Application, private val model: Archiv
                 if (old.isEmpty()) return@launch
                 snapshotFlow { model.busy }.first { it == null }
                 model.work(R.string.deleting) {
-                    for (dir in old) {
+                    for (file in old) {
                         currentCoroutineContext().ensureActive()
-                        if (dir != book?.dir && dir.name != pending?.substringBefore('/')) erase(dir, unconfirmed = true)
+                        val parent = file.parentFile ?: continue
+                        if (parent == scans) {
+                            if (file != book?.dir && file.name != pending?.substringBefore('/')) erase(file, unconfirmed = true)
+                        } else if (parent != book?.dir && "${parent.name}/${file.nameWithoutExtension}" != pending) erase(file)
                     }
                 }
             } catch (e: CancellationException) { throw e }
@@ -417,7 +434,9 @@ internal class Documents(private val app: Application, private val model: Archiv
     fun picture(view: ArchiverModel.Document) {
         val page = view.page
         val name = view.item.name.substringBeforeLast('.') + " (${page + 1}).png"
-        save(view.home, name, { 1024L * 1024 }) { _, target -> savePicture(view.file, page, target) }
+        save(view.home, name, { 1024L * 1024 }) { _, target ->
+            view.pages.read(model.words(R.string.doc_changed)) { it.savePicture(page, target) }
+        }
     }
 
     fun write(name: String, pages: List<DocPage>, marks: Map<Int, Mark> = emptyMap(), ink: Bitmap? = null) {

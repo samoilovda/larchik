@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.ArchiveError
 import icu.samoilov.archiver.engine.Docs
 import icu.samoilov.archiver.engine.Program
 import icu.samoilov.archiver.scan.*
@@ -144,6 +145,36 @@ class DocumentPagesTest {
         assertEquals(-1, Book.restore(pending.dir.resolve("camera")) {}.second)
     }
 
+    @Test fun startupClearsRejectedShotsInsideADraft() {
+        val dir = temp.newFolder("draft")
+        val b = Book(dir, temp.root, "", emptyList(), true)
+        fun shot(name: String): DocPage {
+            b.checkpoint(dir.resolve(name), -1) {}
+            return DocPage(dir.resolve("$name.jpg").apply { writeText(name) })
+        }
+        val first = shot("first")
+        val imported = DocPage(temp.newFile("outside.jpg"))
+        b.list = PageList(listOf(first, imported))
+        b.commit(dir.resolve("part"), b.list) {}
+        b.editing = 2
+        b.shot = shot("rejected")
+        assertFalse(b.back())
+        val left = dir.resolve("left.jpg").apply { writeText("left") }
+        b.checkpoint(dir.resolve("cancelled"), -1) {}
+        val pending = shot("pending")
+        val found = Book.draft(temp.root, "draft/pending", { it.deleteRecursively() }) {}
+        assertEquals(b.list.pages, found?.list?.pages)
+        assertFalse(dir.resolve("rejected.jpg").exists())
+        assertFalse(dir.resolve("rejected").exists())
+        assertFalse(left.exists())
+        assertFalse(dir.resolve("cancelled").exists())
+        assertEquals("first", first.file.readText())
+        assertTrue(imported.file.exists())
+        assertEquals("pending", pending.file.readText())
+        assertEquals(b.list.pages, Book.restore(dir.resolve("pending")) {}.first.list.pages)
+        assertEquals(b.list.pages, Book.draft(temp.root) {}!!.list.pages)
+    }
+
     @Test fun cancellingARetakeKeepsTheAcceptedPageAndUndoHistory() {
         val b = Book(temp.root, temp.root, "", emptyList(), true)
         val first = DocPage(File("first"))
@@ -197,6 +228,31 @@ class DocumentPagesTest {
             assertArrayEquals(original, copy.readBytes())
             assertFalse(Disk.same(file, copy))
             assertEquals(123L, viewer.channel.position())
+        }
+    }
+
+    @Test fun pdfReadsStayWithTheOpenFileAndRejectChangesBeforeAndDuringUse() {
+        val file = temp.newFile()
+        file.writeText("first")
+        val stamp = file.stamp()
+        file.inputStream().use { viewer ->
+            val old = temp.root.resolve("old.pdf")
+            assertTrue(file.renameTo(old))
+            file.writeText("other")
+            Files.setLastModifiedTime(file.toPath(), stamp.modified)
+            assertEquals(stamp, file.stamp())
+            fun unchanged() = old.stamp() == stamp
+            viewer.readPdf(::unchanged, "") { fd -> assertSame(viewer.fd, fd) }
+            assertThrows(ArchiveError::class.java) {
+                viewer.readPdf(::unchanged, "") {
+                    Files.setLastModifiedTime(old.toPath(), java.nio.file.attribute.FileTime.fromMillis(0))
+                }
+            }
+            old.appendText("!")
+            Files.setLastModifiedTime(old.toPath(), stamp.modified)
+            assertThrows(ArchiveError::class.java) {
+                viewer.readPdf(::unchanged, "") { fail() }
+            }
         }
     }
 
