@@ -4,12 +4,12 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 pub fn memory() -> std::io::Result<()> {
-    // Darwin rejects RLIMIT_AS. On Android also bound mappings outside the Rust heap.
+    // Android's allocator reserves many gigabytes of addresses it never touches, so RLIMIT_AS would kill it at the start.
     #[cfg(not(target_os = "macos"))]
     {
         let limit = libc::rlimit { rlim_cur: 1024 << 20, rlim_max: 1024 << 20 };
         // SAFETY: the kernel only reads this initialized structure during the call.
-        if unsafe { libc::setrlimit(libc::RLIMIT_AS, &limit) } != 0 {
+        if unsafe { libc::setrlimit(libc::RLIMIT_DATA, &limit) } != 0 {
             return Err(std::io::Error::last_os_error());
         }
     }

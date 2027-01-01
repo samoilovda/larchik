@@ -100,8 +100,8 @@
     </plurals>
     <string name="change_zip">Crear una copia con cambios</string>
     <string name="end_changes">Terminar de editar</string>
-    <string name="drop_question">¿Descartar los cambios?</string>
-    <string name="drop_changes">Descartar</string>
+    <string name="drop_question">¿Salir sin guardar?</string>
+    <string name="drop_changes">Salir</string>
     <string name="changed_name">%1$s (modificado)</string>
     <string name="add_files">Añadir archivos</string>
     <string name="save_copy">Guardar la copia</string>
@@ -116,6 +116,7 @@
     <string name="zip_locked">El archivo tiene contraseña.</string>
     <string name="zip_split">El archivo está dividido en partes.</string>
     <string name="zip_duplicate">Varios archivos tienen el mismo nombre y ruta.</string>
+    <string name="zip_bad_entry">No se pudo comprobar %1$s. No se guardó la copia.</string>
     <string name="zip_changed">Un archivo cambió durante la copia.</string>
     <string name="zip_layout">Este ZIP contiene datos adicionales o archivos superpuestos.</string>
     <string name="compare_panels">Comparar los paneles</string>
@@ -153,4 +154,12 @@
     <string name="no_differences">Aquí no hay diferencias.</string>
     <string name="no_changes">Aún no hay cambios</string>
     <string name="choose_add">Elige qué añadir</string>
+    <plurals name="doc_draft">
+        <item quantity="one">Hay un escaneo sin guardar: %1$d página</item>
+        <item quantity="many">Hay un escaneo sin guardar: %1$d páginas</item>
+        <item quantity="other">Hay un escaneo sin guardar: %1$d páginas</item>
+    </plurals>
+    <string name="doc_continue">Continuar</string>
+    <string name="doc_delete">Eliminar</string>
+    <string name="doc_signatures">La firma electrónica de este documento dejará de ser válida. En la página solo quedará su imagen.</string>
 </resources>

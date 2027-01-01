@@ -52,7 +52,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal val active get() = adding ?: panels.active
     internal var comparison by mutableStateOf<Comparison?>(null)
     internal fun compare() {
-        if (panels.both.none { it.start || it.choosing } && adding == null && comparison == null)
+        if (panels.canCompare && adding == null && comparison == null)
             comparison = Comparison(this)
     }
 
@@ -83,12 +83,13 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     internal fun words(@StringRes id: Int, vararg args: Any) = app.getString(id, *args)
 
-    private val opened = app.cacheDir.resolve("opened")
+    internal val opened = app.cacheDir.resolve("opened")
     private val received = app.cacheDir.resolve("shared")
     val root: File = Environment.getExternalStorageDirectory()
     internal val media = Media(app)
     internal val installs = Installations(app, this, ::tidy)
     val actions by lazy { FileActions(app, this) }
+    val tools by lazy { Tools(app, this) }
 
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private fun folders(key: String): List<File> {
@@ -220,7 +221,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     class Page(val item: Shown, val file: File, val size: Long, val end: Boolean, val bytes: ByteArray, val text: Preview.Text, override val folder: File?) : Viewing {
         val whole get() = size <= bytes.size
     }
-    class Document(val item: Shown, val pages: PdfPages, override val folder: File?, val file: File, val key: String?, var page: Int) : Viewing {
+    class Document(val item: Shown, val pages: PdfPages, override val folder: File?, val file: File, val key: String?, val stamp: List<Any>, var page: Int) : Viewing {
         val matches = mutableStateMapOf<Int, List<PdfMatch>>()
         var highlight by mutableStateOf<PdfMatch?>(null)
         var searching by mutableStateOf(false)
@@ -355,7 +356,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
                 unavailable = withContext(Dispatchers.IO) { pinned.filterTo(mutableSetOf()) { !it.isDirectory || !it.canRead() } }
                 defaults = if (hasAccess) withContext(Dispatchers.IO) { Storage.quick(app) } else emptyList()
                 if (back && job?.isCompleted != false) sweep(unfinished)
-                if (hasAccess && (back || !cleaned)) { cleaned = true; storages().let { viewModelScope.launch { actions.cleanTrash(it) } } }
+                if (hasAccess && (back || !cleaned)) { if (job?.isCompleted != false) tools.recover(); cleaned = true; storages().let { viewModelScope.launch { actions.cleanTrash(it) } } }
                 if (hasAccess && panels.both.any { it.start }) {
                     val archives = withContext(Dispatchers.IO) { Storage.recent(app) }
                     recent = archives
@@ -440,7 +441,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     // --- walking around
 
-    internal val canGoBack get() = comparison != null || sums != null || adding != null || about || inside != null || picker != null || viewing != null || result != null ||
+    internal val canGoBack get() = documents.book != null || comparison != null || sums != null || tools.open != null || adding != null || about || inside != null || picker != null || viewing != null || result != null ||
         archive != null || folder != null || selected.isNotEmpty() && busy == null
 
     private var started = false
@@ -677,7 +678,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     private fun tidy() {
         if (busy != null) return
         val archives = panels.both.flatMap { generateSequence(it.archive) { open -> open.outer }.toList() }
-        val needed = (archives.map { it.source } + creating?.sources.orEmpty()).mapNotNull { it.parentFile }.toSet() + listOfNotNull(incoming, viewing?.folder) + panels.both.flatMap { it.copies }
+        val needed = (archives.map { it.source } + creating?.sources.orEmpty()).mapNotNull { it.parentFile }.toSet() + listOfNotNull(incoming, viewing?.folder, documents.book?.dir) + panels.both.flatMap { it.copies }
         val tars = archives.map { it.content.file.parentFile }.toSet()
         // Files taken out to be looked at, maybe from under a password, go with the archive they came from.
         val left = received.listFiles().orEmpty().toList() + opened.listFiles().orEmpty().toList()
@@ -825,25 +826,24 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     /** A file of the phone. It is shown from where it lies and is never touched. */
     private fun look(file: File, around: List<File>) {
-        if (readable(file.name)) viewing = Reading(Shown(file), file, null)
-        else if (Preview.isPicture(file.name)) {
-            val panel = active
-            val at = folder
-            val done = result
-            val compare = comparison
+        if (readable(file.name)) { viewing = Reading(Shown(file), file, null); return }
+        val panel = active
+        val same = panel.sameList()
+        val done = result
+        val compare = comparison
+        fun current() = active === panel && same() && result === done && comparison === compare
+        if (Preview.isPicture(file.name)) {
             viewModelScope.launch {
-                val pictures = withContext(Dispatchers.IO) { around.filter { Preview.isPicture(it.name) && !it.isDirectory }.ifEmpty { listOf(file) } }
-                if (active === panel && at == folder && result === done && comparison === compare && (archive == null || done != null || compare != null))
+                val pictures = withContext(Dispatchers.IO) {
+                    around.filter { ensureActive(); Preview.isPicture(it.name) && !it.isDirectory }.ifEmpty { listOf(file) }
+                }
+                if (current() && (archive == null || done != null || compare != null))
                     viewing = Pictures(pictures.map(::Shown), pictures.indexOf(file).coerceAtLeast(0), null)
             }
         } else {
-            val at = folder
-            val open = archive
-            val done = result
-            val compare = comparison
             work(R.string.opening) {
                 val next = if (Preview.isPdf(file.name)) document(Shown(file), file, null) else page(Shown(file), file, null)
-                if (at == folder && open === archive && result === done && comparison === compare) viewing = next
+                if (current()) viewing = next
                 else if (next is Document) next.pages.close()
             }
         }
@@ -925,9 +925,11 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun stopViewing() {
-        documents.drop()
+        documents.leave()
         val closed = viewing ?: return
         viewing = null
+        if (closed is Pictures && archive == null && result == null && comparison == null)
+            selected = visibleSelection(selected, active.search?.info ?: active.page.info, choosing)
         if (closed is Document) viewModelScope.launch { closed.pages.close() }
         val folder = closed.folder ?: return
         // After the picture on its way, or it would come out into a folder already deleted.
@@ -1004,10 +1006,12 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val at = folder
         val picking = picker
         when {
+            documents.book != null -> documents.back()
             about -> about = false
             viewing == null && sums != null -> { sums = null; checked = null }
             viewing == null && comparison != null -> { val old = comparison; comparison = null; old?.stop() }
             adding != null && at == root && actions.search == null -> cancelAdding()
+            tools.open != null -> tools.back()
             inside != null && open == null && result == null && viewing == null && picking == null -> { inside?.stop(); inside = null; lists.remove("inside") }
             viewing == null && result == null && picking == null && active.selecting -> dropPicked()
             viewing == null && result == null && archive == null && picker == null && folder != null && actions.back() -> {}
@@ -1642,7 +1646,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** Work goes on under a name of its own, so what is half done never looks done. It is written down for the case the app is killed. */
-    internal fun temporary(home: File): File =
+    internal fun temporary(home: File = app.cacheDir): File =
         home.resolve("$TEMPORARY${java.util.UUID.randomUUID()}.part").also { remember(unfinished + it.path) }
 
     private val unfinished: Set<String> get() = settings.getStringSet(UNFINISHED, null).orEmpty().toSet()
@@ -1876,6 +1880,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     internal fun describe(e: Throwable): String = when {
+        e is Revision.Refused && e.path != null -> words(R.string.zip_bad_entry, e.path)
         e is Revision.Refused -> words(when (e.reason) {
             Revision.Reason.Encrypted -> R.string.zip_locked
             Revision.Reason.Split -> R.string.zip_split

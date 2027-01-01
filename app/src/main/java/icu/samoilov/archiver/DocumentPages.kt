@@ -38,7 +38,7 @@ internal class PageList(
     fun change(next: List<DocPage>, forAll: Looks? = look) = if (pages == next && forAll == look) this
         else PageList(next, forAll, past.takeLast(49) + (pages to look))
 
-    fun edit(at: Int, photo: DocPage, all: Boolean) = change(pages.mapIndexed { i, p ->
+    fun edit(at: Int, photo: DocPage, all: Boolean) = change((if (at == pages.size) pages + photo else pages).mapIndexed { i, p ->
         when {
             i == at -> photo
             all && p.number == 0 -> p.copy(look = photo.look)
@@ -134,4 +134,25 @@ internal data class Mark(val x: Double, val y: Double, val width: Double, val he
 internal fun inkAlpha(pixel: Int): Int {
     val light = maxOf(0, minOf(pixel shr 16 and 255, pixel shr 8 and 255, pixel and 255) - 15)
     return (pixel ushr 24) * (220 - light).coerceAtLeast(0) / 220
+}
+
+// Stamping never turns the source. Even one changed pixel outside the mark is unexpected.
+internal fun sameStamp(before: IntArray, after: IntArray, width: Int, mark: Mark, check: () -> Unit): Boolean {
+    if (before.size != after.size) return false
+    val height = before.size / width
+    val left = (mark.x * width).toInt()
+    val top = (mark.y * height).toInt()
+    val right = kotlin.math.ceil((mark.x + mark.width) * width).toInt()
+    val bottom = kotlin.math.ceil((mark.y + mark.height) * height).toInt()
+    var changed = false
+    for (y in 0 until height) {
+        check()
+        for (x in 0 until width) {
+            val i = y * width + x
+            if (before[i] == after[i]) continue
+            if (x !in left until right || y !in top until bottom) return false
+            changed = true
+        }
+    }
+    return changed
 }

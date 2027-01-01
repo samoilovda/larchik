@@ -4,6 +4,7 @@
 //! (a link), modified is Unix time. Packed, modified, crc and method are empty where the archive does
 //! not tell, and packed also where files are packed together. Charset is u when the archive says what the name is written in,
 //! r when it does not: every byte but plain ASCII is then the character U+2800 + byte.
+//! ZIP adds `V version` and `K key` after each entry for revise. `B index` identifies a bad output entry.
 //! `P percent bytes total` - bytes of files read or written so far. Total is empty where the program
 //! does not know it: a tar.gz tells only how much of the archive is behind.
 //! `L name` - a link left out, `X text` - a problem.
@@ -95,7 +96,7 @@ fn escape(text: &str) -> String {
     out
 }
 
-fn say(line: std::fmt::Arguments) {
+pub fn say(line: std::fmt::Arguments) {
     // The app went away: there is nobody to work for.
     if io::stdout().write_fmt(format_args!("{line}\n")).is_err() {
         std::process::exit(4);

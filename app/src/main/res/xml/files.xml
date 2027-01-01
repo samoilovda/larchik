@@ -1,5 +1,5 @@
 <paths>
-    <cache-path name="scan" path="scan/" />
+    <files-path name="scan" path="scans/" />
     <cache-path name="opened" path="opened/" />
     <external-path name="storage" path="." />
     <!-- Memory cards. -->

@@ -13,6 +13,7 @@ mod build;
 mod limit;
 mod pages;
 mod stamp;
+mod uri;
 
 use lopdf::Document;
 use std::fs::{self, File};

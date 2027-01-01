@@ -103,8 +103,8 @@
     </plurals>
     <string name="change_zip">Сделать копию с изменениями</string>
     <string name="end_changes">Закончить правку</string>
-    <string name="drop_question">Отменить изменения?</string>
-    <string name="drop_changes">Отменить изменения</string>
+    <string name="drop_question">Выйти без сохранения?</string>
+    <string name="drop_changes">Выйти</string>
     <string name="changed_name">%1$s (изменённый)</string>
     <string name="add_files">Добавить файлы</string>
     <string name="save_copy">Сохранить копию</string>
@@ -119,6 +119,7 @@
     <string name="zip_locked">Архив защищён паролем.</string>
     <string name="zip_split">Архив разбит на части.</string>
     <string name="zip_duplicate">Совпадают имена и пути файлов.</string>
+    <string name="zip_bad_entry">Не удалось проверить %1$s. Копия не сохранена.</string>
     <string name="zip_changed">При копировании файл изменился.</string>
     <string name="zip_layout">В ZIP есть лишние данные или файлы перекрывают друг друга.</string>
     <string name="compare_panels">Сравнить панели</string>
@@ -156,4 +157,13 @@
     <string name="no_differences">Здесь различий нет.</string>
     <string name="no_changes">Изменений пока нет</string>
     <string name="choose_add">Выбери, что добавить</string>
+    <plurals name="doc_draft">
+        <item quantity="one">Есть несохранённый скан: %1$d страница</item>
+        <item quantity="few">Есть несохранённый скан: %1$d страницы</item>
+        <item quantity="many">Есть несохранённый скан: %1$d страниц</item>
+        <item quantity="other">Есть несохранённый скан: %1$d страницы</item>
+    </plurals>
+    <string name="doc_continue">Продолжить</string>
+    <string name="doc_delete">Удалить</string>
+    <string name="doc_signatures">Электронная подпись этого документа станет недействительной. На странице останется только её изображение.</string>
 </resources>

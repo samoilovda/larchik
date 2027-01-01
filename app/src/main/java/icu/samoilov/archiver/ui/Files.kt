@@ -130,6 +130,10 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
                 item(R.string.new_folder, Icons.Outlined.CreateNewFolder) { keys.naming = "" }
                 item(R.string.new_file, Icons.Outlined.NoteAdd) { keys.naming = ".txt" }
                 Pin(model, folder)
+                if (search == null && carried == null) {
+                    item(R.string.room, Icons.Outlined.DataUsage) { model.tools.room(folder) }
+                    item(R.string.twins_find, Icons.Outlined.FileCopy) { model.tools.twins(folder) }
+                }
                 if (carried == null) item(R.string.trash, Icons.Outlined.DeleteOutline) { actions.openTrash() }
             }
             DropdownMenuItem({ Text(stringResource(R.string.show_hidden)) }, { model.showHidden(!model.hidden) },
@@ -380,12 +384,12 @@ private val thumbnails = object : LruCache<String, Bitmap>(minOf(Runtime.getRunt
 private fun isVideo(name: String) = Storage.mime(name).startsWith("video/")
 
 @Composable
-private fun Thumbnail(file: File, modified: Long, list: KeyList) {
-    val grid = list.state is LazyGridState
+internal fun Thumbnail(file: File, modified: Long, list: KeyList? = null) {
+    val grid = list?.state is LazyGridState
     val side = if (grid) 384 else 128
     val id = "${file.path}/$modified/$side"
     // Lazy layouts also compose cells just outside the viewport.
-    val visible by remember(list, file) { derivedStateOf { file.path in list.visible } }
+    val visible by remember(list, file) { derivedStateOf { list == null || file.path in list.visible } }
     val picture by key(id) { produceState(thumbnails[id], visible) {
         if (visible && value == null) value = reading.withPermit {
             thumbnails[id] ?: withContext(Dispatchers.IO) {
@@ -504,6 +508,7 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
             if (!files || picked.size > ArchiverModel.SHARED) item(R.string.compress_share, Icons.Outlined.Share) { model.compressSelected(share = true) }
             if (single != null && (actions.search?.info ?: model.page.info)[single]?.folder == true) Pin(model, single)
             if (single != null) item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { keys.naming = single.path }
+            else item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { model.tools.rename((actions.search?.found ?: model.files).filter { it.path in picked }) }
             if (single != null) item(R.string.properties, Icons.Outlined.Info) { actions.properties = single }
             if (single != null && files && (!Storage.isArchive(single.name) || reads(single.name))) item(R.string.open_as_archive, Icons.Outlined.FolderZip) { model.openArchive(single) }
             Erase { erasing = true }

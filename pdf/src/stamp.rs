@@ -61,7 +61,7 @@ fn local(doc: &Document, dict: &Dictionary, key: &[u8]) -> Result<Dictionary> {
 
 pub fn stamp(source: &str, input: &str) -> Result<Document> {
     let mut left = pages::TOTAL;
-    let (mut doc, pages) = pages::load(source, &mut left)?;
+    let (mut doc, pages, _) = pages::load(source, &mut left)?;
     let mut groups = BTreeMap::<usize, Vec<_>>::new();
     let total = input.lines().count();
     for line in input.lines() {

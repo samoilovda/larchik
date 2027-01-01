@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="room">Что занимает место</string>
+    <string name="room_inside">Внутри</string>
+    <string name="room_files">Самые большие файлы</string>
+    <string name="no_entry">Android туда не пускает</string>
+    <string name="not_counted">Не посчитано, нет доступа</string>
+    <string name="twins">Дубликаты</string>
+    <string name="twins_find">Найти дубликаты</string>
+    <string name="no_twins">Дубликатов здесь нет.</string>
+    <string name="twins_hint">Копии занимают %1$s. Отметь лишние: одна в каждой группе всегда остаётся.</string>
+    <string name="twins_newest">Отметить всё, кроме новых</string>
+    <string name="twins_oldest">Отметить всё, кроме старых</string>
+    <string name="twins_throw">В корзину: %1$d, %2$s</string>
+    <string name="one_stays">Одна копия должна остаться.</string>
+    <string name="twins_changed">Эти файлы изменились или остались без копии, поэтому не тронуты: %1$s</string>
+    <string name="rename_group">Переименовать: %1$d</string>
+    <string name="rename_do">Переименовать: %1$d</string>
+    <string name="renaming">Переименовываю…</string>
+    <string name="renamed">Переименовано: %1$d</string>
+    <string name="names_undo">Вернуть имена</string>
+    <string name="names_wrong">Имён с ошибкой: %1$d</string>
+    <string name="names_changed">Файлы за это время изменились. Проверь новые имена ещё раз.</string>
+    <string name="names_back">Переименовать не получилось, у всех файлов прежние имена. %1$s</string>
+    <string name="names_stuck">Не всем файлам удалось вернуть прежние имена. Ларчик попробует снова при следующем запуске. %1$s</string>
+    <string name="names_interrupted">Переименование прервалось, файлам возвращены прежние имена.%1$s</string>
+    <string name="name_same">Без изменений</string>
+    <string name="name_empty">Имя пустое</string>
+    <string name="name_bad">Такое в имени нельзя</string>
+    <string name="name_long">Имя слишком длинное</string>
+    <string name="name_twice">Такое имя получат два файла</string>
+    <string name="rule_find">Найти</string>
+    <string name="rule_replace">Заменить на</string>
+    <string name="rule_before">Добавить в начало</string>
+    <string name="rule_after">Добавить в конец</string>
+    <string name="rule_fresh">Без старого имени</string>
+    <string name="rule_number">Номера</string>
+    <string name="rule_from">Первый номер</string>
+    <string name="rule_digits">Цифр в номере</string>
+    <string name="rule_lower">строчные</string>
+    <string name="rule_upper">ПРОПИСНЫЕ</string>
+    <string name="rule_first">Первая заглавная</string>
+    <string name="rule_date">Дата файла</string>
+    <string name="rule_time">Со временем</string>
+    <plurals name="twins_group">
+        <item quantity="one">%1$d копия по %2$s</item>
+        <item quantity="few">%1$d копии по %2$s</item>
+        <item quantity="many">%1$d копий по %2$s</item>
+        <item quantity="other">%1$d копии по %2$s</item>
+    </plurals>
+</resources>
