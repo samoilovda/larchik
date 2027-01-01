@@ -5,6 +5,7 @@ import android.os.Environment
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.viewModelScope
 import icu.samoilov.archiver.engine.ArchiveError
 import icu.samoilov.archiver.engine.Step
@@ -15,6 +16,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -237,8 +239,11 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
 
     /** The app was killed halfway: files under names of nobody's choosing are as good as lost. */
     suspend fun recover(work: () -> Job?) {
-        val needed = Renames.needsRecovery(work) { (open as? RenameView)?.done == null && pending() }
-        if (!needed) return
+        // Work of our own would take away an unanswered question about a password, and the archive with it.
+        do {
+            snapshotFlow { model.askPassword }.first { it == null }
+            if (!Renames.needsRecovery(work) { (open as? RenameView)?.done == null && pending() }) return
+        } while (model.askPassword != null)
         model.work(R.string.renaming) {
             model.error = app.getString(if (putBack()) R.string.names_interrupted else R.string.names_stuck, "")
         }

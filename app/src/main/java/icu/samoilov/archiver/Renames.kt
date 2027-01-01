@@ -246,6 +246,7 @@ object Renames {
             links.getOrPut(to) { mutableListOf() } += from
         }
         val blocked = hashSetOf<String>()
+        val lost = hashSetOf<File>()
         val skipped = mutableListOf<Move>()
         var error: IOException? = null
         try {
@@ -283,7 +284,11 @@ object Renames {
                     val actual = try {
                         before(step)
                         ensureActive()
-                        if (Files.notExists(step.to.toPath(), NOFOLLOW_LINKS) && mounted(step.to)) step.key
+                        // Under a hidden name in a folder that is gone, the file may have moved together with the folder: its only record stays.
+                        val gone = Files.notExists(step.to.toPath(), NOFOLLOW_LINKS) && mounted(step.to) &&
+                            (step.to in lost || !Disk.reserved(step.to.name) || step.to.parentFile!!.isDirectory)
+                        if (gone) lost += step.from
+                        if (gone) step.key
                         else move(step.to, step.from, step.key)
                     } catch (e: IOException) {
                         if (error == null) error = e
