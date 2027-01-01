@@ -58,7 +58,7 @@
     <string name="withdrawn">%1$s is no longer waiting for an answer.</string>
     <string name="no_room">%1$s wanted to send %2$s, and there is not enough space.</string>
     <string name="left">The screen was closed, so Bridge stopped receiving and sending.</string>
-    <string name="left_toast">Bridge is off while its screen is closed</string>
+    <string name="left_toast">Bridge is off: its screen is closed</string>
     <string name="finish_first">Finish the transfer first.</string>
     <string name="nothing">No readable files were shared.</string>
     <string name="skipped">Could not be read and will not be sent: %1$d</string>

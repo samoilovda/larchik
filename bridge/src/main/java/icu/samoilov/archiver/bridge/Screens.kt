@@ -4,6 +4,7 @@ package icu.samoilov.archiver.bridge
 
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -56,7 +57,7 @@ private fun Heading(text: String, modifier: Modifier = Modifier) = Text(text, mo
 @Composable
 private fun Frame(title: String, back: (() -> Unit)?, buttons: (@Composable () -> Unit)? = null, content: LazyListScope.() -> Unit) = Scaffold(
     topBar = { TopAppBar({ Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() }) }, navigationIcon = { if (back != null) IconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } }) },
-    bottomBar = { if (buttons != null) Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp, 8.dp), Alignment.Center) { Box(Modifier.widthIn(max = 640.dp)) { buttons() } } },
+    bottomBar = { if (buttons != null) Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp, 8.dp), Alignment.Center) { Box(Modifier.widthIn(max = 640.dp)) { buttons() } } },
     contentWindowInsets = WindowInsets.safeDrawing,
 ) { padding ->
     Box(Modifier.fillMaxSize(), Alignment.TopCenter) {

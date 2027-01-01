@@ -39,7 +39,8 @@ internal sealed interface Status {
 /** One transfer on the screen, in or out. */
 internal data class Going(val peer: String, val out: Boolean, val accepted: Boolean, val done: Long, val total: Long, val file: String)
 
-internal class Seen(val peer: Peer, val at: Long, val typed: Boolean)
+/** With [stays] it was found on the user's word, by address or by a search, and is not expected to answer announcements. */
+internal class Seen(val peer: Peer, val at: Long, val stays: Boolean)
 
 /** All state is changed on the main thread. The network exists only between [start] and [stop], that is, while the screen is seen. */
 internal class BridgeModel(app: Application) : AndroidViewModel(app) {
@@ -78,9 +79,10 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
         /** Runs on the main thread, and not at all once the screen is gone. */
         private fun here(act: () -> Unit) { viewModelScope.launch { if (engine === this@Engine) act() } }
 
-        override fun met(peer: Peer) = here {
+        override fun met(peer: Peer) = met(peer, false)
+        fun met(peer: Peer, stays: Boolean) = here {
             val old = peers.indexOfFirst { it.peer.address == peer.address && it.peer.device.fingerprint == peer.device.fingerprint }
-            val seen = Seen(peer, SystemClock.elapsedRealtime(), old >= 0 && peers[old].typed)
+            val seen = Seen(peer, SystemClock.elapsedRealtime(), stays || old >= 0 && peers[old].stays)
             // Invented devices must not grow the list without end.
             if (old >= 0) peers[old] = seen else if (peers.size < 50) peers += seen
         }
@@ -112,7 +114,7 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
                 here {
                     status = if (addresses.isEmpty()) Status.NoNetwork else Status.Ready(addresses)
                     // Devices answer every announcement, so one that was silent for a while has left.
-                    peers.removeAll { !it.typed && SystemClock.elapsedRealtime() - it.at > 20_000 }
+                    peers.removeAll { !it.stays && SystemClock.elapsedRealtime() - it.at > 20_000 }
                 }
                 if (addresses.isNotEmpty()) discovery.announce(networks)
                 delay(4000)
@@ -127,9 +129,14 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
     fun start() {
         if (visible) return
         visible = true
+        // Android starts a new window before it stops the one that was closed.
+        shown?.takeIf { it !== this }?.stop()
+        shown = this
         viewModelScope.launch {
             val id = identity ?: withContext(Dispatchers.IO) { try { if (!tidied) downloads.tidy(); Keys.identity() } catch (_: Exception) { null } }
             tidied = true
+            // The one before may still hold the port.
+            closing?.join()
             if (!visible || engine != null) return@launch
             if (id == null) { status = Status.NoKey; return@launch }
             identity = id
@@ -139,8 +146,16 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
     }
     private var visible = false
 
+    private companion object {
+        /** Outlives the window: closed with Back and opened again at once, the app is the same process with a new model. */
+        val closers = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var closing: Job? = null
+        var shown: BridgeModel? = null
+    }
+
     fun stop() {
         visible = false
+        if (shown === this) shown = null
         val engine = engine ?: return
         this.engine = null
         if (going != null || request != null) message = text(R.string.left)
@@ -149,10 +164,10 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
         peers.clear()
         status = Status.Starting
         // Not on this thread: closing waits for locks that a transfer may hold.
-        viewModelScope.launch(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { engine.close() }
+        closing = closers.launch { engine.close() }
     }
 
-    override fun onCleared() { engine?.let { e -> engine = null; sender?.cancel(); Thread { e.close() }.start() } }
+    override fun onCleared() = stop()
 
     fun rename(name: String) { alias = safeText(name).ifEmpty { return }; settings.edit { putString("alias", alias) } }
 
@@ -237,7 +252,7 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
         scan = 0f
         val before = peers.size
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { scan(engine.client, engine.me(), networks(), engine::met) { part -> viewModelScope.launch { if (scan >= 0) scan = part } } }
+            withContext(Dispatchers.IO) { scan(engine.client, engine.me(), networks(), { engine.met(it, true) }) { part -> viewModelScope.launch { if (scan >= 0) scan = part } } }
             if (this@BridgeModel.engine !== engine) return@launch
             scan = -1f
             if (peers.size <= before) message = text(R.string.scan_none)
@@ -251,7 +266,7 @@ internal class BridgeModel(app: Application) : AndroidViewModel(app) {
         val peer = withContext(Dispatchers.IO) { try { lookAt(engine.client, engine.me(), address, port, 3000) } catch (_: IOException) { null } } ?: return R.string.address_nobody
         if (peer.device.fingerprint == engine.identity.fingerprint) return R.string.address_nobody
         peers.removeAll { it.peer.address == peer.address && it.peer.device.port == port }
-        peers.add(0, Seen(peer, SystemClock.elapsedRealtime(), typed = true))
+        peers.add(0, Seen(peer, SystemClock.elapsedRealtime(), stays = true))
         return null
     }
 }

@@ -123,6 +123,7 @@ internal class Receiver(private val identity: Identity, private val store: Store
         // One clock for the handshake, the headers and a short body: a byte now and then does not stop it.
         val end = clock.schedule({ quietly(raw) }, limits.head, TimeUnit.MILLISECONDS)
         raw.soTimeout = limits.read
+        raw.tcpNoDelay = true
         val tls = identity.context(Pin(null)).socketFactory.createSocket(raw, raw.inetAddress.hostAddress, raw.port, true) as SSLSocket
         tls.useClientMode = false
         tls.wantClientAuth = true

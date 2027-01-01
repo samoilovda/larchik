@@ -58,7 +58,7 @@
     <string name="withdrawn">Уже не ждёт ответа: %1$s.</string>
     <string name="no_room">%1$s: не хватило места, чтобы принять %2$s.</string>
     <string name="left">Экран был закрыт, поэтому «Мост» перестал принимать и передавать.</string>
-    <string name="left_toast">«Мост» выключен, пока закрыт его экран</string>
+    <string name="left_toast">«Мост» выключен: экран закрыт</string>
     <string name="finish_first">Сначала закончите передачу.</string>
     <string name="nothing">Не пришло ни одного файла, который можно прочитать.</string>
     <string name="skipped">Не удалось прочитать, переданы не будут: %1$d</string>

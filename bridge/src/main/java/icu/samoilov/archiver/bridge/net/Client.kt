@@ -40,6 +40,7 @@ internal class Client(private val identity: Identity, private val clock: Schedul
             line.hold(raw)
             raw.connect(InetSocketAddress(peer.address, peer.device.port), connect)
             raw.soTimeout = wait
+            raw.tcpNoDelay = true
             val host = peer.address.hostAddress
             var shown: String? = null
             val socket = if (!peer.device.secure) raw else {

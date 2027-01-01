@@ -1,6 +1,7 @@
 package icu.samoilov.archiver.bridge
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
@@ -27,6 +28,8 @@ class MainActivity : ComponentActivity() {
         if (model.fresh) model.take(intent)
     }
 
+    /** The window stays when the theme changes, and the icons of the status bar have to follow. */
+    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); enableEdgeToEdge() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); model.take(intent) }
     override fun onStart() { super.onStart(); model.start() }
     override fun onStop() {

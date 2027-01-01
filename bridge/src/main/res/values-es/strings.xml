@@ -58,7 +58,7 @@
     <string name="withdrawn">%1$s ya no espera respuesta.</string>
     <string name="no_room">%1$s quería enviar %2$s y no hay espacio suficiente.</string>
     <string name="left">La pantalla se cerró, así que Puente dejó de recibir y enviar.</string>
-    <string name="left_toast">Puente está apagado mientras su pantalla esté cerrada</string>
+    <string name="left_toast">Puente apagado: pantalla cerrada</string>
     <string name="finish_first">Termina primero la transferencia.</string>
     <string name="nothing">No se compartió ningún archivo legible.</string>
     <string name="skipped">No se pudieron leer y no se enviarán: %1$d</string>
