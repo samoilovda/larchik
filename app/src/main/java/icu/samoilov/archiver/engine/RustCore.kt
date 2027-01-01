@@ -130,6 +130,22 @@ class RustCore(private val program: Program, private val languages: () -> List<S
         }
     }
 
+    /** Looks for [query] in [files], in documents and in archives. Passwords are not asked for. */
+    suspend fun grep(query: String, files: List<File>, limit: Int, onLine: (Grep.Line) -> Unit) {
+        val names = HashMap<String, String>()
+        val result = run(listOf("grep", "$limit"), query, files.map { escape(it.path) }) { fields ->
+            Grep.line(fields) { raw -> names.getOrPut(raw) { if (NameDetector.isRaw(raw)) NameDetector.detect(listOf(raw), languages())?.decode(NameDetector.bytes(raw)) ?: raw else raw } }?.let(onLine)
+        }
+        if (result.code != DONE && result.code != PARTLY) throw error(result, emptyList(), false)
+    }
+
+    /** @return null when [file] is no text */
+    suspend fun log(file: File, old: File?, progress: (Int) -> Unit): LogSummary? {
+        val reader = LogSummary.Reader()
+        val result = run(listOfNotNull("logs", file.path, old?.path), null) { fields -> if (fields[0] == "P") progress(fields[1].toInt()) else reader.add(fields) }
+        return when (result.code) { DONE -> reader.done(); UNKNOWN -> null; else -> throw error(result, emptyList(), false) }
+    }
+
     private fun error(result: Program.Exit, problems: List<String>, onlyLinks: Boolean): ArchiveError {
         val unique = problems.distinct()
         val text = unique.take(5).joinToString("\n").ifEmpty { result.errors.lines().firstOrNull { it.isNotBlank() } ?: "core: ${result.code}" }
@@ -170,6 +186,7 @@ class RustCore(private val program: Program, private val languages: () -> List<S
         private const val DONE = 0
         private const val PARTLY = 1
         private const val PASSWORD = 2
+        private const val UNKNOWN = 3
         const val MOST = 300_000
         private const val RAW_LETTERS = 0x2880
         /** What ZIP holds when there is no date. */

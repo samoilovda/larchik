@@ -68,6 +68,8 @@ internal class Showing(private val app: Application, private val model: Archiver
         }
     }
 
+    internal var goal: ArchiverModel.Goal? = null
+
     /** Shows what sounds now, or goes on with what was listened to last. */
     internal fun openPlayer(play: Boolean = true) {
         val now = Sound.view

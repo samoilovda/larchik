@@ -129,6 +129,9 @@ class Archiver(programs: File, cache: File, languages: () -> List<String>) {
         return archive.core == Archive.Core.Rust && (starts(0x1F, 0x8B) || starts(0x42, 0x5A, 0x68) || starts(0xFD, 0x37, 0x7A, 0x58, 0x5A))
     }
 
+    suspend fun grep(query: String, files: List<File>, limit: Int, onLine: (Grep.Line) -> Unit) = rust.grep(query, files, limit, onLine)
+    suspend fun log(file: File, old: File?, progress: (Int) -> Unit) = rust.log(file, old, progress)
+
     suspend fun revise(revision: Revision, target: File, progress: (Step) -> Unit) = rust.revise(revision, target, progress)
 
     /**

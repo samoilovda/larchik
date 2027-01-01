@@ -237,6 +237,9 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         val failed: List<Pair<File, String>> = emptyList(), val thrown: List<Trash.Thrown> = emptyList(), val document: Boolean = false,
     ) { internal var password: String? = null }
 
+    /** Where a text is to be opened: at the words looked for, and the line they are in. */
+    internal class Goal(val file: File, val term: String, val line: Int?)
+
     /** Pieces that are not there. @property again looks once more, @property anyway goes on without them */
     data class Gaps(val names: List<String>, val again: () -> Unit, val anyway: () -> Unit)
     var gaps by mutableStateOf<Gaps?>(null)
@@ -492,6 +495,8 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal fun open(panel: Panel, source: File, home: File, outer: OpenArchive) = panel.open(source, home, null, null, outer)
     internal suspend fun load(panel: Panel, source: File, home: File, outer: OpenArchive) = panel.load(source, home, null, null, outer)
 
+    internal suspend fun load(panel: Panel, source: File) = panel.load(source, source.parentFile ?: root, null, null)
+
     private suspend fun Panel.load(source: File, home: File, password: String?, encoding: NameEncoding?, outer: OpenArchive? = null, saved: Map<String, String>? = null) {
         val at = folder
         val previous = archive
@@ -586,7 +591,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
             viewing == null && sums != null -> { sums = null; checked = null }
             viewing == null && comparison != null -> { val old = comparison; comparison = null; old?.stop() }
             adding != null && at == root && actions.search == null -> making.cancelAdding()
-            tools.open != null -> tools.back()
+            tools.front != null -> tools.back()
             inside != null && open == null && result == null && viewing == null && picking == null -> { inside?.stop(); inside = null; lists.remove("inside") }
             viewing == null && result == null && picking == null && active.selecting -> dropPicked()
             viewing == null && result == null && archive == null && picker == null && folder != null && actions.back() -> {}

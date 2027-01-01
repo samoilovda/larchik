@@ -14,6 +14,7 @@ import icu.samoilov.archiver.install.Device
 import icu.samoilov.archiver.install.Invalid
 import icu.samoilov.archiver.install.inspect
 import icu.samoilov.archiver.install.installed
+import icu.samoilov.archiver.engine.LogSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,7 +32,7 @@ import java.io.IOException
 
 /** Screens for putting a folder in order: what takes room, files kept twice, names of a whole group. */
 class Tools(private val app: Application, private val model: ArchiverModel) {
-    sealed class Tool { internal var job: Job? = null }
+    sealed class Tool { internal var job: Job? = null; internal open val under get() = false }
 
     class RoomView(val top: File, val folder: File, val back: RoomView?) : Tool() {
         var found by mutableStateOf<Room.Result?>(null)
@@ -83,7 +84,18 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         val ready get() = (parcel.shape != Parcel.Shape.Pdf || allPhotos) && (parcel.shape == Parcel.Shape.Separate && !parcel.sums || Storage.goodName(name.trim())) && (!parcel.archive || !parcel.locked || password.isNotEmpty())
     }
 
+    /** @property old an earlier log to compare with */
+    internal class LogView(val file: File, val old: File?) : Tool() {
+        override val under get() = true
+        var percent by mutableStateOf(0)
+        var found by mutableStateOf<LogSummary?>(null)
+    }
+
     var open by mutableStateOf<Tool?>(null); private set
+    /** A file opened out of a tool lies over it. */
+    val front get() = open?.takeIf { model.viewing == null || !it.under }
+    /** The search an archive was opened from: the results are still good. */
+    private var aside: SeekView? = null
 
     private val journal by lazy { app.filesDir.resolve("renames") }
     private val lock = Mutex()
@@ -201,6 +213,40 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         model.actions.bringBack(tool.thrown) {
             tool.thrown = emptyList()
             if (open === tool && model.active === panel && same()) twins(tool.folder)
+        }
+    }
+
+    // --- words inside files
+
+    /** @param files to look through when it is not all of [folder] */
+    internal fun seek(folder: File?, files: List<File> = emptyList(), text: String = "") {
+        val last = aside?.takeIf { folder != null && it.folder == folder && (text.isBlank() || it.asked == text.trim()) }
+        aside = null
+        open = last ?: SeekView(model, folder, files.ifEmpty { listOf(folder ?: return) }, text).also { if (text.trim().length > 1) it.seek() }
+    }
+
+    internal fun openFound(tool: SeekView, group: SeekView.Group) {
+        model.work(R.string.opening) {
+            model.load(this, group.file)
+            val content = archive?.takeIf { it.source == group.file }?.content ?: return@work
+            aside = tool
+            open = null
+            if (content.entries.any { it.path == group.entry }) reveal(group.entry)
+        }
+    }
+
+    /** @param files one log, or two: the one changed last is compared with the other */
+    internal fun log(files: List<File>) {
+        model.viewModelScope.launch {
+            val order = withContext(Dispatchers.IO) { files.sortedByDescending { it.lastModified() } }
+            val tool = LogView(order.first(), order.getOrNull(1))
+            open = tool
+            tool.job = launch {
+                try {
+                    val found = model.archiver.log(tool.file, tool.old) { percent -> launch { tool.percent = percent } }
+                    if (found == null) { model.error = app.getString(R.string.log_no_text); if (open === tool) close() } else tool.found = found
+                } catch (e: IOException) { model.error = model.describe(e); if (open === tool) close() }
+            }
         }
     }
 

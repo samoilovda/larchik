@@ -61,13 +61,24 @@ internal fun PageScreen(model: ArchiverModel, page: ArchiverModel.Page, snackbar
     val csv = Preview.isTable(name)
     var table by rememberSaveable(page.file) { mutableStateOf(csv) }
     var separator by rememberSaveable(page.file) { mutableStateOf<Char?>(null) }
-    var query by rememberSaveable(page.file) { mutableStateOf<String?>(null) }
+    val goal = remember(page.file) { model.showing.goal?.takeIf { it.file == page.file }.also { model.showing.goal = null } }
+    var query by rememberSaveable(page.file) { mutableStateOf(goal?.term) }
+    var line by rememberSaveable(page.file) { mutableStateOf(goal?.line) }
     var index by rememberSaveable(page.file) { mutableIntStateOf(0) }
     val text = page.text
     val matches by key(text, query) { produceState<List<IntRange>>(emptyList()) {
         val term = query ?: return@produceState
         value = Table.find(text.whole, term)
     } }
+    LaunchedEffect(matches) {
+        val wanted = line ?: return@LaunchedEffect
+        if (matches.isEmpty()) return@LaunchedEffect
+        line = null
+        // Counted once, up to the line: the text may be long and the matches many.
+        val whole = text.whole
+        val start = withContext(Dispatchers.Default) { var at = 0; repeat(wanted - 1) { at = whole.indexOf('\n', at).let { n -> if (n < 0) return@repeat else n + 1 } }; at }
+        index = matches.indexOfFirst { it.first >= start }.coerceAtLeast(0)
+    }
     val focus = remember { FocusRequester() }
     fun find() {
         table = false
@@ -95,7 +106,7 @@ internal fun PageScreen(model: ArchiverModel, page: ArchiverModel.Page, snackbar
         modifier = Modifier.imePadding(),
         topBar = {
             if (query != null) {
-                LaunchedEffect(Unit) { focus.requestFocus() }
+                LaunchedEffect(Unit) { if (goal == null) focus.requestFocus() }
                 Row(Modifier.statusBarsPadding().fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Tool(Icons.Outlined.Close, stringResource(R.string.stop_finding)) { query = null }
                     OutlinedTextField(query.orEmpty(), { query = it; index = 0 }, Modifier.weight(1f).focusRequester(focus),

@@ -131,6 +131,7 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
                 item(R.string.new_file, Icons.Outlined.NoteAdd) { keys.naming = ".txt" }
                 Pin(model, folder)
                 if (search == null && carried == null) {
+                    item(R.string.seek, Icons.Outlined.FindInPage) { model.tools.seek(folder) }
                     item(R.string.room, Icons.Outlined.DataUsage) { model.tools.room(folder) }
                     item(R.string.play_folder, Icons.Outlined.Headphones) { model.showing.playFolder(folder) }
                     item(R.string.tidy, Icons.Outlined.CleaningServices) { model.tools.tidy(folder) }
@@ -302,6 +303,7 @@ private fun Search(model: ArchiverModel, panel: Panel, folder: File, search: Fil
                     TextButton({ model.activate(panel); actions.continueSearch() }, Modifier.weight(1f, false)) { Text(stringResource(R.string.search_more)) }
                 }
             }
+            else if (!panel.choosing) TextButton({ model.activate(panel); model.tools.seek(folder, text = search.text) }, Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.seek_here)) }
             if (empty) Summary(stringResource(R.string.search_below, model.folders.title(folder)))
         }
     }
@@ -486,6 +488,8 @@ private fun CarryBar(actions: FileActions, carried: FileActions.Carried, folder:
     )
 }
 
+private val logs = setOf("log", "txt", "out", "err", "trace")
+
 @Composable
 private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
     val actions = model.actions
@@ -508,6 +512,8 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
             val files by key(picked) { produceState(false) { value = withContext(Dispatchers.IO) { picked.all { ensureActive(); File(it).isFile } } } }
             if (files && single != null && single.appFile()) item(R.string.install, Icons.Outlined.InstallMobile) { model.openArchive(single) }
             if (files) DocumentActions(model)
+            if (files) item(R.string.seek, Icons.Outlined.FindInPage) { model.tools.seek(null, picked.map(::File)) }
+            if (files && picked.size <= 2 && picked.all { it.substringAfterLast('.').lowercase() in logs }) item(if (single != null) R.string.log else R.string.log_compare, Icons.Outlined.Troubleshoot) { model.tools.log(picked.map(::File)) }
             if (files && archives) item(R.string.inside_archives, Icons.Outlined.Search, model::searchInside)
             if (files) item(R.string.make_sums, Icons.Outlined.Tag, model.checking::makeSums)
             if (files) item(R.string.share, Icons.Outlined.Share) { model.showing.shareSelected() }

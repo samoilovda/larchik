@@ -44,7 +44,7 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         val sums = model.sums
         val book = model.documents.book
         Camera(model)
-        val tool = model.tools.open
+        val tool = model.tools.front
         // What was on screen stays there until the next folder is read: an empty screen in between would blink.
         var home by remember(model.active) { mutableStateOf(model.active.start) }
         if (folder == null || model.page.files != null) SideEffect { home = model.active.start }
@@ -134,7 +134,7 @@ private fun spot(model: ArchiverModel, both: Boolean, ready: Boolean): Spot {
         model.painting != null -> Spot(model.painting!!, 2000)
         model.about -> Spot("about", 1500)
         model.picker != null -> Spot("picker", 1500)
-        model.tools.open != null -> Spot("tool", 1500)
+        model.tools.front != null -> Spot("tool", 1500)
         // Back from what another app has sent leads to that app.
         viewing != null -> Spot(viewing, 1000, if (viewing === model.showing.visiting) Unit else null, web = viewing is Reading, still = viewing is Playback && viewing.video)
         model.sums != null -> Spot("sums", 900)
