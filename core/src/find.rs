@@ -1,8 +1,8 @@
 //! Looks for the words in a stream of text of any length, holding only a window of it.
 //!
 //! Text is compared with its runs of space as one blank, in small letters, ё as е. Most of a file has
-//! none of the words, so the bytes are first searched as they are for two letters of the query in all
-//! their cases, and only a window that has them is decoded and folded.
+//! none of the words, so the bytes are first searched as they are for one word of the query in any
+//! mix of cases, and only a window that has it is decoded and folded.
 
 use crate::text::{BYTE_ENCODINGS, Enc, char_of, table};
 use memchr::{memchr, memchr2, memchr3, memmem};
@@ -54,7 +54,7 @@ impl Folded {
     fn push(&mut self, c: char) {
         match c {
             ' ' | '\t' | '\r' | '\n' => self.blank(c == '\n'),
-            'a'..='z' => {
+            'a'..='z' | 'а'..='я' => {
                 self.plain.push(c);
                 self.folded.push(c);
             }
@@ -92,24 +92,34 @@ impl Folded {
     }
 }
 
-/// Byte strings one of which is in any text that has the query, for one encoding.
+/// A word of the query as it may be written in one encoding: any text with the query has it.
 #[derive(Default)]
 struct Filter {
-    /// All are looked for around the last byte of the first letter.
-    patterns: Vec<Vec<u8>>,
+    /// For each letter, the bytes of each of its forms; all forms of a letter are of one length.
+    word: Vec<Vec<Vec<u8>>>,
+    /// The last bytes of the letter that is searched for first, and how far into the word they are.
     last: Vec<u8>,
     offset: usize,
     /// The query cannot be written in this encoding.
     never: bool,
+    /// A soft hyphen may cut any word, so a text that has one is always compared in full.
+    hyphen: &'static [u8],
 }
 
 impl Filter {
+    fn here(&self, mut bytes: &[u8]) -> bool {
+        self.word.iter().all(|ways| match ways.iter().find(|way| bytes.starts_with(way)) {
+            Some(way) => {
+                bytes = &bytes[way.len()..];
+                true
+            }
+            None => false,
+        })
+    }
+
     fn passes(&self, bytes: &[u8]) -> bool {
         if self.never {
             return false;
-        }
-        if self.patterns.is_empty() {
-            return true;
         }
         let mut from = self.offset;
         while from < bytes.len() {
@@ -120,14 +130,14 @@ impl Filter {
                 [a, b, c] => memchr3(a, b, c, rest),
                 _ => return true,
             };
-            let Some(found) = found else { return false };
-            let start = from + found - self.offset;
-            if self.patterns.iter().any(|pattern| bytes[start..].starts_with(pattern)) {
+            let Some(found) = found else { break };
+            if self.here(&bytes[from + found - self.offset..]) {
                 return true;
             }
             from += found + 1;
         }
-        false
+        // Nothing to look for passes all.
+        self.last.is_empty() || !self.hyphen.is_empty() && memmem::find(bytes, self.hyphen).is_some()
     }
 }
 
@@ -163,34 +173,51 @@ fn rarity(c: char) -> usize {
 }
 
 fn filter(query: &str, enc: Enc) -> Filter {
-    let letters: Vec<char> = query.chars().collect();
-    let ways = |c: char| -> Option<Vec<Vec<u8>>> { variants(c).map(|all| all.into_iter().filter_map(|c| encode(c, enc)).collect()) };
+    // The forms of a letter, if they are known and all of one length.
+    let ways = |c: char| -> Option<Vec<Vec<u8>>> {
+        let all: Vec<Vec<u8>> = variants(c)?.into_iter().filter_map(|c| encode(c, enc)).collect();
+        all.iter().all(|way| way.len() == all[0].len()).then_some(all)
+    };
     // A letter with no way to write it in this encoding means the text cannot have the query.
     // Latin-1 is a guess, so leave its texts to the full comparison.
-    if enc != Enc::Latin1 && letters.iter().any(|&c| c != ' ' && ways(c).is_some_and(|w| w.is_empty())) {
+    if enc != Enc::Latin1 && query.chars().any(|c| c != ' ' && ways(c).is_some_and(|w| w.is_empty())) {
         return Filter { never: true, ..Filter::default() };
     }
     let mut best: Option<(usize, Filter)> = None;
-    for at in 0..letters.len() {
-        // The first letter is what memchr looks for: at most three different last bytes.
-        let Some(first) = (letters[at] != ' ').then(|| ways(letters[at])).flatten() else { continue };
-        let mut last: Vec<u8> = first.iter().filter_map(|way| way.last().copied()).collect();
-        last.sort_unstable();
-        last.dedup();
-        if last.is_empty() || last.len() > 3 || first.iter().any(|way| way.len() != first[0].len()) {
-            continue;
-        }
-        let second = letters.get(at + 1).filter(|&&c| c != ' ').and_then(|&c| ways(c).map(|w| (rarity(c), w)));
-        let score = rarity(letters[at]) * 2 + second.as_ref().map_or(0, |(rare, _)| *rare + 20);
-        let patterns = match second {
-            Some((_, second)) => first.iter().flat_map(|a| second.iter().map(move |b| [&a[..], b].concat())).collect(),
-            None => first.clone(),
-        };
-        if best.as_ref().is_none_or(|(other, _)| score > *other) {
-            best = Some((score, Filter { patterns, last, offset: first[0].len() - 1, never: false }));
+    // Runs of letters whose forms are known, each within a word of the query.
+    let mut runs: Vec<Vec<(char, Vec<Vec<u8>>)>> = vec![Vec::new()];
+    for c in query.chars() {
+        match (c != ' ').then(|| ways(c)).flatten().filter(|w| !w.is_empty()) {
+            Some(w) => runs.last_mut().into_iter().for_each(|run| run.push((c, w.clone()))),
+            None => runs.push(Vec::new()),
         }
     }
-    best.map(|(_, filter)| filter).unwrap_or_default()
+    for run in runs {
+        let mut before = 0;
+        for (at, (c, first)) in run.iter().enumerate() {
+            let offset = before + first[0].len() - 1;
+            before += first[0].len();
+            // memchr takes three different bytes at most.
+            let mut last: Vec<u8> = first.iter().filter_map(|way| way.last().copied()).collect();
+            last.sort_unstable();
+            last.dedup();
+            if last.len() > 3 {
+                continue;
+            }
+            // A rare letter to look for, and then a long word.
+            let score = rarity(*c) * 8 + run.len().min(32) + usize::from(at > 0);
+            if best.as_ref().is_none_or(|(other, _)| score > *other) {
+                let word = run.iter().map(|(_, w)| w.clone()).collect();
+                best = Some((score, Filter { word, last, offset, ..Filter::default() }));
+            }
+        }
+    }
+    let hyphen: &[u8] = match enc {
+        Enc::Utf8 => "\u{AD}".as_bytes(),
+        Enc::W1251 | Enc::Latin1 => b"\xAD",
+        _ => b"",
+    };
+    Filter { hyphen, ..best.map(|(_, filter)| filter).unwrap_or_default() }
 }
 
 pub struct Query {
@@ -365,6 +392,12 @@ mod tests {
         assert_eq!(found, [(2, "ЁЖИК в тумане".into()), (3, "ежик в тумане".into())]);
         assert_eq!(find("HELLO world", text.as_bytes(), Enc::Utf8, 1000), [(3, "Hello World".into())]);
         assert!(find("туман в", text.as_bytes(), Enc::Utf8, 1000).is_empty());
+    }
+
+    #[test]
+    fn a_soft_hyphen_hides_no_word() {
+        assert_eq!(find("синяя птица", "Синяя пти\u{AD}ца".as_bytes(), Enc::Utf8, 100), [(1, "Синяя птица".into())]);
+        assert_eq!(find("птица", b"\xEF\xF2\xE8\xAD\xF6\xE0", Enc::W1251, 100).len(), 1);
     }
 
     #[test]
