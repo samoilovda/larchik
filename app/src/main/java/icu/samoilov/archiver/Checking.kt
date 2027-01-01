@@ -36,7 +36,7 @@ internal class Checking(private val app: Application, private val model: Archive
                     out
                 } finally { model.scratch.discard(part, done) }
             }
-            if (model.folder == at && model.archive == null && model.selected == picked) {
+            if (folder == at && archive == null && selected == picked) {
                 dropSelection()
                 model.message = model.words(R.string.saved, Storage.place(app, target))
             }
@@ -75,7 +75,7 @@ internal class Checking(private val app: Application, private val model: Archive
                     } finally { model.scratch.discard(part, false) }
                 }
             }
-            if (at == model.folder && model.archive === open && model.sums === item) model.checked = lines
+            if (at == folder && archive === open && model.sums === item) model.checked = lines
         }
     }
 

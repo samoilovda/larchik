@@ -377,4 +377,10 @@ class DiskTest {
         assertThrows(IllegalArgumentException::class.java) { Trash.put(from, from) }
         assertThrows(IllegalArgumentException::class.java) { Trash.put(from.resolve(Trash.FOLDER), from) }
     }
+
+    @Test fun unfinishedWorkIsHiddenAndKnown() {
+        val name = temporaryName()
+        assertTrue(name, Regex("""\.larchik-[0-9a-f-]{36}\.part""").matches(name))
+        assertTrue(Disk.reserved(name))
+    }
 }

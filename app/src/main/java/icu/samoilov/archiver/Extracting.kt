@@ -249,7 +249,7 @@ internal class Extracting(private val app: Application, private val model: Archi
             } finally {
                 model.result = done.copy(archives = done.archives.drop(gone.size), thrown = done.thrown + gone)
                 // There is nothing to go back to.
-                if (gone.isNotEmpty()) { model.archive = null; forget() }
+                if (gone.isNotEmpty()) { archive = null; forget() }
             }
         }
     }

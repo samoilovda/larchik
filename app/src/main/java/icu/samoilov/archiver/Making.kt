@@ -32,7 +32,7 @@ internal class Making(private val app: Application, private val model: ArchiverM
                     it.counts
                 }
             }
-            if (model.archive === open) { revision = next; dropSelection() }
+            if (archive === open) { revision = next; dropSelection() }
         }
     }
 
@@ -66,7 +66,7 @@ internal class Making(private val app: Application, private val model: ArchiverM
         if (paths.isEmpty()) return
         model.work(R.string.opening, panel = target) {
             target.applyEdit(before, open, paths.map(::File))
-            if (model.adding === chooser && model.archive === open && revision !== before) cancelAdding()
+            if (model.adding === chooser && archive === open && revision !== before) cancelAdding()
         }
     }
 
@@ -76,7 +76,7 @@ internal class Making(private val app: Application, private val model: ArchiverM
         val before = model.active.revision ?: return
         model.work(R.string.opening) {
             val files = model.copyIn(this, uris, compress = true).second
-            if (model.archive !== open || revision !== before) return@work
+            if (archive !== open || revision !== before) return@work
             model.incoming?.let(copies::add)
             applyEdit(before, open, files)
         }
@@ -97,10 +97,10 @@ internal class Making(private val app: Application, private val model: ArchiverM
                 model.archiver.extract(other.content.copy(password = password), cache, transfer.paths, progress = model::advance)
                 withContext(Dispatchers.IO) { extractedRoots(cache, transfer.paths) }
             }
-            if (target.archive !== open || target.revision !== before || model.archive !== other || model.folder != at) return@work
+            if (target.archive !== open || target.revision !== before || archive !== other || folder != at) return@work
             if (files.isEmpty()) throw ArchiveError(model.words(R.string.no_output))
             target.applyEdit(before, open, files)
-            if (target.archive === open && model.archive === other && model.folder == at && model.selected == picked) dropSelection()
+            if (target.archive === open && archive === other && folder == at && selected == picked) dropSelection()
         }
     }
 
@@ -110,7 +110,7 @@ internal class Making(private val app: Application, private val model: ArchiverM
         val pending = model.actions.carried?.takeIf { it.copy } ?: return
         model.work(R.string.opening) {
             applyEdit(change, open, pending.files)
-            if (model.archive === open && revision !== change && model.actions.carried === pending) model.actions.dropCarried()
+            if (archive === open && revision !== change && model.actions.carried === pending) model.actions.dropCarried()
         }
     }
 
@@ -162,15 +162,15 @@ internal class Making(private val app: Application, private val model: ArchiverM
                     val copy = part.resolve("copy.zip")
                     model.archiver.revise(change, copy, model::advance)
                     ensureActive()
-                    if (model.archive !== open || revision !== change || model.creating !== new) return@withContext
+                    if (archive !== open || revision !== change || model.creating !== new) return@withContext
                     java.nio.file.Files.move(copy.toPath(), target.toPath())
                     model.media.added(target)
                 } finally { model.scratch.discard(part, false) }
             }
-            if (model.archive !== open || revision !== change || model.creating !== new) return@work
+            if (archive !== open || revision !== change || model.creating !== new) return@work
             model.creating = null
             revision = null
-            model.archive = open.copy(path = "", finding = null)
+            archive = open.copy(path = "", finding = null)
             dropSelection()
             model.result = Result(target, listOf(target), true, null, emptyList())
         }
@@ -256,7 +256,7 @@ internal class Making(private val app: Application, private val model: ArchiverM
             val taken = withContext(Dispatchers.IO) {
                 new.home.list().orEmpty().any { ensureActive(); it == title || it.startsWith("$title.") && it.drop(title.length + 1).all(Char::isDigit) }
             }
-            if (model.creating !== new || model.folder != origin || model.archive !== before) return@work
+            if (model.creating !== new || folder != origin || archive !== before) return@work
             if (taken) throw ArchiveError(app.getString(R.string.exists))
             model.creating = null
             val part = model.scratch.temporary(new.home)
@@ -284,7 +284,7 @@ internal class Making(private val app: Application, private val model: ArchiverM
                     targets
                 }
                 done = true
-                if (model.folder != origin || model.archive !== before) return@work
+                if (folder != origin || archive !== before) return@work
                 dropSelection()
                 model.result = Result(files.first(), files, created = true, note = if (files.size > 1) app.getString(R.string.in_pieces, files.size) else null, archives = emptyList()).also { it.password = new.password.ifEmpty { null } }
                 // Turned down there, it stays where the result says.

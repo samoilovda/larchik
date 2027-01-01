@@ -59,7 +59,8 @@ internal fun pieces(heights: List<Int>, seams: List<Seam?>): List<Pair<Int, Int>
  */
 internal fun seam(a: Rows, b: Rows, cancel: () -> Unit = {}): Seam? {
     val height = minOf(a.height, b.height)
-    if (a.height == b.height && (0 until height).count { !a.same(it, b, it) } * 50 <= height) return Seam(height, height)
+    // Only the clock may differ. The cut is in the middle, so that the bar at the bottom comes from the last one.
+    if (a.height == b.height && (height / 10 until height).all { a.same(it, b, it) }) return Seam(height / 2, height / 2)
     fun still(rows: IntProgression): Int {
         // The clock changes, and the bar around it does not.
         var bar = 0; var wrong = 0; var n = 0

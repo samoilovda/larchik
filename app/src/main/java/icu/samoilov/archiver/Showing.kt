@@ -108,9 +108,9 @@ internal class Showing(private val app: Application, private val model: Archiver
 
     private fun openIncoming(uri: Uri, type: String?) = model.work(R.string.opening) {
         val still = model.documents.current()
-        val search = model.inside
+        val search = inside
         search?.finish()
-        if (!still() || model.inside !== search) return@work
+        if (!still() || inside !== search) return@work
         val original = withContext(Dispatchers.IO) { Storage.original(app, uri, model.root)?.takeIf { Preview.shows(it.name) } }
         if (original != null) { showIncoming(original, null, null); return@work }
         val file = withContext(Dispatchers.IO) {
@@ -126,9 +126,9 @@ internal class Showing(private val app: Application, private val model: Archiver
                 dir.resolve(copy.name)
             } finally { model.scratch.discard(part, true) }
         }
-        if (!still() || model.inside !== search) return@work
+        if (!still() || inside !== search) return@work
         if (Preview.shows(file.name)) { showIncoming(file, file.parentFile, uri.toString()); return@work }
-        model.inside = null
+        inside = null
         model.incoming = file.parentFile
         model.inspectFile(this, file, Storage.downloads)
     }
@@ -389,7 +389,7 @@ internal class Showing(private val app: Application, private val model: Archiver
         val shown = model.viewing
         model.work(R.string.opening) {
             val file = take(open.content, entry, model.opened.resolve(System.nanoTime().toString()).also { copies += it })
-            if (model.active === this && model.archive === open && model.viewing === shown) send(listOf(file ?: throw ArchiveError(model.words(R.string.no_file))))
+            if (model.active === this && archive === open && model.viewing === shown) send(listOf(file ?: throw ArchiveError(model.words(R.string.no_file))))
         }
     }
 

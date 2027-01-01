@@ -49,7 +49,12 @@ class StitchTest {
 
     @Test fun theSameScreenTwiceAddsNothing() {
         val seam = seam(screen(page(1), 0, 1), screen(page(1), 0, 2))
-        assertEquals(listOf(0 to height, height to height), pieces(listOf(height, height), listOf(seam)))
+        assertEquals(listOf(0 to height / 2, height / 2 to height), pieces(listOf(height, height), listOf(seam)))
+        // And the bar at the bottom does not get into the middle when the page goes on after that.
+        val next = seam(screen(page(1), 0), screen(page(1), 300))
+        val pieces = pieces(List(3) { height }, listOf(seam, next))
+        assertEquals(height + 300, pieces.sumOf { it.second - it.first })
+        assert(pieces.dropLast(1).all { it.second <= height - bottom }) { pieces }
     }
 
     @Test fun piecesMakeThePageAgain() {
@@ -62,6 +67,11 @@ class StitchTest {
             var y = 0
             pieces.forEachIndexed { i, (from, to) -> for (row in from until to) { if (row in top until height - bottom) assertEquals(y - top, places[i] + row - top); y++ } }
         }
+    }
+
+    @Test fun oneNewLineIsNoRepeat() {
+        fun screen(text: Boolean) = Rows(height, ByteArray(height * wide) { if (text && it / wide in 400..410) (it * 7).toByte() else 0 })
+        assertNull(seam(screen(false), screen(true)))
     }
 
     @Test fun withoutASeamAllOfItStays() = assertEquals(listOf(0 to 10, 0 to 20), pieces(listOf(10, 20), listOf(null)))

@@ -80,8 +80,8 @@ fun ArchiverApp(model: ArchiverModel, askAccess: () -> Unit, leave: () -> Unit) 
         val ready = folder == null || model.page.files != null || slow(folder, HOLD)
         val spot = spot(model, both, ready)
         // Dropping a choice, a search or a question stays on the same screen.
-        val moves = model.busy == null && (viewing != null && model.painting == null && book == null || model.painting?.changed == false ||
-            model.painting == null && book == null && (!model.active.picking || model.choosing) && archive?.finding == null && model.active.search == null && model.active.revision == null)
+        val moves = model.busy == null && tool == null && (picker == null || picker.folder == model.root) && (viewing != null && model.painting == null && book == null || model.painting?.changed == false ||
+            !both && model.painting == null && book == null && (!model.active.picking || model.choosing) && archive?.finding == null && model.active.search == null && model.active.revision == null)
         CompositionLocalProvider(LocalBottomHeight provides bottom, LocalKeys provides keys) {
             val lists = screen == Screen.Files || screen == Screen.Recent || screen == Screen.Archive || screen == Screen.Hits
             val sound = lists && (Sound.player?.view?.let { it.folder == null && !it.video } == true || screen == Screen.Recent && Sound.last != null && Sound.player == null)

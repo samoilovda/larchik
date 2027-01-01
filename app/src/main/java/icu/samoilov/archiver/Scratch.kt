@@ -10,6 +10,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** Hidden, and known by its beginning to everything that lists or cleans folders. */
+internal fun temporaryName() = "${ArchiverModel.TEMPORARY}${java.util.UUID.randomUUID()}.part"
+
 /** Unfinished work on the disk. It is remembered, so that a restart can clean it up. */
 internal class Scratch(private val app: Application, private val model: ArchiverModel) {
     /** A card can be pulled out at any moment, and everything after that fails with words of no help. */
@@ -23,7 +26,7 @@ internal class Scratch(private val app: Application, private val model: Archiver
     /** Remembers unfinished work across restarts. Only what the app keeps for itself ([own]) can go into its private folders. */
     internal suspend fun temporary(home: File? = null, own: Boolean = false): File = withContext(Dispatchers.IO) {
         if (home != null && !own) checkDestination(home)
-        (home ?: app.cacheDir).resolve("$ArchiverModel.TEMPORARY${java.util.UUID.randomUUID()}.part").also { remember(unfinished + it.path) }
+        (home ?: app.cacheDir).resolve(temporaryName()).also { remember(unfinished + it.path) }
     }
 
     internal val unfinished: Set<String> get() = model.settings.getStringSet(ArchiverModel.UNFINISHED, null).orEmpty().toSet()

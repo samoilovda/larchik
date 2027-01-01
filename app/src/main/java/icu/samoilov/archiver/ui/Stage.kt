@@ -77,6 +77,7 @@ private class Pictures(private val context: GraphicsContext) {
     var old: GraphicsLayer? = null
     /** What [old] is to be kept as. A layer that is not drawn forgets what was in it. */
     private var shot: Shot? = null
+    val pending get() = shot != null
     private val kept = ArrayDeque<Shot>()
     val trail = Trail<Shot> { it.image = null; kept.remove(it) }
     var deeper: Boolean? = null
@@ -175,7 +176,8 @@ internal fun Stage(place: Spot, enabled: Boolean, moves: Boolean, modifier: Modi
         val corner = 24.dp.toPx()
         val old = pictures.old
         val t = enter.value
-        if (old != null && t < 1f) {
+        // With animations off there is no movement, but the picture is still to be taken.
+        if (old != null && (t < 1f || pictures.pending)) {
             if (pictures.deeper == false) {
                 put(now)
                 val sign = if (pictures.fromLeft) 1 else -1
