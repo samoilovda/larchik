@@ -5,3 +5,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "archiver"
 include(":app")
+include(":bridge")

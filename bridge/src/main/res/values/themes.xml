@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What is seen until the first screen is drawn: the same paper as in Theme.kt, so nothing flashes. -->
+    <style name="Bridge" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F7F5F0</item>
+    </style>
+</resources>
