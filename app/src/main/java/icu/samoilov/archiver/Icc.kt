@@ -88,22 +88,30 @@ private fun cleanProfile(data: ByteBuffer, cancel: () -> Unit): Int {
             "chad" -> valid(type == "sf32" && size == 44)
             "chrm" -> valid(type == "chrm" && size == 36)
             "desc", "cprt" -> when (type) {
-                "text" -> valid(tag == "cprt" && size > 8 && bytes[end - 1].toInt() == 0)
+                // Any of these may name the camera or its owner. The colours do not need the words.
+                "text" -> {
+                    valid(tag == "cprt" && size > 8 && bytes[end - 1].toInt() == 0)
+                    bytes.fill(32, at + 8, end - 1)
+                }
                 "desc" -> {
                     valid(size >= 90 && tag == "desc")
                     val length = data.getInt(at + 8)
                     valid(length in 1..size - 90 && bytes[at + 11 + length].toInt() == 0)
                     valid(data.getInt(at + 16 + length) in 0..(size - 90 - length) / 2)
+                    bytes.fill(32, at + 12, at + 11 + length)
+                    bytes.fill(0, at + 12 + length, end)
                 }
                 "mluc" -> {
                     valid(size >= 16 && data.getInt(at + 12) == 12)
                     val entries = data.getInt(at + 8)
                     valid(entries in 1..(size - 16) / 12)
+                    bytes.fill(0, at + 16 + 12 * entries, end)
                     for (j in 0 until entries) {
                         cancel()
                         val length = data.getInt(at + 20 + 12 * j)
                         val offset = data.getInt(at + 24 + 12 * j)
                         valid(length >= 0 && length % 2 == 0 && offset in 16 + 12 * entries..size - length)
+                        for (k in 1 until length step 2) bytes[at + offset + k] = 32
                     }
                 }
                 else -> throw BadProfile()

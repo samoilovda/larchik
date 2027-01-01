@@ -1002,7 +1002,15 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         // A recipient may still be reading after the player and the archive close.
         if (closed is Playback && folder in sharedTracks) {
             val last = closed.source
-            if (last !in closed.shared) viewModelScope.launch(Dispatchers.IO) { last.delete() }
+            viewModelScope.launch {
+                if (last !in closed.shared) withContext(Dispatchers.IO) { last.delete() }
+                // Nobody was chosen, or the one who was has finished.
+                if (!stillShared(folder)) {
+                    sharedTracks -= folder
+                    rememberShares()
+                    withContext(Dispatchers.IO) { folder.deleteRecursively() }
+                }
+            }
             return
         }
         // After the picture on its way, or it would come out into a folder already deleted.
