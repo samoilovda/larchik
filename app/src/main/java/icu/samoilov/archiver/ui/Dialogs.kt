@@ -212,6 +212,8 @@ private fun CreateDialog(model: ArchiverModel, new: ArchiverModel.NewArchive) {
                 Pieces(new.piece) { model.making.change(new.copy(piece = it)) }
                 if (inside?.third == true) Text(stringResource(R.string.same_names), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Where(new.home, Modifier.fillMaxWidth(), model.folders.hasAccess) { model.pickFolder(null) }
+                // What other apps send comes here, and for a few photos an archive is often too much.
+                TextButton({ model.tools.parcel(new.sources, home = new.home); model.making.dropNew() }, contentPadding = PaddingValues(4.dp, 0.dp)) { Text(stringResource(R.string.parcel_instead)) }
             }
         },
         confirmButton = {
@@ -251,7 +253,7 @@ private fun Choice(options: List<String>, picked: Int, pick: (Int) -> Unit) {
 }
 
 @Composable
-private fun PasswordField(value: String, label: String, shown: Boolean = false, toggle: (() -> Unit)? = null,
+internal fun PasswordField(value: String, label: String, shown: Boolean = false, toggle: (() -> Unit)? = null,
     done: (() -> Unit)? = null, mismatch: Boolean = false, change: (String) -> Unit) = CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
     val focus = remember { FocusRequester() }
     // Asked for a password, people type it at once.

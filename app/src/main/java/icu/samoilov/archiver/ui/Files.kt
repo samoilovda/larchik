@@ -117,7 +117,7 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
             OrderButton(model.folders.order, model.folders::sortBy)
         }
     }
-    else frame(if (model.choosing) stringResource(if (model.adding != null) R.string.choose_add else R.string.choose_files) else model.folders.title(folder), above(model, folder)) {
+    else frame(if (model.choosing) model.tools.recipe?.takeIf { model.adding == null }?.name ?: stringResource(if (model.adding != null) R.string.choose_add else R.string.choose_files) else model.folders.title(folder), above(model, folder)) {
         switch()
         find()
         OrderButton(model.folders.order, model.folders::sortBy)
@@ -416,7 +416,10 @@ internal fun Thumbnail(file: File, modified: Long, list: KeyList? = null, large:
 /** A menu behind three dots. */
 class MoreScope(private val close: () -> Unit) {
     @Composable
-    fun item(@StringRes label: Int, icon: ImageVector, act: () -> Unit) = DropdownMenuItem({ Text(stringResource(label)) }, { close(); act() }, leadingIcon = { Icon(icon, null) })
+    fun item(@StringRes label: Int, icon: ImageVector, act: () -> Unit) = item(stringResource(label), icon, act)
+
+    @Composable
+    fun item(label: String, icon: ImageVector, act: () -> Unit) = DropdownMenuItem({ Text(label) }, { close(); act() }, leadingIcon = { Icon(icon, null) })
 
     @Composable
     fun Erase(act: () -> Unit) {
@@ -492,6 +495,7 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
     var erasing by remember { mutableStateOf(false) }
     val compact = wide && !largeText()
     val compress = RowAction(R.string.compress_now, Icons.Outlined.FolderZip) { model.making.compressSelected() }
+    val recipe = model.tools.recipe?.takeIf { model.choosing }
     val extract = RowAction(R.string.extract_all, Icons.Outlined.Unarchive, act = model.extracting::extractSelected)
     val archives = !model.choosing && picked.all(Storage::isArchive)
     if (!model.choosing) {
@@ -507,6 +511,10 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
             if (files && archives) item(R.string.inside_archives, Icons.Outlined.Search, model::searchInside)
             if (files) item(R.string.make_sums, Icons.Outlined.Tag, model.checking::makeSums)
             if (files) item(R.string.share, Icons.Outlined.Share) { model.showing.shareSelected() }
+            if (files) {
+                item(R.string.parcel_menu, Icons.Outlined.Inventory2) { model.tools.parcel(picked.map(::File)) }
+                for (recipe in model.tools.recipes.take(3)) item(recipe.name, Icons.Outlined.Bookmark) { model.tools.parcel(picked.map(::File), recipe) }
+            }
             if (!files || picked.size > ArchiverModel.SHARED) item(R.string.compress_share, Icons.Outlined.Share) { model.making.compressSelected(share = true) }
             if (single != null && (actions.search?.info ?: model.page.info)[single]?.folder == true) Pin(model, single)
             if (single != null) item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { keys.naming = single.path }
@@ -526,7 +534,8 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
     if (!compact && archives) Buttons(
         { OutlinedButton(compress.act, it) { Text(stringResource(R.string.compress, picked.size)) } },
         { Button(extract.act, it) { Text(stringResource(R.string.extract_selected, picked.size)) } },
-    ) else if (!compact) Button(compress.act, Modifier.fillMaxWidth()) { Text(stringResource(R.string.compress, picked.size)) }
+    ) else if (recipe != null) Button({ model.tools.parcel(picked.map(::File), recipe) }, Modifier.fillMaxWidth()) { Text(recipe.name + " · " + picked.size) }
+    else if (!compact) Button(compress.act, Modifier.fillMaxWidth()) { Text(stringResource(R.string.compress, picked.size)) }
     if (erasing) Sure(single?.let { stringResource(R.string.erase_one, it.name) } ?: stringResource(R.string.erase_sure, picked.size), R.string.erase, { erasing = false }, actions::eraseSelected)
 }
 
@@ -561,7 +570,7 @@ internal fun RowScope.Act(action: RowAction) = Column(
 }
 
 @Composable
-private fun Sure(title: String, @StringRes action: Int, close: () -> Unit, act: () -> Unit) = AlertDialog(
+internal fun Sure(title: String, @StringRes action: Int, close: () -> Unit, act: () -> Unit) = AlertDialog(
     onDismissRequest = close,
     text = {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(16.dp)) {

@@ -7,7 +7,7 @@ import kotlin.math.roundToInt
 private val photos = setOf("jpg", "jpeg", "png", "webp", "heic")
 internal fun canLighten(file: File) = file.extension.lowercase() in photos
 
-internal data class PhotoSize(val limit: Int = 1600, val quality: Int = 85, val remove: Boolean = true) {
+internal data class PhotoSize(val limit: Int = 1600, val quality: Int = 85, val remove: Boolean = true, val mark: String = "") {
     fun pixels(width: Int, height: Int): SheetSize {
         val side = maxOf(width, height)
         if (limit == 0 || side <= limit) return SheetSize(width, height)
@@ -15,7 +15,7 @@ internal data class PhotoSize(val limit: Int = 1600, val quality: Int = 85, val 
         return SheetSize(scale(width), scale(height))
     }
 
-    fun original(same: Boolean, turned: Boolean, old: Long, made: Long) = same && !turned && !remove && made > old
+    fun original(same: Boolean, turned: Boolean, old: Long, made: Long) = same && !turned && !remove && mark.isEmpty() && made > old
 }
 
 internal fun sampleSize(width: Int, height: Int, limit: Int): Int {

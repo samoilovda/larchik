@@ -73,6 +73,16 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
         val freed get() = marked.sumOf { it.size }
     }
 
+    /** @property home where the copies go when they are not sent */
+    internal class ParcelView(val files: List<File>, val home: File, val size: Long, parcel: Parcel, name: String) : Tool() {
+        var parcel by mutableStateOf(parcel)
+        var name by mutableStateOf(name)
+        var password by mutableStateOf("")
+        val photos = files.count(::canLighten)
+        val allPhotos = photos == files.size
+        val ready get() = (parcel.shape != Parcel.Shape.Pdf || allPhotos) && (parcel.shape == Parcel.Shape.Separate && !parcel.sums || Storage.goodName(name.trim())) && (!parcel.archive || !parcel.locked || password.isNotEmpty())
+    }
+
     var open by mutableStateOf<Tool?>(null); private set
 
     private val journal by lazy { app.filesDir.resolve("renames") }
@@ -193,6 +203,39 @@ class Tools(private val app: Application, private val model: ArchiverModel) {
             if (open === tool && model.active === panel && same()) twins(tool.folder)
         }
     }
+
+    // --- a parcel
+
+    private val shelf = Recipes(model)
+    internal var recipes by mutableStateOf(shelf.load()); private set
+    /** Chosen by its shortcut before the files were. */
+    internal var recipe by mutableStateOf<Parcel?>(null)
+
+    /** @param recipe is done at once, when there is nothing to ask */
+    internal fun parcel(files: List<File>, recipe: Parcel? = null, home: File? = null) {
+        val list = files.sortedWith(compareBy(Storage.natural) { it.path })
+        val at = home ?: model.folder ?: list.firstOrNull()?.parentFile ?: return
+        if (list.isEmpty()) return
+        model.viewModelScope.launch {
+            val size = withContext(Dispatchers.IO) { if (list.all { it.isFile }) list.sumOf { it.length() } else null }
+            if (size == null) { model.error = app.getString(R.string.parcel_files); return@launch }
+            val name = Storage.safe(list.singleOrNull()?.nameWithoutExtension?.ifBlank { null } ?: app.getString(R.string.parcel_name))
+            val tool = ParcelView(list, at, size, recipe ?: Parcel(), name)
+            if (recipe != null && tool.ready) model.pack(list, at, recipe, name, null, share = true) {} else open = tool
+        }
+    }
+
+    internal fun send(tool: ParcelView, share: Boolean) {
+        if (!tool.ready) return
+        model.pack(tool.files, tool.home, tool.parcel, tool.name.trim(), tool.password.takeIf { tool.parcel.archive && tool.parcel.locked }, share) { if (open === tool) close() }
+    }
+
+    internal fun keep(tool: ParcelView, name: String) {
+        val made = tool.parcel.copy(name = name)
+        tool.parcel = made
+        recipes = (recipes.filter { it.name != name } + made).also(shelf::store)
+    }
+    internal fun forget(recipe: Parcel) { recipes = (recipes - recipe).also(shelf::store) }
 
     // --- what a file really is
 

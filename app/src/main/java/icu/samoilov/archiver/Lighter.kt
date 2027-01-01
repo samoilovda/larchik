@@ -60,13 +60,48 @@ private fun PhotoSize.encode(file: File, options: BitmapFactory.Options, orienta
                 8 -> postRotate(-90f)
             }
         }
-        val bitmap = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+        var bitmap = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+        if (mark.isNotEmpty()) {
+            if (!bitmap.isMutable) {
+                if (bitmap !== source) source.recycle()
+                val copy = bitmap.copy(Bitmap.Config.ARGB_8888, true) ?: throw IOException()
+                bitmap.recycle()
+                bitmap = copy
+            }
+            bitmap.stamp(mark, cancel)
+        }
         try {
             cancel()
             if (!bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, quality, out)) throw IOException()
         } finally { if (bitmap !== source) bitmap.recycle() }
         return png
     } finally { source.recycle() }
+}
+
+/** Across the whole picture: a mark in the corner is cut off in a moment. */
+private fun Bitmap.stamp(text: String, cancel: () -> Unit) {
+    val canvas = Canvas(this)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = maxOf(width, height) / 28f; typeface = Typeface.DEFAULT_BOLD }
+    val reach = kotlin.math.hypot(width.toFloat(), height.toFloat()) / 2
+    val step = paint.measureText(text) + paint.textSize * 2
+    val line = paint.textSize * 4
+    canvas.translate(width / 2f, height / 2f)
+    canvas.rotate(-30f)
+    var y = -reach
+    var row = 0
+    while (y < reach + line) {
+        cancel()
+        var x = -reach - if (row++ % 2 == 0) 0f else step / 2
+        while (x < reach) {
+            // Seen on white and on black.
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = paint.textSize / 14; paint.color = Color.argb(70, 0, 0, 0)
+            canvas.drawText(text, x, y, paint)
+            paint.style = Paint.Style.FILL; paint.color = Color.argb(95, 255, 255, 255)
+            canvas.drawText(text, x, y, paint)
+            x += step
+        }
+        y += line
+    }
 }
 
 // The estimate uses the same encoder and counts its bytes without saving a file.
@@ -83,6 +118,7 @@ private fun PhotoSize.make(file: File, target: File?, cancel: () -> Unit): Pair<
     val turned = orientation in 2..8
     val same = limit == 0 || side <= limit
     val jpeg = options.outMimeType == "image/jpeg"
+    val whole = !turned && remove && limit == 0 && mark.isEmpty()
     var count = 0L
     val counter = object : OutputStream() {
         override fun write(b: Int) { count++ }
@@ -90,7 +126,7 @@ private fun PhotoSize.make(file: File, target: File?, cancel: () -> Unit): Pair<
     }
     fun write(strip: Boolean) = (target?.outputStream() ?: counter).buffered(65536).use { out ->
         if (strip) {
-            file.inputStream().use { stripJpeg(it, out, cancel) }
+            file.inputStream().buffered(65536).use { if (jpeg) stripJpeg(it, out, cancel) else stripPng(it, out, cancel) }
             false
         } else encode(file, options, orientation, out, cancel)
     }
@@ -99,8 +135,8 @@ private fun PhotoSize.make(file: File, target: File?, cancel: () -> Unit): Pair<
         count = 0
         write(false)
     }
-    val lossless = jpeg && !turned && remove && limit == 0
-    val png = if (lossless) stripped() else write(false)
+    val lossless = whole && (jpeg || options.outMimeType == "image/png")
+    val png = if (lossless) { stripped(); !jpeg } else write(false)
     cancel()
     if (!remove && target != null) exif.copyTags(target)
     val made = target?.length() ?: count
@@ -118,7 +154,7 @@ private fun PhotoSize.make(file: File, target: File?, cancel: () -> Unit): Pair<
         }
         return Storage.safe(file.name) to old
     }
-    if (same && !turned && jpeg && remove && !lossless && made > old) {
+    if (same && !turned && jpeg && remove && mark.isEmpty() && !lossless && made > old) {
         count = 0
         stripped()
     }
@@ -127,6 +163,9 @@ private fun PhotoSize.make(file: File, target: File?, cancel: () -> Unit): Pair<
 
 // Changing the options while a decode finishes must not hold two photos in memory.
 private val processing = Mutex()
+
+/** @return the name for the copy */
+internal suspend fun PhotoSize.produce(file: File, target: File, cancel: () -> Unit) = processing.withLock { make(file, target, cancel).first }
 
 internal suspend fun estimate(files: List<File>, size: PhotoSize) = withContext(Dispatchers.IO) {
     processing.withLock {

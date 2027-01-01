@@ -1,0 +1,28 @@
+<resources>
+    <string name="parcel">Paquete</string>
+    <string name="parcel_menu">Preparar un paquete</string>
+    <string name="parcel_name">Paquete</string>
+    <string name="parcel_instead">Preparar un paquete en su lugar</string>
+    <string name="parcel_photos">Fotos</string>
+    <string name="parcel_only_photos">El lugar y otros datos se quitan solo de las fotos. Los demás archivos van como están.</string>
+    <string name="parcel_mark">Texto sobre las fotos</string>
+    <string name="parcel_mark_text">Por ejemplo: «Copia para el banco, 01/01/2027»</string>
+    <string name="parcel_shape">Qué saldrá</string>
+    <string name="parcel_separate">Archivos sueltos</string>
+    <string name="parcel_password">Con contraseña</string>
+    <string name="parcel_password_text">Envía la contraseña por otra vía, no junto al archivo.</string>
+    <string name="parcel_limit">No más de, en total</string>
+    <string name="parcel_piece">Dividir en partes</string>
+    <string name="parcel_any">Lo que salga</string>
+    <string name="parcel_limit_text">Las fotos se reducen para que quepan.</string>
+    <string name="parcel_piece_text">Para extraerlo hacen falta todas las partes.</string>
+    <string name="parcel_sums">Añadir sumas de comprobación (.sha256)</string>
+    <string name="parcel_big">No cabe: lo mínimo es %1$s. Elige un tamaño mayor o un archivo en partes.</string>
+    <string name="parcel_files">Un paquete se hace con archivos. Comprime antes la carpeta.</string>
+    <string name="recipes">Recetas</string>
+    <string name="recipe_keep">Guardar como receta</string>
+    <string name="recipe_text">La receta aparecerá en el menú de los archivos elegidos y en el icono de Larchik. La contraseña no se guarda.</string>
+    <string name="recipe_drop">Eliminar la receta «%1$s»</string>
+    <string name="recipe_drop_sure">¿Eliminar la receta «%1$s»?</string>
+    <string name="parcel_whole">Un solo archivo</string>
+</resources>

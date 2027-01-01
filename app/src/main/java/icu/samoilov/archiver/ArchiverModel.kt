@@ -333,13 +333,14 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     internal val lastFolder get() = settings.getString("resultFolder", null)?.let { resultFolder(File(it), cache) } ?: root
 
-    internal fun shortcut(at: File = root, choose: Boolean = false, trash: Boolean = false) {
+    internal fun shortcut(at: File = root, choose: Boolean = false, trash: Boolean = false, recipe: String? = null) {
         if (busy != null) {
             val running = job
-            viewModelScope.launch { running?.join(); shortcut(at, choose, trash) }
+            viewModelScope.launch { running?.join(); shortcut(at, choose, trash, recipe) }
             return
         }
         folders.hasAccess = Environment.isExternalStorageManager()
+        tools.recipe = tools.recipes.find { it.name == recipe }
         about = false
         comparison?.stop(); comparison = null
         sums = null; checked = null
@@ -473,7 +474,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal fun tidy() {
         if (busy != null) return
         val archives = panels.both.flatMap { generateSequence(it.archive) { open -> open.outer }.toList() }
-        val needed = (archives.map { it.source } + creating?.sources.orEmpty()).mapNotNull { it.parentFile }.toSet() + listOfNotNull(incoming, viewing?.folder, documents.book?.dir) + panels.both.flatMap { it.copies } + showing.sharedTracks
+        val needed = (archives.map { it.source } + creating?.sources.orEmpty()).mapNotNull { it.parentFile }.toSet() + listOfNotNull(incoming, viewing?.folder, documents.book?.dir) + panels.both.flatMap { it.copies } + showing.sharedTracks + (tools.open as? Tools.ParcelView)?.files.orEmpty().mapNotNull { it.parentFile }
         val tars = archives.map { it.content.file.parentFile }.toSet()
         // Files taken out to be looked at, maybe from under a password, go with the archive they came from.
         val left = received.listFiles().orEmpty().toList() + opened.listFiles().orEmpty().toList()

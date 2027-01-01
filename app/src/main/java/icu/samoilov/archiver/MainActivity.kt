@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
             "icu.samoilov.archiver.DOWNLOADS" -> model.shortcut(Storage.downloads)
             "icu.samoilov.archiver.TRASH" -> model.shortcut(trash = true)
             "icu.samoilov.archiver.COMPRESS" -> model.shortcut(choose = true)
+            Recipes.RECIPE -> model.shortcut(choose = true, recipe = intent.getStringExtra("recipe"))
             Sound.SHOW -> model.showing.openPlayer()
             WorkService.OPEN -> model.shortcut(model.lastFolder)
             Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "content" }?.let { model.showing.openUri(it, intent.type) }
