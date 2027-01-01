@@ -9,7 +9,8 @@ mod scan;
 use crate::proto::{self, Fail, Progress, available_memory_kb};
 use md5::{Digest, Md5};
 use packets::{CHECKSUMS, CREATOR, DESCRIPTION, HEADER, Hash, MAIN, RECOVERY, SLICES, Set, folder_of, md5, packet, plain};
-use scan::{At, Wanted, read_padded};
+pub use scan::read_padded;
+use scan::{At, Wanted};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -398,7 +399,8 @@ fn survey(path: &Path) -> Result<Survey, Fail> {
     let mut present = Vec::new();
     let mut states = Vec::new();
     let total = set.files.iter().map(|file| file.length).fold(0, u64::saturating_add);
-    let mut meter = Meter::new(total, total);
+    // Every file is gone through once for its sum, and a damaged one once more to find its slices.
+    let mut meter = Meter::new(total, total.saturating_mul(2));
     for (number, file) in set.files.iter().enumerate() {
         let path = folder.join(OsStr::from_bytes(&file.name));
         let found = match fs::symlink_metadata(&path) {
@@ -456,7 +458,31 @@ fn survey(path: &Path) -> Result<Survey, Fail> {
                 && states[number] == State::Damaged
                 && at.contains(&At::Nowhere)
             {
-                wanted.scan(open, number, &mut at, |_| {})?;
+                let mut seen = 0;
+                wanted.scan(open, number, &mut at, |place| {
+                    meter.add(place - seen);
+                    seen = place;
+                })?;
+            }
+        }
+        // A short last slice counts with zeros after it, which the scan does not see when other
+        // bytes follow. It is also looked for right after the slice before it.
+        let mut buffer = vec![0; slice];
+        for (number, file) in set.files.iter().enumerate() {
+            let (Some(sums), Some(last)) = (&file.sums, set.slices(file).checked_sub(1)) else { continue };
+            let global = first[number] + last;
+            let valid = (file.length - last as u64 * set.slice) as usize;
+            if valid < slice
+                && last > 0
+                && at[global] == At::Nowhere
+                && let At::File(other, place) = at[global - 1]
+                && let Some(open) = &present[other]
+            {
+                buffer.fill(0);
+                read_padded(open, place + set.slice, &mut buffer[..valid])?;
+                if md5(&[&buffer]) == sums[last].0 {
+                    at[global] = At::File(other, place + set.slice);
+                }
             }
         }
     }

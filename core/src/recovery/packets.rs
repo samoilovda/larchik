@@ -93,19 +93,24 @@ struct Found {
 /// Looks for packets anywhere in the file: after damage the next one need not be where it was.
 fn gather(file: &File, number: usize, found: &mut Found) -> Result<(), Fail> {
     let length = file.metadata()?.len();
+    let mut window = vec![0; 1 << 16];
     let mut buffer = vec![0; 1 << 20];
+    // Where the window starts and how much of it is read: packets can be small and many.
+    let (mut base, mut filled) = (0, 0);
     let finder = memchr::memmem::Finder::new(MAGIC);
     let mut at = 0;
     // What may be spent on packets that turn out wrong, so that a made-up file cannot take forever.
     let mut patience = 2 * length + (64 << 20);
     while at + HEADER as u64 <= length {
-        let count = buffer.len().min((length - at) as usize);
-        file.read_exact_at(&mut buffer[..count], at)?;
-        let Some(offset) = finder.find(&buffer[..count]) else {
-            if count < buffer.len() {
+        if at < base || at + HEADER as u64 > base + filled as u64 {
+            (base, filled) = (at, window.len().min((length - at) as usize));
+            file.read_exact_at(&mut window[..filled], at)?;
+        }
+        let Some(offset) = finder.find(&window[(at - base) as usize..filled]) else {
+            if base + filled as u64 == length {
                 break;
             }
-            at += (count - MAGIC.len() + 1) as u64;
+            at = base + (filled - MAGIC.len() + 1) as u64;
             continue;
         };
         at += offset as u64;
@@ -235,7 +240,7 @@ pub fn read(path: &Path) -> Result<Set, Fail> {
     let mut files = Vec::new();
     let mut names = HashSet::new();
     let mut total = 0;
-    for id in body[12..12 + count * 16].chunks_exact(16) {
+    for id in body[12..12 + count * 16].as_chunks::<16>().0 {
         let described = descriptions.get(id).filter(|body| body.len() > 40).ok_or_else(|| damaged("a file has no description"))?;
         let name = &described[40..];
         let name = name[..name.iter().rposition(|&b| b != 0).map_or(0, |at| at + 1)].to_vec();
@@ -254,7 +259,7 @@ pub fn read(path: &Path) -> Result<Set, Fail> {
         let sums = checksums
             .get(id)
             .filter(|body| body.len() as u64 == slices * 20)
-            .map(|body| body.chunks_exact(20).map(|sum| (sum[..16].try_into().unwrap(), u32::from_le_bytes(sum[16..].try_into().unwrap()))).collect());
+            .map(|body| body.as_chunks::<20>().0.iter().map(|sum| (sum[..16].try_into().unwrap(), u32::from_le_bytes(sum[16..].try_into().unwrap()))).collect());
         files.push(Protected { name, length, md5: described[..16].try_into().unwrap(), sums });
     }
 

@@ -43,7 +43,7 @@ struct Rolling {
 
 impl Rolling {
     fn new(window: u64) -> Self {
-        let step: [u32; 256] = std::array::from_fn(|byte| (0..8).fold(byte as u32, |crc, _| crc >> 1 ^ 0xEDB8_8320 * (crc & 1)));
+        let step: [u32; 256] = std::array::from_fn(|byte| (0..8).fold(byte as u32, |crc, _| (crc >> 1) ^ (0xEDB8_8320 * (crc & 1))));
         let sum_of_zeros = |length: u64| {
             let mut all = crc32fast::Hasher::new();
             let block = [0; 4096];

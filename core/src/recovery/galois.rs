@@ -120,29 +120,38 @@ pub fn combine(outputs: &mut [Vec<u8>], inputs: &[Vec<u8>], factor: impl Fn(usiz
 /// Solves for the `columns` unknowns of the equations `rows`, which may be more than needed.
 /// Returns for each unknown how much of each equation's right side goes into it, or None when the
 /// equations do not determine all of them.
-pub fn solve(mut rows: Vec<Vec<u16>>, columns: usize) -> Option<Vec<Vec<u16>>> {
+pub fn solve(rows: Vec<Vec<u16>>, columns: usize) -> Option<Vec<Vec<u16>>> {
     let count = rows.len();
     if count < columns {
         return None;
     }
-    let mut mix: Vec<Vec<u16>> = (0..count).map(|row| (0..count).map(|column| u16::from(row == column)).collect()).collect();
+    // Each row with, after it, how it was mixed from the rows as they were: words in bytes, so that
+    // whole rows are added up as fast as slices are.
+    let mut rows: Vec<Vec<u8>> = rows
+        .iter()
+        .enumerate()
+        .map(|(number, row)| {
+            let mix = (0..count).map(|column| u16::from(number == column));
+            row.iter().copied().chain(mix).flat_map(u16::to_le_bytes).collect()
+        })
+        .collect();
+    let word = |row: &[u8], column: usize| u16::from_le_bytes([row[column * 2], row[column * 2 + 1]]);
     for column in 0..columns {
-        let pivot = (column..count).find(|&row| rows[row][column] != 0)?;
+        let pivot = (column..count).find(|&row| word(&rows[row], column) != 0)?;
         rows.swap(column, pivot);
-        mix.swap(column, pivot);
-        let scale = inverse(rows[column][column]);
-        rows[column].iter_mut().chain(mix[column].iter_mut()).for_each(|value| *value = mul(*value, scale));
-        let (row_pivot, mix_pivot) = (rows[column].clone(), mix[column].clone());
-        for row in (0..count).filter(|&row| row != column) {
-            let factor = rows[row][column];
-            if factor != 0 {
-                rows[row].iter_mut().zip(&row_pivot).for_each(|(value, pivot)| *value ^= mul(factor, *pivot));
-                mix[row].iter_mut().zip(&mix_pivot).for_each(|(value, pivot)| *value ^= mul(factor, *pivot));
+        let scale = inverse(word(&rows[column], column));
+        let mut scaled = vec![0; rows[column].len()];
+        mul_add(&mut scaled, &rows[column], scale);
+        for (number, row) in rows.iter_mut().enumerate() {
+            let factor = word(row, column);
+            if number != column && factor != 0 {
+                // Everything before this column is zero in the pivot row.
+                mul_add(&mut row[column * 2..], &scaled[column * 2..], factor);
             }
         }
+        rows[column] = scaled;
     }
-    mix.truncate(columns);
-    Some(mix)
+    Some(rows[..columns].iter().map(|row| (columns..columns + count).map(|column| word(row, column)).collect()).collect())
 }
 
 #[cfg(test)]
