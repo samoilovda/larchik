@@ -10,6 +10,9 @@
     <string name="extract_found">Extract matches (%1$d)</string>
     <string name="share_limit">%1$s selected. You can share up to %2$d at once.</string>
     <string name="share_missing">Some files are unavailable. Nothing was sent.</string>
+    <string name="share_long">File paths are too long. Try sharing fewer files.</string>
+    <string name="share_failed">Could not open the share menu.</string>
+    <string name="zip_reserved">%1$s contains files reserved for Larchik. Choose another folder.</string>
     <plurals name="archives">
         <item quantity="one">%1$d archive</item>
         <item quantity="other">%1$d archives</item>

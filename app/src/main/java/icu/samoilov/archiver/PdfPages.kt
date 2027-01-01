@@ -34,6 +34,13 @@ class PdfPages private constructor(private val renderer: PdfRenderer, private va
     internal fun input() = source.channel.pdfInput()
     internal fun unchanged() = Os.fstat(source.fd).let { it.st_size == size && it.st_mtim == stamp.st_mtim }
 
+    internal suspend fun read(changed: String, block: suspend (PdfRenderer) -> Unit) {
+        source.readPdf(::unchanged, changed) { fd ->
+            val copy = turn.withLock { check(!closed); ParcelFileDescriptor.dup(fd) }
+            copy.renderer().use { block(it) }
+        }
+    }
+
     /** The page as big as fits into [width] by [height], times [scale]: letters stay sharp when it is brought closer. Null when it cannot be drawn. */
     suspend fun page(number: Int, width: Int, height: Int, scale: Float, hits: List<PdfMatch>? = null, active: PdfMatch? = null): ImageBitmap? = turn.withLock {
         if (closed) null else withContext(Dispatchers.IO) {

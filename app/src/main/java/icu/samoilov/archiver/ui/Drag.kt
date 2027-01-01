@@ -45,6 +45,7 @@ import icu.samoilov.archiver.Transfer
 import icu.samoilov.archiver.destination
 import icu.samoilov.archiver.accepts
 import icu.samoilov.archiver.drag
+import icu.samoilov.archiver.fitsShare
 import icu.samoilov.archiver.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,7 +74,7 @@ private fun View.clip(transfer: Transfer) = runCatching {
     val files = transfer.exportable()
     if (files.isEmpty()) return@runCatching null
     val uris = files.map { Storage.shareable(context, it) }
-    if (uris.sumOf { it.toString().length } > 64 * 1024) return@runCatching null
+    if (!fitsShare(uris.map { it.toString() })) return@runCatching null
     val types = files.map { Storage.mime(it.name) }.distinct().toTypedArray()
     ClipData("", types, ClipData.Item(uris.first())).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
 }.getOrNull()

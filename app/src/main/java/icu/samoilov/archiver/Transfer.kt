@@ -5,6 +5,9 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 
+// The chooser gets the same addresses in both the stream list and ClipData.
+internal fun fitsShare(uris: List<String>) = uris.sumOf { it.length.toLong() } <= 64 * 1024
+
 internal class Transfer(val from: Panel, paths: Collection<String>) {
     val archive = from.archive
     val paths = paths.toList()

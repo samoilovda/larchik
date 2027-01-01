@@ -146,40 +146,91 @@ pub fn extract(file: File, password: &str, out: &mut Out) -> Result<(), Fail> {
         }
     }
 
-    // The locked ones go first: nothing is written before the password proves right. A single damaged
-    // file is no proof that it is wrong, so all of them get their chance.
+    // Try all the locked files before writing any of the others.
     files.sort_by_key(|&(_, _, encrypted, ..)| !encrypted);
     let locked = files.iter().filter(|(_, _, encrypted, ..)| *encrypted).count();
-    let mut key_works = locked == 0;
-    // AES checks two bytes of the password before the data: one wrong password in 65536 gets through for a file.
+    let mut key_works = false;
+    let mut all_empty = true;
     let (mut damaged, mut refused) = (false, false);
     for (tried, (index, modified, encrypted, aes, size)) in files.into_iter().enumerate() {
-        if tried == locked {
-            key_works |= damaged && !refused;
-            if !key_works {
-                return Err(Fail::Password);
-            }
-        }
+        all_empty &= size == 0;
         let options = ZipReadOptions::new().password(Some(password.as_bytes()));
-        let why = match archive.by_index_with_options(index, options) {
-            Ok(mut data) => match out.file(index, modified, &mut data) {
-                Ok(_) => {
-                    key_works |= size > 0;
-                    continue;
+        match archive.by_index_with_options(index, options) {
+            Ok(mut data) => {
+                // For empty AES entries the reader has already checked the password on open.
+                key_works |= aes && size == 0;
+                match out.file(index, modified, &mut data) {
+                    Ok(_) => key_works |= size > 0,
+                    Err(Miss::Stop(fail)) => return Err(fail),
+                    Err(Miss::Read(error)) => {
+                        // The old encryption lets one wrong password in 256 through, and then the data is noise.
+                        damaged |= encrypted && aes;
+                        out.problem(index, &error.to_string());
+                    }
                 }
-                Err(Miss::Stop(fail)) => return Err(fail),
-                Err(Miss::Read(error)) => {
-                    // The old encryption lets one wrong password in 256 through, and then the data is noise.
-                    damaged |= encrypted && aes;
-                    error.to_string()
-                }
-            },
+            }
             Err(error) => {
                 refused |= encrypted;
-                error.to_string()
+                out.problem(index, &error.to_string());
             }
-        };
-        out.problem(index, &why);
+        }
+        // An empty ZipCrypto file alone proves nothing. If all are empty, go by the reader's verdict.
+        if tried + 1 == locked && !key_works && (refused || !all_empty && !damaged) {
+            return Err(Fail::Password);
+        }
     }
-    if key_works || damaged && !refused { Ok(()) } else { Err(Fail::Password) }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use zip::unstable::write::FileOptionsExt;
+    use zip::write::SimpleFileOptions;
+    use zip::{AesSalt, ZipWriter};
+
+    #[test]
+    fn extract_empty_aes_file() {
+        let dir = std::env::temp_dir().join(format!("empty-aes-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let empty = dir.join("empty");
+        File::create_new(&empty).unwrap();
+        let zip = dir.join("test.zip");
+        assert!(crate::create::create(&zip, 5, 0, "key", &[empty.to_string_lossy().into_owned()]).is_ok());
+        let target = dir.join("out");
+        let mut out = Out::new(Some(&target), [(0, "empty".into())].into()).ok().unwrap();
+        assert!(extract(File::open(zip).unwrap(), "key", &mut out).is_ok());
+        assert!(out.whole && out.left() == 0);
+        assert_eq!(std::fs::read(target.join("empty")).unwrap(), b"");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn empty_locked_files() {
+        let path = std::env::temp_dir().join(format!("empty-{}.zip", std::process::id()));
+        let file = File::options().read(true).write(true).create_new(true).open(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let mut writer = ZipWriter::new(file);
+        let plain = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        writer.start_file("aes", plain.with_aes_encryption_and_salt(b"key", AesSalt::Aes256([1; 16]))).unwrap();
+        writer.start_file("old", plain.with_deprecated_encryption(b"key").unwrap()).unwrap();
+        writer.start_file("other", plain.with_aes_encryption_and_salt(b"other", AesSalt::Aes256([2; 16]))).unwrap();
+        writer.start_file("plain", plain).unwrap();
+        writer.write_all(b"data").unwrap();
+        writer.start_file("locked", plain.with_aes_encryption(zip::AesMode::Aes256, "key")).unwrap();
+        writer.write_all(b"data").unwrap();
+        let file = writer.finish().unwrap();
+        let check = |indices: &[usize], password| {
+            let mut out = Out::new(None, indices.iter().map(|&i| (i, i.to_string())).collect()).ok().unwrap();
+            extract(file.try_clone().unwrap(), password, &mut out).map(|_| out.whole && out.left() == 0).map_err(|e| e.code())
+        };
+        assert_eq!(check(&[0], "key"), Ok(true));
+        assert_eq!(check(&[0], "wrong"), Err(2));
+        assert_eq!(check(&[1], "key"), Ok(true));
+        assert_eq!(check(&[1, 3], "key"), Ok(true));
+        assert_eq!(check(&[1, 2, 3], "key"), Err(2));
+        assert_eq!(check(&[0, 2], "key"), Ok(false));
+        assert_eq!(check(&[0, 1, 3, 4], "key"), Ok(true));
+    }
 }

@@ -89,7 +89,7 @@ internal fun ArchiverModel.importInk(book: Book, uri: Uri, show: (Bitmap) -> Uni
     val still = documents.current()
     work(R.string.opening) {
         val image = withContext(Dispatchers.IO) {
-            val part = temporary(app.cacheDir)
+            val part = temporary()
             try { smallPhoto(Storage.copyIn(app, listOf(uri), part).single(), 1600) }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { throw icu.samoilov.archiver.engine.ArchiveError(words(R.string.no_picture)) }

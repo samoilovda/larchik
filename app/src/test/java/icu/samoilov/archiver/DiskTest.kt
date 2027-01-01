@@ -220,6 +220,35 @@ class DiskTest {
         assertEquals(5, tree(from).size)
     }
 
+    @Test fun privateDestinationsIncludeTheirChildrenAndAliases() {
+        val cache = temporary.newFolder("cache")
+        val files = temporary.newFolder("files")
+        val privateFolders = listOf(cache, files)
+        val opened = cache.resolve("opened").apply { mkdir() }
+        val alias = Files.createSymbolicLink(to.resolve("link").toPath(), opened.toPath()).toFile()
+        for (dir in listOf(cache, files, opened, alias, files.resolve("new"), to.resolve("../cache/opened"))) {
+            assertThrows(Disk.Reserved::class.java) { Disk.checkDestination(dir, privateFolders) }
+        }
+        Disk.checkDestination(to.resolve("cache"), privateFolders)
+        Disk.checkDestination(temporary.newFolder("files2"), privateFolders)
+    }
+
+    @Test fun mergingCannotMoveAnOriginalIntoTheCache() {
+        val cache = to.resolve("cache").apply { mkdir() }
+        val source = from.resolve("cache").apply { mkdir() }
+        val note = source.resolve("note").apply { writeText("keep") }
+        for (keep in listOf(true, false)) for (into in listOf(cache, to)) {
+            val item = if (into == cache) note else source
+            assertThrows(Disk.Reserved::class.java) {
+                runBlocking { Disk.bring(listOf(item), into, part, keep, !keep, true, {}, listOf(cache)) }
+            }
+            assertEquals("keep", note.readText())
+            assertTrue(cache.list()!!.isEmpty())
+        }
+        runBlocking { Disk.bring(listOf(note), cache, part, true, false, false, {}) }
+        assertEquals("keep", cache.resolve("note").readText())
+    }
+
     @Test fun reservedDestinationsStayEmpty() {
         val file = from.resolve("note").apply { writeText("keep") }
         for (name in listOf(Trash.FOLDER, ".LARCHIK-TRASH", ".Larchik-123.part")) {
