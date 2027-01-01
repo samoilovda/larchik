@@ -41,7 +41,7 @@ fn rectangle(doc: &Document, value: &Object) -> Result<[f64; 4]> {
 }
 
 // Walk down once. Following Parent separately for every leaf can take quadratic time.
-fn pages(doc: &mut Document) -> Result<Vec<Page>> {
+pub fn pages(doc: &mut Document) -> Result<Vec<Page>> {
     let root = doc.catalog()?.get(b"Pages")?.as_reference()?;
     let mut stack = vec![(root, None, Dictionary::new())];
     let mut seen = HashSet::new();
@@ -95,7 +95,7 @@ fn pages(doc: &mut Document) -> Result<Vec<Page>> {
     Ok(pages)
 }
 
-pub fn load(path: &str, left: &mut usize) -> Result<(Document, Vec<Page>, bool)> {
+pub fn open(path: &str, left: &mut usize) -> Result<Document> {
     let file = File::open(path)?;
     let len = file.metadata()?.len();
     if len > *left as u64 { return Err(LARGE); }
@@ -105,7 +105,7 @@ pub fn load(path: &str, left: &mut usize) -> Result<(Document, Vec<Page>, bool)>
     // The lenient parser can rebuild a page tree even from half a file.
     if !bytes.windows(5).rev().any(|s| s == b"%%EOF") { return Err(Fail::Pdf); }
     let options = LoadOptions { strict: false, ..LoadOptions::with_max_decompressed_size(STREAM) };
-    let mut doc = Document::load_mem_with_options(&bytes, options)?;
+    let doc = Document::load_mem_with_options(&bytes, options)?;
     drop(bytes);
     if doc.trailer.has(b"Encrypt") || doc.was_encrypted() {
         return Err(Fail::Password);
@@ -113,6 +113,11 @@ pub fn load(path: &str, left: &mut usize) -> Result<(Document, Vec<Page>, bool)>
     if doc.max_id > 2_000_000 || doc.objects.len() > 300_000 {
         return Err(LARGE);
     }
+    Ok(doc)
+}
+
+pub fn load(path: &str, left: &mut usize) -> Result<(Document, Vec<Page>, bool)> {
+    let mut doc = open(path, left)?;
     for value in doc.objects.values() {
         let Object::Stream(stream) = value else { continue };
         let size = if stream.dict.has(b"Filter") {

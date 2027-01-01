@@ -1,4 +1,5 @@
 //! larchik-docs info FILE         -> I count signed form outline attachments, then E width height rotation per page
+//! larchik-docs outline FILE      -> O depth page down title, page 0 when it leads nowhere
 //! larchik-docs build TARGET      <- source page turn
 //! larchik-docs stamp FILE TARGET <- page x y width height file
 //!
@@ -11,6 +12,7 @@
 
 mod build;
 mod limit;
+mod outline;
 mod pages;
 mod stamp;
 mod uri;
@@ -63,9 +65,12 @@ fn unescape(text: &str) -> String {
     out
 }
 
+fn escape(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n").replace('\r', "\\r")
+}
+
 fn problem(message: &str) {
-    let text = message.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n").replace('\r', "\\r");
-    let _ = writeln!(io::stdout(), "X\t{text}");
+    let _ = writeln!(io::stdout(), "X\t{}", escape(message));
 }
 
 static STEPS: AtomicUsize = AtomicUsize::new(0);
@@ -121,6 +126,9 @@ fn run() -> Result<()> {
     std::thread::Builder::new().spawn(watch)?;
     if let ["info", path] = args[..] {
         return pages::info(path);
+    }
+    if let ["outline", path] = args[..] {
+        return outline::print(path);
     }
     let mut input = String::new();
     io::stdin().take((8 << 20) + 1).read_to_string(&mut input)?;

@@ -151,3 +151,32 @@ fn links_use_each_sources_base() {
     }
     assert_eq!(links, expected);
 }
+
+#[test]
+fn outline_survives_loops_and_odd_entries() {
+    let mut doc = sample();
+    let page = *doc.get_pages().values().next().unwrap();
+    let root = doc.new_object_id();
+    let ids: Vec<_> = (0..5).map(|_| doc.new_object_id()).collect();
+    let text = |s: &str| {
+        let mut bytes = vec![0xfe, 0xff];
+        bytes.extend(s.encode_utf16().flat_map(u16::to_be_bytes));
+        Object::String(bytes, lopdf::StringFormat::Hexadecimal)
+    };
+    doc.set_object(root, dictionary! { "Type" => "Outlines", "First" => ids[0], "Last" => ids[3] });
+    doc.set_object(ids[0], dictionary! { "Title" => text("Глава\t1\n"), "Next" => ids[2], "First" => ids[1], "Dest" => vec![page.into(), "Fit".into()] });
+    // A named place, and a child that leads back to its parent.
+    doc.set_object(ids[1], dictionary! { "Title" => Object::string_literal("named"), "Dest" => "spot", "First" => ids[0] });
+    doc.set_object(ids[2], dictionary! { "Title" => text("Часть \\ II"), "Next" => ids[3] });
+    doc.set_object(ids[3], dictionary! { "Title" => text("Число"), "Next" => ids[4], "A" => dictionary! { "S" => "GoTo", "D" => vec![0.into(), "Fit".into()] } });
+    doc.set_object(ids[4], dictionary! { "Title" => text("Мимо"), "Next" => ids[0], "Dest" => vec![99.into(), "Fit".into()] });
+    let catalog = doc.catalog_mut().unwrap();
+    catalog.set("Outlines", root);
+    catalog.set("Dests", dictionary! { "spot" => vec![page.into(), "FitH".into(), Object::Integer(-100_000)] });
+    let file = path("outline.pdf");
+    doc.save(&file).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_larchik-docs")).arg("outline").arg(&file).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8(out.stdout).unwrap(),
+        "O\t0\t1\t0.0000\tГлава 1\nO\t1\t1\t1.0000\tnamed\nO\t0\t0\t0.0000\tЧасть \\\\ II\nO\t0\t1\t0.0000\tЧисло\nO\t0\t0\t0.0000\tМимо\n");
+}

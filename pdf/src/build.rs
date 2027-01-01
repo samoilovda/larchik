@@ -3,9 +3,9 @@ use lopdf::{Dictionary, Document, Object, ObjectId, dictionary};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 type Id = ObjectId;
-type Names = HashMap<Vec<u8>, Object>;
+pub type Names = HashMap<Vec<u8>, Object>;
 
-fn names(doc: &Document) -> Result<Names> {
+pub fn names(doc: &Document) -> Result<Names> {
     let root = doc.catalog()?;
     let mut names = Names::new();
     if let Ok(old) = root.get_deref(b"Dests", doc).and_then(Object::as_dict) {
