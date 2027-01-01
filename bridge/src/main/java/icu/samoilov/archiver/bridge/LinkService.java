@@ -28,7 +28,7 @@ public final class LinkService extends Service {
     private static final int GIVE = IBinder.FIRST_CALL_TRANSACTION + 1;
     private static final long LAST = 4000;
 
-    private ParcelFileDescriptor lines;
+    private boolean running;
 
     private final Binder binder = new Binder() {
         @Override
@@ -39,10 +39,12 @@ public final class LinkService extends Service {
                 ParcelFileDescriptor[] ends = start(data.readInt() != 0);
                 reply.writeNoException();
                 reply.writeInt(ends == null ? 0 : 1);
+                // Written so, they are closed here.
                 if (ends != null) for (ParcelFileDescriptor end : ends) end.writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
             } else {
-                String token = data.readString();
-                give(token, data.readInt() == 0 ? null : ParcelFileDescriptor.CREATOR.createFromParcel(data));
+                int number = take(ParcelFileDescriptor.CREATOR.createFromParcel(data));
+                reply.writeNoException();
+                reply.writeInt(number);
             }
             return true;
         }
@@ -53,41 +55,32 @@ public final class LinkService extends Service {
 
     /** @return where to write commands, and where to read what the program says; null when it runs already */
     private synchronized ParcelFileDescriptor[] start(boolean forget) {
-        if (lines != null) return null;
+        if (running) return null;
         try {
             ParcelFileDescriptor[] in = ParcelFileDescriptor.createPipe(), out = ParcelFileDescriptor.createPipe();
-            lines = in[1];
             File folder = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-            write("home\t" + getFilesDir().getPath() + "\nfolder\t" + new File(folder, "Larchik").getPath() + "\n" + (forget ? "forget-all\n" : ""));
+            String first = "home\t" + getFilesDir().getPath() + "\nfolder\t" + new File(folder, "Larchik").getPath() + "\n" + (forget ? "forget-all\n" : "");
+            // Larchik alone writes after this, and when it lets go the program sees the end: no copy of that pipe may stay here.
+            try (OutputStream to = new ParcelFileDescriptor.AutoCloseOutputStream(in[1].dup())) { to.write(first.getBytes(StandardCharsets.UTF_8)); }
+            running = true;
             int from = in[0].detachFd(), to = out[1].detachFd();
             new Thread(() -> { Program.run(from, to); end(); }, "link").start();
-            return new ParcelFileDescriptor[]{in[1].dup(), out[0]};
+            return new ParcelFileDescriptor[]{in[1], out[0]};
         } catch (IOException e) {
             return null;
         }
     }
 
-    /** One write, so that it does not mix with a line of Larchik: the system keeps short ones whole. */
-    private void write(String text) throws IOException {
-        try (OutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(lines.dup())) { out.write(text.getBytes(StandardCharsets.UTF_8)); }
-    }
-
-    private synchronized void give(String token, ParcelFileDescriptor file) {
-        int number = file == null ? -1 : file.detachFd();
-        try {
-            if (lines == null || token == null || !token.matches("[0-9A-Za-z]{1,40}")) throw new IOException();
-            write("given\t" + token + (number < 0 ? "" : "\t" + number) + "\n");
-        } catch (IOException e) {
-            if (number >= 0) try { ParcelFileDescriptor.adoptFd(number).close(); } catch (IOException ignored) {}
-        }
+    /** @return the number the file has in this process, for Larchik to tell the program; who takes it closes it */
+    private synchronized int take(ParcelFileDescriptor file) throws RemoteException {
+        if (running) return file.detachFd();
+        try { file.close(); } catch (IOException ignored) {}
+        return -1;
     }
 
     /** Nobody holds the other end any more. The program has a little time to put its things in order. */
     @Override
     public boolean onUnbind(Intent intent) {
-        synchronized (this) {
-            if (lines != null) try { lines.close(); } catch (IOException ignored) {}
-        }
         new Handler(Looper.getMainLooper()).postDelayed(LinkService::end, LAST);
         return false;
     }

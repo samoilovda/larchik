@@ -150,7 +150,7 @@ internal fun RecentList(model: ArchiverModel, panel: Panel, modifier: Modifier) 
             val positions = remember(groups) { Groups(groups.values.map { it.size }) }
             val paths = remember(recent) { recent.map { it.file.path } }
             val list = keyList(model, panel, "", state, paths, { positions.position(it) + 1 + if (shelf) 1 else 0 }) { model.showing.openRecent(recent[it].file) }
-            LazyColumn(modifier.fillMaxSize(), state) {
+            Runner(state, modifier.fillMaxSize()) { LazyColumn(modifier.fillMaxSize(), state) {
                 if (shelf) item("shelf", "shelf") { ShelfRow(model) }
                 item {
                     Text(stringResource(R.string.recent_archives), Modifier.padding(16.dp, 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
@@ -169,7 +169,7 @@ internal fun RecentList(model: ArchiverModel, panel: Panel, modifier: Modifier) 
                     }
                 }
                 if (recent.size == Storage.RECENT) item { Summary(stringResource(R.string.recent_limit, Storage.RECENT)) }
-            }
+            } }
         }
     }
 }
@@ -455,7 +455,7 @@ internal fun ArchiveList(model: ArchiverModel, panel: Panel, rows: ArchiveRows, 
         val state = panel.list(display.open.listKey)
         val paths = remember(shown) { paths(shown.size) { shown[it].path } }
         val list = keyList(model, panel, display.open.listKey, state, paths) { model.showing.openEntry(shown[it], shown) }
-        LazyColumn(with(drag) { Modifier.fillMaxSize().track(state) }, state) {
+        Runner(state, Modifier.fillMaxSize(), { shown.getOrNull(it)?.path?.substringAfterLast('/') }) { LazyColumn(with(drag) { Modifier.fillMaxSize().track(state) }, state) {
             items(shown, key = { it.path }, contentType = { 0 }) { entry ->
                 val inside = totals?.get(entry.path)
                 val bytes = if (entry.isFolder) inside?.size else entry.size
@@ -472,7 +472,7 @@ internal fun ArchiveList(model: ArchiverModel, panel: Panel, rows: ArchiveRows, 
                     change = display.states[entry.path], modifier = Modifier.row(list, model, entry.path), locked = entry.encrypted, detailed = detailed, picked = if (picking) panel.isPicked(entry.path) else null, onPick = { model.activate(panel); model.toggle(entry.path) }, onHold = { model.activate(panel); model.hold(entry.path, paths) },
                 ) { model.activate(panel); if (picking && !keys.mouse) model.toggle(entry.path) else model.showing.openEntry(entry, shown) }
             }
-        }
+        } }
     }
 }
 

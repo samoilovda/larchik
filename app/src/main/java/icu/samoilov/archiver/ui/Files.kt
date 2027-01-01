@@ -225,7 +225,7 @@ internal fun FileList(model: ArchiverModel, panel: Panel, crumbs: Boolean, drag:
                 model.openFile(files[it])
             }
             val area = with(drag) { Modifier.fillMaxSize().track(state) }
-            if (state is LazyGridState) LazyVerticalGrid(GridCells.Adaptive(110.dp), area, state,
+            Runner(state, Modifier.fillMaxSize(), { files.getOrNull(it - cards.size)?.name }) { if (state is LazyGridState) LazyVerticalGrid(GridCells.Adaptive(110.dp), area, state,
                 horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 items(cards, key = { it.folder.path }, contentType = { "card" }) { card ->
                     Cell(Modifier.dropHighlight(drag.target == card.folder), card.name, folder = true, card = true) {
@@ -250,7 +250,7 @@ internal fun FileList(model: ArchiverModel, panel: Panel, crumbs: Boolean, drag:
                         OneFile(model, panel, file, info.getValue(file), where, list, picking, carried != null)
                     }
                 }
-            }
+            } }
         }
     }
 }

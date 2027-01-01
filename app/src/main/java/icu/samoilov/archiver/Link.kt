@@ -10,7 +10,11 @@ import android.os.Environment
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
+import android.os.SystemClock
 import android.provider.Settings
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -111,6 +115,34 @@ internal data class Near(
     private fun parcel(id: String, change: (Parcel) -> Parcel) = copy(parcels = parcels.map { if (it.id == id) change(it) else it })
 }
 
+/**
+ * What the addon may ask for: files a person has sent, and no others, whatever it says. Each only a few times, which is enough for an
+ * honest one, and only until its parcel has ended: what is written into the file later is nobody's business there.
+ */
+internal class Sent(private val now: () -> Long = { SystemClock.elapsedRealtime() }) {
+    private class Batch(val left: HashMap<String, Int>, val until: Long) { var parcel: String? = null }
+    private val batches = mutableListOf<Batch>()
+
+    fun add(paths: List<String>) { batches += Batch(paths.associateWithTo(HashMap()) { TIMES }, now() + LIMIT) }
+    /** Parcels begin in the order they were sent. */
+    fun began(parcel: String) { batches.find { it.parcel == null }?.parcel = parcel }
+    fun ended(parcel: String) { batches.removeAll { it.parcel == parcel } }
+    fun clear() = batches.clear()
+    fun hand(path: String): Boolean {
+        batches.removeAll { it.until < now() }
+        val batch = batches.find { (it.left[path] ?: 0) > 0 } ?: return false
+        batch.left.computeIfPresent(path) { _, left -> left - 1 }
+        return true
+    }
+    private companion object { const val TIMES = 3; const val LIMIT = 6 * 3600_000L }
+}
+
+/** @return an ordinary file, and never what a link leads to */
+private fun opened(path: String): ParcelFileDescriptor? = try {
+    val raw = Os.open(path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK or OsConstants.O_CLOEXEC, 0)
+    try { if (OsConstants.S_ISREG(Os.fstat(raw).st_mode)) ParcelFileDescriptor.dup(raw) else null } finally { Os.close(raw) }
+} catch (_: ErrnoException) { null } catch (_: IOException) { null }
+
 internal class Outgoing(val file: File, val name: String, val size: Long, val time: Long)
 
 /** @return the files in the folders too, and how many things were left out: links, and folders that could not be read */
@@ -188,19 +220,20 @@ internal class Link(private val app: Application, private val model: ArchiverMod
 
         private fun start(binder: IBinder): List<ParcelFileDescriptor>? = call(binder, START, { it.writeInt(if (forget) 1 else 0) }) { reply ->
             if (reply.readInt() == 0) null else List(2) { ParcelFileDescriptor.CREATOR.createFromParcel(reply) }
-        }.also { forget = false }
+        }?.also { forget = false }
 
         private fun <T> call(binder: IBinder, code: Int, write: (android.os.Parcel) -> Unit, read: (android.os.Parcel) -> T): T {
             val data = android.os.Parcel.obtain(); val reply = android.os.Parcel.obtain()
-            try { write(data); binder.transact(code, data, reply, 0); if (code == START) reply.readException(); return read(reply) } finally { data.recycle(); reply.recycle() }
+            try { write(data); binder.transact(code, data, reply, 0); reply.readException(); return read(reply) } finally { data.recycle(); reply.recycle() }
         }
 
         fun say(line: ByteArray) { if (!over) writer.execute { try { lines?.run { write(line); flush() } ?: waiting.add(line) } catch (_: IOException) {} } }
 
-        /** The addon cannot open files itself. @param file null when it is not to be had */
-        fun give(token: String, file: File?) { if (!over) writer.execute {
-            val open = try { file?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) } } catch (_: IOException) { null } catch (_: SecurityException) { null }
-            try { call(service ?: return@execute, GIVE, { data -> data.writeString(token); data.writeInt(if (open == null) 0 else 1); open?.writeToParcel(data, 0) }) {} } catch (_: RemoteException) {} finally { open?.close() }
+        /** The addon cannot open files itself. @param path null when it is not to be had */
+        fun give(token: String, path: String?) { if (!over) writer.execute {
+            val file = path?.let(::opened)
+            val number = try { file?.let { one -> call(service ?: return@execute, GIVE, { one.writeToParcel(it, 0) }) { it.readInt() } } } catch (_: RemoteException) { null } catch (_: SecurityException) { null } finally { file?.close() }
+            try { lines?.run { write((listOfNotNull("given", RustCore.escape(token), number?.takeIf { it >= 0 }).joinToString("\t") + "\n").toByteArray()); flush() } } catch (_: IOException) {}
         } }
 
         /** With its input gone the program puts its things in order and ends. */
@@ -222,8 +255,7 @@ internal class Link(private val app: Application, private val model: ArchiverMod
     /** The person has asked for the search, and wants to know how it ended. */
     private var asked = false
     private var skipped = 0
-    /** What the program may ask for: files a person has sent, and no others, whatever it says. */
-    private val sent = HashSet<String>()
+    private val sent = Sent()
     val busy get() = near.parcels.isNotEmpty()
 
     /** Called whenever something changes that the program is needed for. */
@@ -296,10 +328,12 @@ internal class Link(private val app: Application, private val model: ArchiverMod
     private fun take(line: String) {
         if (line.startsWith("wants\t")) {
             val (_, token, path) = line.split('\t').map(RustCore::unescape).takeIf { it.size >= 3 } ?: return
-            talk?.give(token, File(path).takeIf { path in sent })
+            talk?.give(token, path.takeIf(sent::hand))
             return
         }
         val (next, news) = near.take(line)
+        (next.parcels - near.parcels.toSet()).filter { it.out && near.parcels.none { old -> old.id == it.id } }.forEach { sent.began(it.id) }
+        if (news is Near.News.End) sent.ended(news.parcel.id)
         // Android keeps the announcements of others from an app without one more permission, so everybody is asked once.
         if (next.status == Near.Status.Ready && near.status != Near.Status.Ready) say("scan")
         near = next
@@ -361,10 +395,10 @@ internal class Link(private val app: Application, private val model: ArchiverMod
             val (all, left) = withContext(Dispatchers.IO) { outgoing(files) }
             if (talk !== to) return@launch
             if (all.isEmpty()) { model.message = app.getString(R.string.link_nothing_read); return@launch }
-            if (near.parcels.none { it.out }) sent.clear()
+            sent.add(all.map { it.file.path })
             skipped = left
             say("send", peer.id)
-            for (one in all) { sent += one.file.path; say("=", one.size.toString(), one.time.toString(), one.name, one.file.path) }
+            for (one in all) { say("=", one.size.toString(), one.time.toString(), one.name, one.file.path) }
             say("go")
         }
     }

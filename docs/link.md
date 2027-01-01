@@ -88,10 +88,14 @@ The addon may write only what it makes itself in `Download`, which is enough for
     wants TOKEN PATH         the program says this when it comes to a file, and for the next three ahead; one of each parcel before the other
                              person is asked, so a file may be wanted twice
     given TOKEN [FD]         the answer: an open file to read, the program closes it; without a number it cannot be read.
-                             Larchik hands the file over through the service, which writes this line. What is no file of BYTES bytes ends
+                             Larchik hands the file over to the service, is told its number there, and writes this line: nobody
+                             else writes into that pipe, and the service keeps no copy of it. What is no file of BYTES bytes ends
                              as `changed`, what is none at all or not given in a minute as `unreadable`. One nobody waits for any more is closed
 
-So the part that speaks with the network sees no file but those a person has sent, and only when their turn comes.
+So the part that speaks with the network sees no file but those a person has sent. Larchik hands each out three times at most, and none
+after its parcel has ended or six hours have passed.
+
+Only an app with the same key can bind to the service: both declare the permission `icu.samoilov.archiver.permission.LINK` for that.
 
 ## Rules
 

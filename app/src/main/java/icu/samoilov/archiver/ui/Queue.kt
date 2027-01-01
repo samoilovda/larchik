@@ -23,13 +23,16 @@ import androidx.compose.ui.unit.dp
 import icu.samoilov.archiver.*
 import icu.samoilov.archiver.R
 
-/** Everything that is going to sound, in the order of the folders; the one that sounds now is marked. */
+/**
+ * Everything that is going to sound, in the order of the folders; the one that sounds now is marked.
+ * @param close null when the list stands beside the player and does not go away
+ */
 @Composable
-internal fun Queue(view: Playback, modifier: Modifier, close: () -> Unit) {
+internal fun Queue(view: Playback, modifier: Modifier, close: (() -> Unit)?) {
     val context = LocalContext.current
     val tags by produceState(emptyMap<String, Tag>(), view.items) { value = tags(context) }
     var query by remember { mutableStateOf("") }
-    BackHandler { if (query.isEmpty()) close() else query = "" }
+    BackHandler(close != null || query.isNotEmpty()) { if (query.isEmpty()) close?.invoke() else query = "" }
     val words = query.trim()
     val shown = remember(view.items, tags, words) {
         if (words.isEmpty()) view.items.indices.toList()
@@ -52,7 +55,7 @@ internal fun Queue(view: Playback, modifier: Modifier, close: () -> Unit) {
             leadingIcon = { Icon(Icons.Outlined.Search, null) },
             trailingIcon = { if (query.isNotEmpty()) Tool(Icons.Outlined.Close, stringResource(R.string.stop_finding)) { query = "" } })
         if (shown.isEmpty()) Nothing(stringResource(R.string.not_found), Modifier)
-        else LazyColumn(Modifier.fillMaxSize(), state) {
+        else Runner(state, Modifier.fillMaxSize(), { shown.getOrNull(it)?.let { at -> heading(view.items[at].name, tags[view.items[at].file?.path]) } }) { LazyColumn(Modifier.fillMaxSize(), state) {
             itemsIndexed(shown, key = { _, index -> index }, contentType = { _, _ -> 0 }) { _, index ->
                 val item = view.items[index]
                 val tag = tags[item.file?.path]
@@ -70,6 +73,6 @@ internal fun Queue(view: Playback, modifier: Modifier, close: () -> Unit) {
                     if (tag != null && tag.duration > 0) Text(time(tag.duration), Modifier.padding(start = 8.dp), color = faint, style = MaterialTheme.typography.bodySmall)
                 }
             }
-        }
+        } }
     }
 }

@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- Between Larchik and its addon "Bridge" only: the system gives it to nobody without the same key. -->
+    <permission android:name="icu.samoilov.archiver.permission.LINK" android:protectionLevel="signature" />
+    <uses-permission android:name="icu.samoilov.archiver.permission.LINK" />
     <!-- No INTERNET permission on purpose: the network is the business of an addon, see docs/link.md.
          The cores need real file paths, hence all-files access. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />

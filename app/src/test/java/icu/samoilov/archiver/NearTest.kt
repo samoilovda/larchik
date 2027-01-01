@@ -2,6 +2,7 @@ package icu.samoilov.archiver
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,5 +69,17 @@ class NearTest {
             assertEquals(listOf("Отпуск/a/1.txt" to 3L), all.map { it.name to it.size })
             assertEquals(2, left)
         } finally { top.deleteRecursively() }
+    }
+
+    @Test fun `the addon gets what was sent, a few times and not after the end`() {
+        var now = 0L
+        val sent = Sent { now }
+        sent.add(listOf("/a", "/b")); sent.began("1"); sent.add(listOf("/c")); sent.began("2")
+        assertFalse(sent.hand("/other"))
+        assertEquals(listOf(true, true, true, false), List(4) { sent.hand("/a") })
+        sent.ended("1")
+        assertFalse(sent.hand("/b")); assertTrue(sent.hand("/c"))
+        now = 7 * 3600_000L
+        assertFalse(sent.hand("/c"))
     }
 }

@@ -77,7 +77,7 @@ internal fun PlayerScreen(model: ArchiverModel, view: Playback, snackbar: @Compo
 
 @Composable
 private fun PlayerScreen(model: ArchiverModel, view: Playback, p: Player, list: MutableState<Boolean>, snackbar: @Composable () -> Unit) {
-    var listing by list
+    var asked by list
     val keys = LocalKeys.current
     DisposableEffect(p) {
         keys.player = {
@@ -102,9 +102,12 @@ private fun PlayerScreen(model: ArchiverModel, view: Playback, p: Player, list: 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val low = maxHeight < 480.dp && maxWidth > maxHeight
             val panel = minOf(320.dp, maxWidth / 2)
+            // On a tablet on its side the player and what comes next have room beside each other.
+            val side = !video && !low && view.top != null && view.items.size > 1 && maxWidth >= 840.dp && maxWidth > maxHeight
+            val listing = asked && !side
             if (video) Movie(p) { bars = !bars }
             if (visible) Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-                Bar(if (listing) stringResource(R.string.queue) else p.item.name, { if (listing) listing = false else model.back() }) {
+                Bar(if (listing) stringResource(R.string.queue) else p.item.name, { if (listing) asked = false else model.back() }) {
                     if (!view.video) {
                         Tool(Icons.Outlined.Tune, stringResource(R.string.tone)) { Sound.guess(); tuning = true }
                         Sleep()
@@ -118,14 +121,21 @@ private fun PlayerScreen(model: ArchiverModel, view: Playback, p: Player, list: 
                         Button({ model.showing.openOutside(p.item) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.open_outside)) }
                     }
                     video && !p.ready -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                    side -> Row(Modifier.fillMaxSize().navigationBarsPadding()) {
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.weight(1f)) { Album(p) }
+                            Buttons(p, false, Modifier.widthIn(max = 600.dp), null)
+                        }
+                        Queue(view, Modifier.weight(1f), null)
+                    }
                     low -> Row(Modifier.fillMaxSize().navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { if (listing) Queue(view, Modifier) { listing = false } else if (!video) Album(p) }
-                        if (video) Controls(p, Modifier.width(panel)) else Buttons(p, listing, Modifier.width(panel)) { listing = !listing }
+                        Box(Modifier.weight(1f)) { if (listing) Queue(view, Modifier) { asked = false } else if (!video) Album(p) }
+                        if (video) Controls(p, Modifier.width(panel)) else Buttons(p, listing, Modifier.width(panel)) { asked = !listing }
                     }
                     else -> {
-                        Box(Modifier.weight(1f)) { if (listing) Queue(view, Modifier) { listing = false } else if (!video) Album(p) }
+                        Box(Modifier.weight(1f)) { if (listing) Queue(view, Modifier) { asked = false } else if (!video) Album(p) }
                         val below = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 600.dp).navigationBarsPadding()
-                        if (!video) Buttons(p, listing, below) { listing = !listing }
+                        if (!video) Buttons(p, listing, below) { asked = !listing }
                         else Controls(p, Modifier.align(Alignment.CenterHorizontally).widthIn(max = 600.dp).navigationBarsPadding())
                     }
                 }
@@ -226,7 +236,7 @@ private fun Controls(p: Player, modifier: Modifier) {
 
 /** For sound alone: what is pressed most is the largest and the lowest. */
 @Composable
-private fun Buttons(p: Player, listing: Boolean, modifier: Modifier, list: () -> Unit) {
+private fun Buttons(p: Player, listing: Boolean, modifier: Modifier, list: (() -> Unit)?) {
     val view = p.view
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         key(p) { WaveSlider(p) }
@@ -254,7 +264,7 @@ private fun Buttons(p: Player, listing: Boolean, modifier: Modifier, list: () ->
         // What is in an archive is taken out one by one: there is no going to any of them.
         if (view.items.size > 1) {
             val place = stringResource(R.string.one_of, view.place + 1, view.items.size)
-            if (view.top == null) Text(place, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
+            if (view.top == null || list == null) Text(place, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
             else TextButton(list, Modifier.heightIn(min = 48.dp)) {
                 Icon(if (listing) Icons.Outlined.KeyboardArrowDown else Icons.AutoMirrored.Outlined.QueueMusic, stringResource(R.string.queue), Modifier.padding(end = 8.dp))
                 Text(place)
