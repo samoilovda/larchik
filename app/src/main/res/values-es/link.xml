@@ -66,4 +66,6 @@
     <string name="link_broken">La transferencia se detuvo: %1$s. Inténtalo de nuevo.</string>
     <string name="link_one">Ya hay una transferencia a este dispositivo: %1$s</string>
     <string name="link_trouble">No se pudo: %1$s</string>
+    <string name="link_failed">La transferencia no se inició. Cierra esta pantalla y ábrela de nuevo.</string>
+    <string name="link_unreadable">No se pudo leer un archivo. Listo: %1$d de %2$d.</string>
 </resources>

@@ -45,7 +45,7 @@
     <string name="link_unmatched">Связать не получилось: %1$s</string>
     <string name="link_plain_title">Передать без шифрования?</string>
     <string name="link_plain_text">«%1$s» принимает файлы только без шифрования. Любой в этой сети может прочитать их по пути, и ничто не подтверждает, что это то самое устройство.</string>
-    <string name="link_wants">%1$s: передать файлы?</string>
+    <string name="link_wants">%1$s хочет передать файлы</string>
     <string name="link_unproved">Устройство не подтвердило, кто оно: имя можно выдумать.</string>
     <string name="link_where">Сохранятся в Download/Larchik.</string>
     <string name="link_accept">Принять</string>
@@ -66,4 +66,6 @@
     <string name="link_broken">Передача остановилась: %1$s. Попробуй ещё раз.</string>
     <string name="link_one">На это устройство уже идёт передача: %1$s</string>
     <string name="link_trouble">Не получилось: %1$s</string>
+    <string name="link_failed">Передача не запустилась. Закрой этот экран и открой снова.</string>
+    <string name="link_unreadable">Файл не читается. Готово %1$d из %2$d.</string>
 </resources>

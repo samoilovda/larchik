@@ -24,7 +24,7 @@ internal data class Near(
     val status: Status = Status.Off, val code: String = "", val peers: List<Peer> = emptyList(), val offers: List<Offer> = emptyList(),
     val parcels: List<Parcel> = emptyList(), val pairing: Pairing? = null,
 ) {
-    enum class Status { Off, Starting, Ready, NoNetwork, NoPort, NoKey }
+    enum class Status { Off, Starting, Ready, NoNetwork, NoPort, NoKey, Failed }
     enum class Trust { New, Met, Paired, Open }
     data class Peer(val id: String, val name: String, val mobile: Boolean, val model: String, val address: String, val code: String, val trust: Trust, val larchik: Boolean)
     /** @property proved how the sender has shown who it is */
@@ -42,6 +42,8 @@ internal data class Near(
         data class End(val parcel: Parcel, val result: String, val done: Int, val count: Int) : News
         data class Paired(val name: String) : News
         data class Unmatched(val name: String, val reason: String) : News
+        /** A search of the whole network is over. */
+        data class Scanned(val found: Int) : News
         data class Trouble(val what: String, val text: String) : News
     }
 
@@ -77,6 +79,7 @@ internal data class Near(
         "code" -> copy(pairing = Pairing(f[1], name(f[1]), f[2])) to null
         "paired" -> copy(pairing = pairing?.takeIf { it.peer != f[1] }) to News.Paired(name(f[1]))
         "unmatched" -> copy(pairing = pairing?.takeIf { it.peer != f[1] }) to News.Unmatched(name(f[1]), f.getOrElse(2) { "" })
+        "scanned" -> this to News.Scanned(f[1].toInt())
         "trouble" -> this to News.Trouble(f[1], f.getOrElse(2) { "" })
         else -> this to null
     }
@@ -115,12 +118,15 @@ internal class Link(private val app: Application, private val model: ArchiverMod
     private var watch: Job? = null
     private var visible = false
     private var leaving: Job? = null
+    /** How often it has ended by itself since it was last wanted: what falls at once is not started for ever. */
+    private var falls = 0
     val busy get() = near.parcels.isNotEmpty()
 
     /** Called whenever something changes that the program is needed for. */
     fun settle() {
         val needed = busy || near.pairing != null || visible && (always || model.tools.open is LinkView)
-        if (needed) { leaving?.cancel(); leaving = null; if (process == null) start() }
+        if (!needed) falls = 0
+        if (needed) { leaving?.cancel(); leaving = null; if (process == null && falls < 3) start() }
         // A look into another app and back, or the screen turned, is no reason to vanish from the others' lists.
         else if (process != null && leaving == null) leaving = model.viewModelScope.launch { delay(if (visible) 1000 else 20_000); leaving = null; stop() }
         WorkService.also(app, if (busy) app.getString(R.string.link_work) else null)
@@ -133,7 +139,7 @@ internal class Link(private val app: Application, private val model: ArchiverMod
         near = Near(Near.Status.Starting)
         val started = try {
             ProcessBuilder(File(app.applicationInfo.nativeLibraryDir, "liblink.so").path, "run", home.path, folder.path).directory(home).redirectError(File("/dev/null")).start()
-        } catch (_: IOException) { near = Near(Near.Status.NoKey); return }
+        } catch (_: IOException) { near = Near(Near.Status.Failed); return }
         process = started
         say("name", name)
         say("kind", "mobile", Build.MODEL)
@@ -150,9 +156,10 @@ internal class Link(private val app: Application, private val model: ArchiverMod
         val lost = near.parcels
         watch?.cancel()
         process = null
-        near = Near()
+        falls++
+        near = Near(if (falls < 3) Near.Status.Starting else Near.Status.Failed)
         if (lost.isNotEmpty()) model.message = app.getString(R.string.link_broken, lost.first().name)
-        settle()
+        model.viewModelScope.launch { delay(falls * 1000L); settle() }
     }
 
     private fun stop() {
@@ -181,9 +188,9 @@ internal class Link(private val app: Application, private val model: ArchiverMod
             is Near.News.End -> { model.message = describe(news); if (!news.parcel.out && news.done > 0) model.changed() }
             is Near.News.Paired -> model.message = app.getString(R.string.link_paired, news.name)
             is Near.News.Unmatched -> model.message = app.getString(R.string.link_unmatched, news.name)
+            is Near.News.Scanned -> if (news.found == 0) model.message = app.getString(R.string.link_scan_none)
             is Near.News.Trouble -> model.message = when (news.what) {
                 "find" -> app.getString(R.string.link_nobody)
-                "scan" -> app.getString(R.string.link_scan_none)
                 else -> app.getString(R.string.link_trouble, news.text)
             }
             null -> {}
@@ -205,6 +212,7 @@ internal class Link(private val app: Application, private val model: ArchiverMod
             end.result == "silent" -> app.getString(R.string.link_silent, name)
             end.result == "stranger" -> app.getString(R.string.link_stranger, name)
             end.result == "changed" -> app.getString(R.string.link_changed, end.done, end.count)
+            end.result == "unreadable" -> app.getString(R.string.link_unreadable, end.done, end.count)
             end.result == "room" -> app.getString(R.string.link_room, end.done, end.count)
             end.result == "cancelled" -> app.getString(R.string.link_cancelled, end.done, end.count)
             else -> app.getString(R.string.link_cut, name, end.done, end.count)

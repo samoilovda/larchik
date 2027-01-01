@@ -89,7 +89,9 @@ internal fun LinkScreen(model: ArchiverModel, tool: LinkView, snackbar: @Composa
                             Hint(stringResource(R.string.link_about))
                         }
                         Near.Status.NoNetwork -> { Text(stringResource(R.string.link_no_network)); Hint(stringResource(R.string.link_no_network_text)) }
-                        Near.Status.NoKey, Near.Status.NoPort -> Text(stringResource(if (near.status == Near.Status.NoKey) R.string.link_no_key else R.string.link_no_port))
+                        Near.Status.NoKey -> Text(stringResource(R.string.link_no_key))
+                        Near.Status.NoPort -> Text(stringResource(R.string.link_no_port))
+                        Near.Status.Failed -> Text(stringResource(R.string.link_failed))
                         else -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }

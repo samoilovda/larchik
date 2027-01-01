@@ -66,4 +66,6 @@
     <string name="link_broken">The transfer stopped: %1$s. Try again.</string>
     <string name="link_one">Files are already going to this device: %1$s</string>
     <string name="link_trouble">Did not work: %1$s</string>
+    <string name="link_failed">Sending did not start. Close this screen and open it again.</string>
+    <string name="link_unreadable">A file could not be read. Done: %1$d of %2$d.</string>
 </resources>
