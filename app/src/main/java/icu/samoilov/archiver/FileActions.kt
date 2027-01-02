@@ -47,6 +47,10 @@ class FileActions(private val app: Application, private val model: ArchiverModel
 
     /** Just thrown away, and one tap brings it back. */
     var thrown by mutableStateOf<List<Trash.Thrown>>(emptyList()); internal set
+    /** Just moved or renamed, and one tap takes it back. */
+    internal data class Step(val moves: List<Disk.Moved>, val renamed: Boolean)
+    internal var step by mutableStateOf<Step?>(null); private set
+    val canUndo get() = thrown.isNotEmpty() || step != null
     /** What is in the trash, or null when it is not on screen. */
     var trash by mutableStateOf<List<Trash.Thrown>?>(null); private set
 
@@ -78,7 +82,8 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     }
 
     /** Called when another folder comes on screen. */
-    fun leave() { endSearch(); thrown = emptyList() }
+    fun leave() { endSearch(); forget() }
+    private fun forget() { thrown = emptyList(); step = null }
 
     private fun system(file: File) = file.name == "Android" && model.folders.storage(file) == file.parentFile
     private fun picked(): List<File>? {
@@ -91,7 +96,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
 
     fun carry(copy: Boolean) {
         val files = if (copy) model.selected.map(::File) else picked() ?: return
-        thrown = emptyList()
+        forget()
         carried = Carried(files, copy)
         model.dropPicked()
     }
@@ -109,6 +114,9 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         model.work(if (copy) R.string.copying else R.string.moving, panel = from ?: model.active, into = into) {
             val origin = folder
             val query = search
+            forget()
+            val moves = mutableListOf<Disk.Moved>()
+            var merged = false
             model.scratch.checkPlace(into)
             if (withContext(Dispatchers.IO) { files.any { !it.exists() } }) throw ArchiveError(app.getString(R.string.share_missing))
             if (withContext(Dispatchers.IO) { files.any { Disk.within(into, it) } }) throw ArchiveError(app.getString(R.string.into_itself))
@@ -131,16 +139,21 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                 var pins = model.folders.pins
                 val result = try {
                     withContext(Dispatchers.IO) {
-                        Disk.bring(files, into, part, copy, !copy, merge, report, model.scratch.privateFolders, { old, new -> pins = pins.moved(old, new) }, model.media::changed)
+                        Disk.bring(files, into, part, copy, !copy, merge, report, model.scratch.privateFolders, { old, new -> pins = pins.moved(old, new) }, model.media::changed) { if (it == null) merged = true else moves += it }
                     }
-                } finally { model.folders.movedPins(pins) }
+                } finally {
+                    model.folders.movedPins(pins)
+                    // Also what had gone before a trouble or a cancel.
+                    if (moves.isNotEmpty() && !merged) step = Step(moves, false)
+                }
                 done = true
                 if (from == null) carried = null else if (folder == origin && archive == null && search === query) {
                     selected -= files.map { it.path }.toSet()
                     if (selected.isEmpty()) selecting = false
                 }
                 remember(into)
-                model.message = app.getString(if (copy) R.string.copied else R.string.moved, result.files.size)
+                // The line with the way back says the same.
+                if (step == null || model.selected.isNotEmpty() || carried != null) model.message = app.getString(if (copy) R.string.copied else if (merged) R.string.moved_merged else R.string.moved, result.files.size)
                 if (result.left.isNotEmpty()) model.error = app.getString(R.string.originals_stay, result.left.take(5).joinToString("\n"))
             } catch (e: IOException) {
                 // A card pulled out on the way, from either end, is the one trouble with plain words for it. Android knows of it a little later.
@@ -206,6 +219,8 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                 catch (_: IOException) { throw ArchiveError(app.getString(R.string.not_renamed)) }
                 if (!renamed) throw ArchiveError(app.getString(R.string.exists))
                 val target = file.resolveSibling(name)
+                forget()
+                if (name != file.name) step = Step(listOf(withContext(Dispatchers.IO) { Disk.Moved(file, target) }), true)
                 model.media.changed(file, target)
                 model.folders.movedPins(model.folders.pins.moved(file, target))
                 if (folder == at && search === query && archive == null) {
@@ -276,13 +291,47 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                 withContext(Dispatchers.IO) { files.forEach { currentCoroutineContext().ensureActive(); gone += model.trash(it) } }
             } finally {
                 // Also what went before a trouble in the middle.
+                step = null
                 thrown = gone
                 dropSelection()
             }
         }
     }
 
-    fun undo() = bringBack(thrown)
+    fun undo() { if (thrown.isNotEmpty()) bringBack(thrown) else step?.let(::stepBack) }
+
+    private fun stepBack(was: Step) {
+        val home = was.moves.first().from.parentFile
+        model.work(R.string.restoring, into = home) {
+            val left = was.moves.toMutableList()
+            var pins = model.folders.pins
+            try {
+                was.moves.mapNotNull { it.from.parentFile }.distinct().forEach { model.scratch.checkPlace(it) }
+                withContext(Dispatchers.IO) {
+                    Disk.back(was.moves, model.scratch.privateFolders, part = { folder, use ->
+                        val part = model.scratch.temporary(folder)
+                        var done = false
+                        try { use(part); done = true } finally { model.scratch.discard(part, done) }
+                    }) {
+                        left -= it
+                        pins = pins.moved(it.to, it.from)
+                        model.media.changed(it.to, it.from)
+                    }
+                }
+                model.message = app.getString(R.string.restored, was.moves.size)
+            } catch (e: Disk.NoWayBack) {
+                throw ArchiveError(app.getString(when (e.why) {
+                    Disk.NoWayBack.Why.Changed -> R.string.undo_changed
+                    Disk.NoWayBack.Why.Taken -> R.string.undo_taken
+                    Disk.NoWayBack.Why.NoFolder -> R.string.undo_no_folder
+                }, e.message))
+            } finally {
+                model.folders.movedPins(pins)
+                // What is not back yet still can go, once the reason is out of the way.
+                step = if (left.isEmpty()) null else was.copy(moves = left)
+            }
+        }
+    }
 
     fun bringBack(items: List<Trash.Thrown>, after: () -> Unit = {}) {
         val home = items.firstOrNull()?.let { it.storage.resolve(it.from).parentFile }
@@ -315,7 +364,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     }
 
     fun openTrash() {
-        thrown = emptyList()
+        forget()
         trash = emptyList()
         readingTrash = true
         trashJob = model.viewModelScope.launch { reload() }

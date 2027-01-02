@@ -172,6 +172,7 @@ object Disk {
     internal suspend fun bring(
         sources: List<File>, into: File, part: File, keep: Boolean, atOnce: Boolean, merge: Boolean, progress: (Long) -> Unit,
         privateFolders: List<File> = emptyList(), movedFolder: (File, File) -> Unit = { _, _ -> }, changed: (File?, File) -> Unit = { _, _ -> },
+        way: (Moved?) -> Unit = {},
     ): Done {
         checkDestination(into, privateFolders)
         sources.forEach { require(!within(into, it)) { "into itself" } }
@@ -188,40 +189,17 @@ object Disk {
             plan(source, into, merge, plan)
             if (plan.folders.size > folders || plan.same.size > same) done += into.resolve(source.name)
         }
+        if (!keep && (plan.folders.isNotEmpty() || plan.same.isNotEmpty())) way(null)
         for ((number, move) in plan.moves.withIndex()) {
             val (source, into) = move
             currentCoroutineContext().ensureActive()
             val folder = attributes(source).isDirectory
             if (atOnce) {
                 val target = free(into, source.name, folder)
-                if (moveAtOnce(source, target)) { if (folder) movedFolder(source, target); changed(source, target); if (source in sources) done += target; continue }
+                if (moveAtOnce(source, target)) { if (folder) movedFolder(source, target); changed(source, target); if (source in sources) { done += target; if (!keep) way(Moved(source, target)) }; continue }
             }
-            // One by one: after a cancel each is either here or there, whole.
-            val items = mutableListOf<Item>()
-            scan(source, items)
-            val place = part.resolve("$number")
-            if (!place.mkdirs()) throw IOException("${into.name}: cannot be written")
-            val made = place.resolve(source.name)
-            fun staged(item: Item) = if (item.path.isEmpty()) made else made.resolve(item.path)
-            for (item in items) {
-                currentCoroutineContext().ensureActive()
-                val target = staged(item)
-                if (item.folder) { if (!target.mkdir()) throw IOException("${item.source.name}: cannot be written") }
-                else copyFile(item, target, check = !keep) { copied += it; progress(copied) }
-            }
-            // A folder changes its date with every file put into it.
-            for (item in items.asReversed()) {
-                currentCoroutineContext().ensureActive()
-                val file = staged(item)
-                if (item.folder) {
-                    if (!attributes(file).isDirectory) throw IOException(item.path)
-                    file.setLastModified(item.modified)
-                } else if (!keep && (!attributes(file).isRegularFile || file.length() != item.copied)) throw IOException(item.path)
-            }
-            val target = free(into, source.name, folder)
-            if (!moveAtOnce(made, target)) throw IOException("${into.name}: cannot be written")
-            if (source in sources) done += target
-            val moved = !keep && remove(items)
+            val (target, moved) = carry(source, part.resolve("$number"), keep, { free(into, source.name, folder) }) { copied += it; progress(copied) }
+            if (source in sources) { done += target; if (moved) way(Moved(source, target)) }
             if (!keep && !moved) left += source.name
             if (folder && moved) movedFolder(source, target)
             changed(source.takeUnless { keep }, target)
@@ -240,6 +218,83 @@ object Disk {
             }
         }
         return Done(done, left)
+    }
+
+    /**
+     * A copy, and then the original goes. One by one: after a cancel each is either here or there, whole.
+     * @param place a folder to be made for what is half done, on the storage of the target
+     * @return where it is, and whether the original has gone
+     */
+    private suspend fun carry(source: File, place: File, keep: Boolean, free: () -> File, progress: (Long) -> Unit): Pair<File, Boolean> {
+        val items = mutableListOf<Item>()
+        scan(source, items)
+        if (!place.mkdirs()) throw IOException("${place.parentFile?.parentFile?.name}: cannot be written")
+        val made = place.resolve(source.name)
+        fun staged(item: Item) = if (item.path.isEmpty()) made else made.resolve(item.path)
+        for (item in items) {
+            currentCoroutineContext().ensureActive()
+            val target = staged(item)
+            if (item.folder) { if (!target.mkdir()) throw IOException("${item.source.name}: cannot be written") }
+            else copyFile(item, target, check = !keep, progress)
+        }
+        // A folder changes its date with every file put into it.
+        for (item in items.asReversed()) {
+            currentCoroutineContext().ensureActive()
+            val file = staged(item)
+            if (item.folder) {
+                if (!attributes(file).isDirectory) throw IOException(item.path)
+                file.setLastModified(item.modified)
+            } else if (!keep && (!attributes(file).isRegularFile || file.length() != item.copied)) throw IOException(item.path)
+        }
+        val target = free()
+        if (!moveAtOnce(made, target)) throw IOException("${target.parentFile?.name}: cannot be written")
+        return target to (!keep && remove(items))
+    }
+
+    // --- the way back
+
+    /** What has been moved or renamed. A file is known by its size and date: the numbers Android gives to files do not last. */
+    class Moved(val from: File, val to: File) {
+        private val folder: Boolean
+        private val stamp: FileStamp?
+        init { val info = attributes(to); folder = info.isDirectory; stamp = if (folder) null else to.stamp(info) }
+        internal fun same() = there(to) && attributes(to).let { it.isDirectory == folder && (folder || to.stamp(it) == stamp) }
+    }
+    /** Why something cannot go back. Nothing has been touched then. */
+    class NoWayBack(val why: Why, name: String) : IOException(name) { enum class Why { Changed, Taken, NoFolder } }
+
+    /**
+     * Puts things where they were, under their old names. Looks at all of them first: if one cannot go, none does.
+     * @param part makes a place for what is half done, in the folder it is given
+     * @param gone hears of each that is back
+     */
+    internal suspend fun back(
+        moves: List<Moved>, privateFolders: List<File> = emptyList(), atOnce: Boolean = true,
+        part: suspend (File, suspend (File) -> Unit) -> Unit, progress: (Long) -> Unit = {}, gone: (Moved) -> Unit = {},
+    ) {
+        for (move in moves) check(move, privateFolders)
+        var copied = 0L
+        for (move in moves) {
+            currentCoroutineContext().ensureActive()
+            // Time has passed since the others were looked at.
+            check(move, privateFolders)
+            if (move.from.parentFile == move.to.parentFile) { if (!rename(move.to, move.from.name, privateFolders)) throw NoWayBack(NoWayBack.Why.Taken, move.from.name) }
+            else if (!atOnce || !moveAtOnce(move.to, move.from)) part(move.from.parentFile!!) { place ->
+                val (_, whole) = carry(move.to, place.resolve("0"), false, { check(move, privateFolders); move.from }) { copied += it; progress(copied) }
+                if (!whole) throw IOException("${move.to.name}: changed on the way")
+            }
+            gone(move)
+        }
+    }
+
+    private fun check(move: Moved, privateFolders: List<File>) {
+        val home = move.from.parentFile!!
+        if (!move.same()) throw NoWayBack(NoWayBack.Why.Changed, move.to.name)
+        if (!home.isDirectory) throw NoWayBack(NoWayBack.Why.NoFolder, home.name)
+        checkDestination(home, privateFolders)
+        require(!within(home, move.to)) { "into itself" }
+        // note.txt and Note.txt are one file on the phone's storage.
+        if (there(move.from) && !(home == move.to.parentFile && move.from.name.equals(move.to.name, true) && Files.isSameFile(move.from.toPath(), move.to.toPath()))) throw NoWayBack(NoWayBack.Why.Taken, move.from.name)
     }
 
     private suspend fun copyFile(item: Item, target: File, check: Boolean, progress: (Long) -> Unit) {

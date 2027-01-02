@@ -164,7 +164,7 @@ internal fun FilesBottom(model: ArchiverModel, wide: Boolean) {
         }
         carried != null && !model.choosing -> CarryBar(actions, carried, model.folder ?: return)
         model.selected.isNotEmpty() -> PickedActions(model, wide)
-        actions.thrown.isNotEmpty() -> Bottom { Undo(actions) }
+        actions.canUndo -> Bottom { Undo(actions) }
     }
 }
 
@@ -309,11 +309,16 @@ private fun Search(model: ArchiverModel, panel: Panel, folder: File, search: Fil
 @Composable
 private fun Modifier.dropHighlight(on: Boolean) = if (on) border(3.dp, MaterialTheme.colorScheme.tertiary) else this
 
-/** Just thrown away, and one tap brings it back. */
+/** Just thrown away, moved or renamed, and one tap brings it back. */
 @Composable
 fun Undo(actions: FileActions) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Text(stringResource(R.string.in_trash, actions.thrown.size), Modifier.weight(1f))
-    TextButton(actions::undo) { Text(stringResource(R.string.bring_back)) }
+    val step = actions.step?.takeIf { actions.thrown.isEmpty() }
+    Text(when {
+        step == null -> stringResource(R.string.in_trash, actions.thrown.size)
+        step.renamed -> stringResource(R.string.renamed_to, step.moves.first().to.name)
+        else -> stringResource(R.string.moved, step.moves.size)
+    }, Modifier.weight(1f), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    TextButton(actions::undo) { Text(stringResource(if (step == null) R.string.bring_back else R.string.undo_step)) }
 }
 
 @Composable

@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
 internal enum class Screen { Files, Recent, Archive, Hits, Pictures, Pdf, Text, Reading, Player, Editor, Blocked }
 internal enum class Command {
     Left, Right, Up, Down, Home, End, PageUp, PageDown, Open, Toggle, All, Switch, Parent, CopyAcross, MoveAcross,
-    Copy, Cut, Paste, Rename, Delete, Find, ComparePanels, NextMatch, PreviousMatch, NewFolder, BorderLeft, BorderRight, Escape, List, Ignore;
+    Copy, Cut, Paste, Undo, Rename, Delete, Find, ComparePanels, NextMatch, PreviousMatch, NewFolder, BorderLeft, BorderRight, Escape, List, Ignore;
     val movement get() = this <= PageDown
 }
 
@@ -93,6 +93,7 @@ internal fun command(
             KEYCODE_A -> Command.All
             KEYCODE_C -> Command.Copy.takeUnless { archive }
             KEYCODE_X -> Command.Cut.takeUnless { archive }
+            KEYCODE_Z -> Command.Undo.takeIf { files }
             KEYCODE_V -> Command.Paste.takeIf { files || archive && revising }
             else -> null
         }
@@ -440,6 +441,7 @@ private fun Keys.execute(model: ArchiverModel, action: Command, shift: Boolean, 
             else -> actions.startSearch()
         }
         Command.NewFolder -> naming = ""
+        Command.Undo -> actions.undo()
         Command.Paste -> if (active.revision != null) model.making.pasteIntoCopy() else actions.put()
         else -> {
             if (rows == null || rows.current == null && (rows.key in active.cursors || revealed != null)) return

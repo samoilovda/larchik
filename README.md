@@ -14,7 +14,7 @@ An archiver and file manager for Android that reads old file names. [По-рус
 - **Search inside several archives** from Recent archives or All files. Results appear by archive. Tap a match to locate it and go back to the same results. Skipped archives are listed with reasons and you can retry a locked listing with a password. Searching reads names, so use **Test archive** to check the data.
 - **Test archive** is also available right after creation, including for encrypted and split archives. If a source disappears or changes size while being packed, creation fails. Partial extraction keeps good files and shows the first errors. A nested archive’s password is remembered while its parent is open.
 - **Shows** pictures, PDF and texts itself, in old encodings too, and saves such texts in UTF-8.
-- **Files**: move, copy, rename, search, sorting folders by size, comparing checksums, a trash that keeps things for 30 days, extracted archives too. Merging folders never replaces a file. When files go to another storage, the original is deleted only after the copy has been checked.
+- **Files**: move, copy, rename, search, sorting folders by size, comparing checksums, a trash that keeps things for 30 days, extracted archives too. Merging folders never replaces a file. Moving and renaming can be undone while the folder stays open; merging cannot. When files go to another storage, the original is deleted only after the copy has been checked.
 - **Select files** in the folder menu shows checkboxes. **Select all** is on the toolbar and **Select the others** is in its menu. Use **To trash** to keep files for 30 days, then **Restore** to get them back. **Delete forever** skips the trash.
 - **Two panes** appear in windows at least 700 dp wide. The toolbar remembers your choice of one or two panes. Each pane keeps its folder, search, selection and scroll position. A check mark shows the active pane, which stays visible in a narrow window. Drag the border between the panes to change their width; a double tap makes them equal.
 - **Turn the screen with the rotation locked**: turn the device, and a button offers to turn Larchik after it.
@@ -133,6 +133,7 @@ Select photos and choose **Lighter copies**. Pick a size and quality, then share
 | F6 or Ctrl+Shift+M | Move to the other pane |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste |
 | F2, Delete, Ctrl+Shift+N | Rename, move to trash, create a folder |
+| Ctrl+Z | Undo a move or a rename, restore from the trash |
 | Ctrl+F | Find. Press ↓ or Enter in the search field to go to the list. |
 | Esc | Close the viewer or search, clear the selection, then cancel a pending copy or move |
 | ← → in pictures | Previous or next picture |
