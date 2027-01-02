@@ -240,6 +240,25 @@ object Storage {
         return found.values.sortedByDescending { it.added }.asSequence().filter { it.file.isFile }.take(RECENT).onEach { it.size = it.file.length() }.toList()
     }
 
+    /** Files of all kinds that have come in the last two days, the newest first. Their own dates may be years old. */
+    internal fun fresh(context: Context, now: Long = System.currentTimeMillis()): List<Found> {
+        val since = now - FRESH
+        val found = LinkedHashMap<String, Found>()
+        fun add(file: File, added: Long) { if (fresh(file.path, added, now)) found.putIfAbsent(file.path, Found(file, added)) }
+        @Suppress("DEPRECATION") val path = MediaStore.Files.FileColumns.DATA
+        val added = MediaStore.Files.FileColumns.DATE_ADDED
+        context.contentResolver.query(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL), arrayOf(path, added), "$added >= ?", arrayOf((since / 1000).toString()), "$added DESC")
+            ?.use { while (it.moveToNext()) it.getString(0)?.let { p -> add(File(p), it.getLong(1) * 1000) } }
+        downloads.listFiles()?.forEach { add(it, it.lastModified()) }
+        return found.values.sortedByDescending { it.added }.asSequence().filter { it.file.isFile }.take(FRESH_MOST).onEach { it.size = it.file.length() }.toList()
+    }
+    internal fun fresh(path: String, added: Long, now: Long) = added in now - FRESH..now + 60_000 && "/." !in path && "/Android/" !in path
+    private const val FRESH = 48 * 3600_000L
+    private const val FRESH_MOST = 500
+
+    /** The folders in the same folder, this one among them. */
+    internal fun beside(folder: File, hidden: Boolean): List<File> = folder.parentFile?.listFiles { it -> it == folder || FileActions.visible(it.name, hidden) && it.isDirectory }.orEmpty().sortedWith(compareBy(natural) { it.name })
+
     /** What is in the phone besides its own storage. */
     fun cards(context: Context): List<Card> = context.getSystemService(StorageManager::class.java).storageVolumes
         .filter { !it.isPrimary && it.state in setOf(Environment.MEDIA_MOUNTED, Environment.MEDIA_MOUNTED_READ_ONLY) }

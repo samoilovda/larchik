@@ -1,0 +1,22 @@
+<resources>
+    <string name="paste_file">Pegar como archivo</string>
+    <string name="paste_nothing">No hay texto ni imagen para pegar</string>
+    <string name="paste_failed">Lo copiado ya no se puede leer. Cópialo otra vez.</string>
+    <string name="pasted_text">Texto</string>
+    <string name="pasted_picture">Imagen</string>
+    <string name="beside">Carpetas vecinas</string>
+    <string name="fresh">Archivos recientes</string>
+    <string name="fresh_about">Guardados en las últimas 48 horas</string>
+    <string name="fresh_none">No se guardó nada en las últimas 48 horas.</string>
+    <string name="tray">Bandeja</string>
+    <string name="tray_count">Bandeja: %d</string>
+    <string name="tray_add">A la bandeja</string>
+    <string name="tray_about">Los archivos siguen en su sitio. La bandeja solo los reúne hasta que los envíes o comprimas.</string>
+    <string name="tray_none">Elige archivos en cualquier carpeta y toca «A la bandeja».</string>
+    <string name="tray_off">Quitar de la bandeja</string>
+    <string name="tray_clear">Vaciar la bandeja</string>
+    <string name="tray_gone">Ya no están, omitidos: %d</string>
+    <string name="shortcut_scan">Escanear</string>
+    <string name="shortcut_devices">Dispositivos</string>
+    <string name="no_camera">No hay app de cámara en este dispositivo</string>
+</resources>

@@ -44,6 +44,8 @@ APK появится в `app/build/outputs/apk/release/`. Его потолок 
 - `ANDROID_SERIAL=… tests/files.sh` — перенос со слиянием, переименование, корзина и свойства через adb. Нужна папка `archiver-test/fm` с образцами, их список в навыке `verify`.
 - `python3 tests/make/fixtures.py build/fixtures` — архивы с именами в старых кодировках, ловушками и образцы RAR и LZH (их скачивает из тестов libarchive).
 
+GitHub повторяет эти проверки на каждый PR, кроме тех, что с телефоном: `.github/workflows/check.yml`. `python3 tests/gate.py` после сборки смотрит, что тесты не пропущены, разрешения `INTERNET` нет и APK меньше 10 МБ.
+
 Модели языков собирает `tools/make_models.py`.
 
 При выпуске новой версии поменять ссылки на APK в `README.md` и `README.ru.md`.

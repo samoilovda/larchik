@@ -78,7 +78,7 @@ an APK with the same key, a service without a window: Larchik binds to it and ge
 screens are Larchik's. Without the addon nothing of this is offered.
 
 The program is a library there, `liblink.so`, with one function: `run(in, out)`, both numbers of open files. It has no arguments, so two
-more lines come before the others: `home PATH` and `folder PATH`. `forget-all` instead of `start` makes a new key and ends; if it cannot, it says `off key` before. It runs in a process
+more lines come before the others: `home PATH` and `folder PATH`. `forget-all` instead of `start` makes a new key, says `renewed` and ends; if it cannot, it says `off key` before. It runs in a process
 of its own, which ends with it.
 
 The addon may write only what it makes itself in `Download`, which is enough for what comes in. What goes out it cannot read, so Larchik opens it:

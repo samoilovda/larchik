@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import icu.samoilov.archiver.Addons
 import icu.samoilov.archiver.ArchiverModel
 import icu.samoilov.archiver.read.reads
@@ -133,7 +135,9 @@ internal fun FilesTop(model: ArchiverModel, extra: (@Composable MoreScope.() -> 
                 if (search == null) ScanAction(model)
                 item(R.string.new_folder, Icons.Outlined.CreateNewFolder) { keys.naming = "" }
                 item(R.string.new_file, Icons.Outlined.NoteAdd) { keys.naming = ".txt" }
+                if (search == null && actions.pastes()) item(R.string.paste_file, Icons.Outlined.ContentPaste, act = actions::pasteFile)
                 Pin(model, folder)
+                if (model.tray.files.isNotEmpty()) item(stringResource(R.string.tray_count, model.tray.files.size), Icons.Outlined.Inbox, null, model.tray::show)
                 if (search == null && carried == null) item(R.string.toolbox, Icons.Outlined.HomeRepairService) { model.tools.toolbox(folder) }
                 if (carried == null) item(R.string.trash, Icons.Outlined.DeleteOutline) { actions.openTrash() }
             }
@@ -150,7 +154,10 @@ private fun MoreScope.Pin(model: ArchiverModel, folder: File) {
 }
 
 private fun above(model: ArchiverModel, folder: File) =
-    generateSequence(model.folders.up(folder), model.folders::up).toList().asReversed().map { up -> model.folders.title(up) to { model.browse(up, model.choosing) } }
+    generateSequence(model.folders.up(folder), model.folders::up).toList().asReversed().map { up -> Step(model.folders.title(up), beside(model, up)) { model.browse(up, model.choosing) } }
+
+private fun beside(model: ArchiverModel, folder: File) =
+    if (model.folders.up(folder) == null) null else Beside(folder, model.folders.hidden, { model.actions.copyPaths(listOf(it)) }) { model.browse(it, model.choosing) }
 
 @Composable
 internal fun FilesBottom(model: ArchiverModel, wide: Boolean) {
@@ -191,7 +198,7 @@ internal fun FileList(model: ArchiverModel, panel: Panel, crumbs: Boolean, drag:
     val files = read.orEmpty()
     val info = search?.info ?: page.info
     if (crumbs && (panel.picking || search == null && folder != model.root))
-        Crumbs(above(model, folder), current = model.folders.title(folder))
+        Crumbs(above(model, folder), current = model.folders.title(folder), here = beside(model, folder))
     if (search != null) Search(model, panel, folder, search)
     ListTools {
         if (carried != null && panel === model.active && search == null) {
@@ -573,6 +580,8 @@ private fun PickedActions(model: ArchiverModel, wide: Boolean) = Bottom {
             if (single != null && (actions.search?.info ?: model.page.info)[single]?.folder == true) Pin(model, single)
             if (single != null) item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { keys.naming = single.path }
             else item(R.string.rename, Icons.Outlined.DriveFileRenameOutline) { model.tools.rename((actions.search?.found ?: model.files).filter { it.path in picked }) }
+            item(R.string.tray_add, Icons.Outlined.Inbox) { model.tray.add(picked.map(::File)) }
+            item(R.string.copy_path, Icons.Outlined.ContentCopy) { actions.copyPaths(picked.map(::File)) }
             if (single != null) item(R.string.properties, Icons.Outlined.Info) { actions.properties = single }
             if (files) item(R.string.toolbox, Icons.Outlined.HomeRepairService) { model.tools.toolbox(null) }
             Erase { erasing = true }
@@ -619,7 +628,9 @@ internal fun RowScope.Act(action: RowAction) = Column(
     Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = action.act).heightIn(min = 48.dp).padding(4.dp), Arrangement.Center, Alignment.CenterHorizontally,
 ) {
     Icon(action.icon, null)
-    Text(stringResource(action.label), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+    // A word is not to be broken in two when the text is large.
+    Text(stringResource(action.label), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1,
+        autoSize = TextAutoSize.StepBased(7.sp, MaterialTheme.typography.labelMedium.fontSize, .5.sp))
 }
 
 @Composable

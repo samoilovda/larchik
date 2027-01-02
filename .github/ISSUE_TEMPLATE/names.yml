@@ -1,0 +1,51 @@
+name: Wrong names in an archive
+description: File names look like gibberish · Кракозябры вместо имён · Nombres ilegibles
+title: "Names: "
+labels: [encoding]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Можно писать по-русски. También en español.
+        **Everything here is public. Attach only an archive that holds nothing private.** If yours does, leave it out: a few wrong names are often enough.
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What Larchik shows
+      description: Copy a few names just as they are, or attach a picture.
+      placeholder: "ÄÑ½«.txt"
+    validations: { required: true }
+  - type: textarea
+    id: right
+    attributes:
+      label: What the names should be
+      description: If you do not know, write what you do know.
+    validations: { required: true }
+  - type: input
+    id: language
+    attributes:
+      label: Language of the names, and the country
+      placeholder: Bulgarian, Bulgaria
+    validations: { required: true }
+  - type: input
+    id: origin
+    attributes:
+      label: Where the archive is from
+      description: The kind of archive, the program and the year, if you know.
+      placeholder: ZIP, made in Windows XP about 2005
+  - type: dropdown
+    id: choice
+    attributes:
+      label: Does another choice of encoding in Larchik help?
+      options: ["I did not try", "No, none is right", "Yes, but Larchik did not choose it by itself"]
+    validations: { required: true }
+  - type: textarea
+    id: file
+    attributes:
+      label: The archive
+      description: Drop it here if it holds nothing private. GitHub takes ZIP as it is; put another kind inside a ZIP.
+  - type: input
+    id: version
+    attributes:
+      label: Version of Larchik
+      placeholder: 0.2.2

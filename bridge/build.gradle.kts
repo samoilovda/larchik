@@ -9,8 +9,8 @@ android {
         minSdk = 30
         // With 37 Android asks for a permission of its own to reach the local network: raise it together with the code for that.
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.2.2"
         ndk { abiFilters += "arm64-v8a" }
     }
     androidResources { localeFilters += listOf("en", "ru", "es") }

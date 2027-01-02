@@ -6,7 +6,7 @@
 
 **Archives, files, books and music on Android, in one app without internet access.**<br>It opens the old archives whose file names other apps turn into gibberish.
 
-<a href="https://github.com/samoilovda/larchik/releases/download/v0.2.1/larchik-0.2.1.apk"><img src="https://img.shields.io/badge/Download_the_APK-B04524?style=for-the-badge&logo=android&logoColor=white" alt="Download the APK" height="44"></a>
+<a href="https://github.com/samoilovda/larchik/releases/download/v0.2.2/larchik-0.2.2.apk"><img src="https://img.shields.io/badge/Download_the_APK-B04524?style=for-the-badge&logo=android&logoColor=white" alt="Download the APK" height="44"></a>
 
 Android 11 or newer, 64-bit ARM · about 9 MB · free, no ads · [all versions](https://github.com/samoilovda/larchik/releases) · [for Mac, as source](https://github.com/samoilovda/larchik-mac) · [по-русски](README.ru.md)
 
@@ -21,7 +21,7 @@ Android 11 or newer, 64-bit ARM · about 9 MB · free, no ads · [all versions](
 
 ## How to install
 
-1. **On the phone, tap [Download the APK](https://github.com/samoilovda/larchik/releases/download/v0.2.1/larchik-0.2.1.apk)** and open the file when it has loaded.
+1. **On the phone, tap [Download the APK](https://github.com/samoilovda/larchik/releases/download/v0.2.2/larchik-0.2.2.apk)** and open the file when it has loaded.
 2. **Allow the installation.** The first time Android says that the browser may not install apps: tap **Settings**, turn on **Allow from this source** and go back.
 3. **Tap Install.** If Play Protect does not know the app, look under **More details** for a way to go on.
 4. **Open Larchik and allow access to files.** You can do without it: then it opens one archive at a time.
@@ -61,11 +61,11 @@ Everything in detail: **[the guide](docs/guide.md)**. In English, Russian and Sp
 
 > Larchik is young. It has been tried on a Poco F5, a Poco F8 Pro, a MatePad Air and in emulators of Android 11 and 16. Keep copies of what matters.
 
-Something went wrong? [Write about it](https://github.com/samoilovda/larchik/issues/new): which phone, which Android, what you did.
+Something went wrong? [Write about it](https://github.com/samoilovda/larchik/issues/new/choose): which phone, which Android, what you did.
 
 ## For developers
 
-How it is made, building and tests: [docs/development.md](docs/development.md).
+How it is made, building and tests: [docs/development.md](docs/development.md). How to help: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 

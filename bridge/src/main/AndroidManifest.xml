@@ -9,5 +9,9 @@
         <meta-data android:name="icu.samoilov.archiver.addon" android:value="1" />
         <!-- Only an app with the same key may bind to it, and every call is checked once more. -->
         <service android:name=".LinkService" android:exported="true" android:permission="icu.samoilov.archiver.permission.LINK" />
+        <service android:name=".DevicesTile" android:exported="true" android:process=":tile" android:label="@string/tile" android:icon="@drawable/ic_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
     </application>
 </manifest>

@@ -134,6 +134,7 @@ internal fun RecentList(model: ArchiverModel, panel: Panel, modifier: Modifier) 
         recent == null -> Box(modifier) { SlowRead(model) }
         recent.isEmpty() -> Column(modifier.fillMaxSize()) {
           ShelfRow(model)
+          HomeLinks(model)
           Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
             if (!LocalCompact.current) Mark()
             Text(stringResource(R.string.no_archives), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -153,6 +154,7 @@ internal fun RecentList(model: ArchiverModel, panel: Panel, modifier: Modifier) 
             Runner(state, modifier.fillMaxSize()) { LazyColumn(modifier.fillMaxSize(), state) {
                 if (shelf) item("shelf", "shelf") { ShelfRow(model) }
                 item {
+                    HomeLinks(model)
                     Text(stringResource(R.string.recent_archives), Modifier.padding(16.dp, 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                     if (detailed) Summary(stringResource(R.string.sum_archives, recent.size) + " · " + size(context, recent.sumOf { it.size }))
                 }
@@ -256,12 +258,12 @@ internal fun archiveRows(model: ArchiverModel, original: ArchiverModel.OpenArchi
     return ArchiveRows(open, shown, searching, totals, found, preview?.second.orEmpty())
 }
 
-private fun above(model: ArchiverModel, open: ArchiverModel.OpenArchive): List<Pair<String, () -> Unit>> {
+private fun above(model: ArchiverModel, open: ArchiverModel.OpenArchive): List<Step> {
     // The archives this one was found in come first.
-    val outer = generateSequence(open.outer) { it.outer }.toList().asReversed().map { it.source.name to { model.goOut(it) } }
+    val outer = generateSequence(open.outer) { it.outer }.toList().asReversed().map { Step(it.source.name) { model.goOut(it) } }
     if (open.path.isEmpty()) return outer
     val names = open.path.split('/').dropLast(1)
-    return outer + (open.source.name to { model.goTo("") }) + names.mapIndexed { i, name -> name to { model.goTo(names.take(i + 1).joinToString("/")) } }
+    return outer + Step(open.source.name) { model.goTo("") } + names.mapIndexed { i, name -> Step(name) { model.goTo(names.take(i + 1).joinToString("/")) } }
 }
 
 @Composable
@@ -563,7 +565,7 @@ fun PickerScreen(model: ArchiverModel, picker: ArchiverModel.Picker, snackbar: @
         snackbarHost = snackbar,
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            if (picker.folder != model.root) Crumbs(generateSequence(model.folders.up(picker.folder), model.folders::up).toList().asReversed().map { up -> model.folders.title(up) to { model.pickIn(up) } }, current = model.folders.title(picker.folder))
+            if (picker.folder != model.root) Crumbs(generateSequence(model.folders.up(picker.folder), model.folders::up).toList().asReversed().map { up -> Step(model.folders.title(up)) { model.pickIn(up) } }, current = model.folders.title(picker.folder))
             QuickFolders(model, model::pickIn)
             if (model.readingPicker) SlowRead(picker.folder)
             if (picker.folders.isEmpty()) { if (!model.readingPicker) Nothing(stringResource(R.string.no_folders), Modifier) }

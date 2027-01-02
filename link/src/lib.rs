@@ -122,7 +122,10 @@ fn run(mut home: Option<PathBuf>, mut folder: Option<PathBuf>, mut lines: impl I
             ["home", path, ..] => home = Some(path.into()),
             ["folder", path, ..] => folder = Some(path.into()),
             ["forget-all", ..] => match home.as_deref().map(forget_all) {
-                Some(Ok(())) => end(0),
+                Some(Ok(())) => {
+                    say!("renewed");
+                    end(0)
+                }
                 _ => {
                     say!("off", "key");
                     end(4);

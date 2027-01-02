@@ -54,6 +54,10 @@ class MainActivity : ComponentActivity() {
             "icu.samoilov.archiver.MUSIC" -> model.showing.openMusic()
             Intent.ACTION_MAIN -> if (intent.component?.className == Music.NAME) model.showing.openMusic() else model.showing.leaveMusic()
             "icu.samoilov.archiver.DOWNLOADS" -> model.shortcut(Storage.downloads)
+            "icu.samoilov.archiver.SCAN" -> model.shortcut(Storage.downloads) {
+                if (Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(packageManager) != null) model.documents.scan(emptyList()) else model.message = getString(R.string.no_camera)
+            }
+            "icu.samoilov.archiver.DEVICES" -> model.shortcut(model.lastFolder) { model.link.show(emptyList()) }
             "icu.samoilov.archiver.TRASH" -> model.shortcut(trash = true)
             "icu.samoilov.archiver.COMPRESS" -> model.shortcut(choose = true)
             Recipes.RECIPE -> model.shortcut(choose = true, recipe = intent.getStringExtra("recipe"))

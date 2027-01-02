@@ -3,7 +3,7 @@ import os, random, re, subprocess, tempfile, time, zlib
 from pathlib import Path
 
 binary = Path("build/rust-docs/release/larchik-docs")
-book = Path("build/pdf-samples/book.pdf")
+book = Path("tests/docs/samples/book.pdf")
 long = book.with_name("long.pdf")
 scratch = tempfile.TemporaryDirectory(dir="build")
 folder = Path(scratch.name)
