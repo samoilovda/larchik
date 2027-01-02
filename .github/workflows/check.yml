@@ -27,6 +27,9 @@ jobs:
         with: { submodules: true }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: "25" }
+      # The tests make ZIPs with old names through an inner part of zipfile, which is another one in 3.15.
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.14" }
       - name: Rust and the NDK named in native/env.sh
         run: |
           rustup toolchain install stable-aarch64-apple-darwin --profile minimal --target aarch64-linux-android
