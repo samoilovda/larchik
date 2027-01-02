@@ -156,7 +156,7 @@ Both cores are separate programs, so an archive that breaks one does not take th
 
 ## Building
 
-You need the Android SDK with NDK 28.2.13676358, JDK 25, and Rust from rustup with the `aarch64-linux-android` target. The scripts are written for a Mac with Apple silicon.
+You need the Android SDK with the NDK named in `native/env.sh`, JDK 25, and Rust from rustup with the `aarch64-linux-android` target. The scripts are written for a Mac with Apple silicon.
 
 ```bash
 git clone --recurse-submodules https://github.com/samoilovda/larchik && cd larchik
