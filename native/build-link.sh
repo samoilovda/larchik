@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds what sends files between devices: for Android the library liblink.so, which goes into the addon Bridge and not into
-# Larchik, and for this Mac a program in build/rust-link/release.
+# Larchik, and for this Mac a program and the library liblink.dylib in build/rust-link/release.
 # What it does is in docs/link.md.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,7 +22,9 @@ export CC_aarch64_linux_android="$bin/aarch64-linux-android30-clang" AR_aarch64_
 cd "$root/link"
 cargo rustc --release --locked --target aarch64-linux-android --lib --crate-type cdylib
 cargo build --release --locked
+# The Mac app runs it inside a service that may read no files, as on Android.
+MACOSX_DEPLOYMENT_TARGET=14.0 cargo rustc --release --locked --lib --crate-type cdylib -- -C link-arg=-Wl,-install_name,@rpath/liblink.dylib
 to="$root/bridge/src/main/jniLibs/arm64-v8a"
 mkdir -p "$to"
 cp "$CARGO_TARGET_DIR/aarch64-linux-android/release/liblink.so" "$to/liblink.so"
-ls -l "$to/liblink.so" "$CARGO_TARGET_DIR/release/larchik-link"
+ls -l "$to/liblink.so" "$CARGO_TARGET_DIR/release/larchik-link" "$CARGO_TARGET_DIR/release/liblink.dylib"

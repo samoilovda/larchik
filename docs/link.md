@@ -95,6 +95,8 @@ The addon may write only what it makes itself in `Download`, which is enough for
 So the part that speaks with the network sees no file but those a person has sent. Larchik hands each out three times at most, and none
 after its parcel has ended or six hours have passed.
 
+The Mac app does the same: a service of its own with the network runs `liblink.dylib`, and the window opens the files.
+
 Only an app with the same key can bind to the service: both declare the permission `icu.samoilov.archiver.permission.LINK` for that.
 
 ## Rules
