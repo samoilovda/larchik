@@ -61,11 +61,11 @@ Everything in detail: **[the guide](docs/guide.md)**. In English, Russian and Sp
 
 > Larchik is young. It has been tried on a Poco F5, a Poco F8 Pro, a MatePad Air and in emulators of Android 11 and 16. Keep copies of what matters.
 
-Something went wrong? [Write about it](https://github.com/samoilovda/larchik/issues/new): which phone, which Android, what you did.
+Something went wrong? [Write about it](https://github.com/samoilovda/larchik/issues/new/choose): which phone, which Android, what you did.
 
 ## For developers
 
-How it is made, building and tests: [docs/development.md](docs/development.md).
+How it is made, building and tests: [docs/development.md](docs/development.md). How to help: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 

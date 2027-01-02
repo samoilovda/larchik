@@ -61,11 +61,11 @@ SHA-256 каждого файла есть в описании выпуска. S
 
 > Ларчик ещё молод. Он проверен на Poco F5, Poco F8 Pro, MatePad Air и в эмуляторах Android 11 и 16. Храни копии важного.
 
-Что-то пошло не так? [Напиши об этом](https://github.com/samoilovda/larchik/issues/new): какой телефон, какой Android и что ты делал.
+Что-то пошло не так? [Напиши об этом](https://github.com/samoilovda/larchik/issues/new/choose): какой телефон, какой Android и что ты делал.
 
 ## Разработчикам
 
-Устройство, сборка и проверка: [docs/development.ru.md](docs/development.ru.md).
+Устройство, сборка и проверка: [docs/development.ru.md](docs/development.ru.md). Как помочь: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Лицензии
 
