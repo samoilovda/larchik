@@ -9,7 +9,11 @@ class SevenZip(private val program: Program, private val cache: File, private va
 
     /** @param encoding what the user picked, or null to detect it. */
     suspend fun open(source: File, password: String?, encoding: NameEncoding? = null): Archive {
-        val file = unwrapTar(source, password)
+        return read(source, password, encoding, File(cache, "tar/${System.nanoTime()}"))
+    }
+
+    internal suspend fun read(source: File, password: String?, encoding: NameEncoding?, dir: File): Archive {
+        val file = unwrapTar(source, password, dir)
         val raw = list(file, password, if (encoding == null) RAW else table(encoding))
         if (encoding != null) return raw.copy(encoding = encoding)
         val found = withContext(Dispatchers.Default) { NameDetector.detect(raw.entries.map { it.path }, languages()) }
@@ -75,15 +79,12 @@ class SevenZip(private val program: Program, private val cache: File, private va
     }
 
     /** A tar.Z opens as an archive of one tar. People mean the files inside, so go there. */
-    private suspend fun unwrapTar(source: File, password: String?): File {
+    private suspend fun unwrapTar(source: File, password: String?, dir: File): File {
         if (!TAR_NAME.containsMatchIn(source.name)) return source
-        val dir = File(cache, "tar/$session/${source.path.hashCode()}-${source.length()}-${source.lastModified()}")
-        dir.listFiles()?.singleOrNull()?.let { return it }
-        cache.resolve("tar").deleteRecursively()
         try {
             run(listOf("x", "-y", "-o${dir.path}", "--", source.path), password, null) {}.orThrow(password)
         } catch (e: Exception) {
-            dir.deleteRecursively()
+            dir.sweep()
             throw e
         }
         return dir.listFiles()?.singleOrNull() ?: source
@@ -122,8 +123,6 @@ class SevenZip(private val program: Program, private val cache: File, private va
         const val RAW = "raw"
         val TAR_NAME = Regex("""\.(tgz|tbz2?|txz|tzst|taz|tar\.(gz|bz2|xz|zst|lzma|z))$""", RegexOption.IGNORE_CASE)
         val LOCKED_FILE = Regex("""Wrong password\??\s*:""")
-        /** What a killed app left half unpacked is not taken for whole by the next one. */
-        val session = System.nanoTime()
         val PERCENT = Regex("""^\s*(\d{1,3})%""")
     }
 }

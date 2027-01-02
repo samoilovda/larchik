@@ -19,7 +19,8 @@ class WorkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == CANCEL) { onCancel?.invoke(); return START_NOT_STICKY }
-        title = intent?.getStringExtra("title").orEmpty()
+        // The job this was started for may be over, and files on their way have given the title since.
+        title = (if (working) null else beside) ?: intent?.getStringExtra("title").orEmpty()
         startForeground(ID, notification(this, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         running = true
         // The job may have ended before Android got round to starting the service.
@@ -35,14 +36,58 @@ class WorkService : Service() {
     companion object {
         private const val ID = 1
         private const val CHANNEL = "work"
+        private const val FINISHED = "finished"
+        private const val RESULT = 2
+        const val OPEN = "icu.samoilov.archiver.OPEN_RESULT"
+        var foreground = false
+            private set
+
+        fun visible(context: Context, on: Boolean) {
+            foreground = on
+            if (on) context.getSystemService(NotificationManager::class.java).cancel(RESULT)
+        }
+
+        fun finished(context: Context, title: Int, failed: Boolean, folder: Boolean) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (!manager.areNotificationsEnabled()) return
+            manager.createNotificationChannel(NotificationChannel(FINISHED, context.getString(R.string.finished_channel),
+                NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) })
+            val intent = Intent(context, MainActivity::class.java)
+            if (folder) intent.action = OPEN
+            val open = PendingIntent.getActivity(context, RESULT, intent, PendingIntent.FLAG_IMMUTABLE)
+            val operation = when (title) {
+                R.string.compressing -> R.string.compression
+                R.string.extracting -> R.string.extraction
+                R.string.copying -> R.string.file_copy
+                R.string.moving -> R.string.file_move
+                R.string.deleting -> R.string.file_delete
+                R.string.restoring -> R.string.file_restore
+                R.string.testing -> R.string.archive_test
+                R.string.opening -> R.string.file_open
+                R.string.saving, R.string.renewing -> R.string.file_save
+                R.string.installing -> R.string.app_install
+                else -> title
+            }
+            val notice = Notification.Builder(context, FINISHED)
+                .setSmallIcon(R.drawable.ic_box)
+                .setContentTitle(context.getString(operation))
+                .setContentText(context.getString(if (failed) R.string.work_failed else R.string.install_done))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+            if (folder) notice.addAction(Notification.Action.Builder(null, context.getString(R.string.open_folder), open).build())
+            try { manager.notify(RESULT, notice.build()) } catch (_: SecurityException) { /* Permission was withdrawn. */ }
+        }
         private const val CANCEL = "cancel"
         private var title = ""
         @Volatile private var wanted = false
-        private var running = false
-        private var shown = -1
+        @Volatile private var running = false
+        @Volatile private var shown = -1
         var onCancel: (() -> Unit)? = null
 
+        /** The one work of the app, for which [start] and [stop] are called. */
+        private var working = false
         fun start(context: Context, title: String) {
+            if (title != beside) working = true
             wanted = true
             shown = 0
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -54,7 +99,20 @@ class WorkService : Service() {
             }
         }
 
+        /** Files on their way to another device or from it go on beside other work, and after it. Null when there are none. */
+        private var beside: String? = null
+        fun also(context: Context, title: String?) {
+            if (title == beside) return
+            val before = beside
+            beside = title
+            if (title != null && !wanted) start(context, title)
+            else if (title == null && before != null && !working) stop(context)
+        }
+
         fun stop(context: Context) {
+            // The service stays as it is, and Android would not let a hidden app start it again.
+            working = false
+            beside?.let { title = it; shown = -1; if (running) progress(context, 0) else start(context, it); return }
             wanted = false
             // Stopped between startForegroundService and startForeground, it would crash the app: then it stops itself.
             if (running) context.stopService(Intent(context, WorkService::class.java))

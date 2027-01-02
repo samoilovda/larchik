@@ -70,7 +70,7 @@ internal class Inside(private val model: ArchiverModel, private val sources: Lis
                 val group = try {
                     withContext(Dispatchers.IO) {
                         val gaps = Storage.gaps(file)
-                        if (gaps.isNotEmpty()) throw ArchiveError(model.words(R.string.no_pieces, model.listed(gaps)))
+                        if (gaps.isNotEmpty()) throw ArchiveError(model.words(R.string.no_pieces, model.extracting.listed(gaps)))
                         model.archiver.inspect(file, password) { open ->
                             if (open.damaged) throw ArchiveError(model.words(R.string.list_damaged))
                             Group(file, matches(open, query), password = password)

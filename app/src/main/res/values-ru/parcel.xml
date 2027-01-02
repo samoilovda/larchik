@@ -1,0 +1,28 @@
+<resources>
+    <string name="parcel">Посылка</string>
+    <string name="parcel_menu">Собрать посылку</string>
+    <string name="parcel_name">Посылка</string>
+    <string name="parcel_instead">Собрать посылку вместо архива</string>
+    <string name="parcel_photos">Фотографии</string>
+    <string name="parcel_only_photos">Место съёмки и другие сведения убираются только из фотографий. Остальные файлы уйдут как есть.</string>
+    <string name="parcel_mark">Надпись поверх фото</string>
+    <string name="parcel_mark_text">Например: «Копия для банка, 01.01.2027»</string>
+    <string name="parcel_shape">Что получится</string>
+    <string name="parcel_separate">Отдельные файлы</string>
+    <string name="parcel_password">С паролем</string>
+    <string name="parcel_password_text">Пароль отправь другим путём, не вместе с файлом.</string>
+    <string name="parcel_limit">Не больше, всё вместе</string>
+    <string name="parcel_piece">Делить на части</string>
+    <string name="parcel_any">Как выйдет</string>
+    <string name="parcel_limit_text">Чтобы уложиться, фотографии станут меньше.</string>
+    <string name="parcel_piece_text">Для распаковки нужны все части.</string>
+    <string name="parcel_sums">Приложить контрольные суммы (.sha256)</string>
+    <string name="parcel_big">В этот размер не уложиться: даже самое маленькое занимает %1$s. Выбери больше или собери архив с частями.</string>
+    <string name="parcel_files">В посылку кладутся файлы, а папку сначала сожми.</string>
+    <string name="recipes">Рецепты</string>
+    <string name="recipe_keep">Запомнить как рецепт</string>
+    <string name="recipe_text">Рецепт появится в меню выбранных файлов и на иконке Ларчика. Пароль не сохраняется.</string>
+    <string name="recipe_drop">Удалить рецепт «%1$s»</string>
+    <string name="recipe_drop_sure">Удалить рецепт «%1$s»?</string>
+    <string name="parcel_whole">Одним файлом</string>
+</resources>

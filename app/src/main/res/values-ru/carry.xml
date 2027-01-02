@@ -1,0 +1,12 @@
+<resources>
+    <string name="carry">Дочитать на другом устройстве</string>
+    <string name="carry_bad">Этот файл с местами чтения прочитать не удалось.</string>
+    <string name="carry_done">Места чтения перенесены: %1$d</string>
+    <string name="carry_missing">Перенесено: %1$d. Этих файлов здесь нет: %2$s. Скопируй их сюда и открой файл ещё раз.</string>
+    <string name="capsule_text">Одна страница с файлами внутри. Открывается паролем в браузере на компьютере или телефоне, без Ларчика и без сети. На iPhone может открыться только просмотр, без поля для пароля. Пароль отправь отдельно и возьми длинный: подбирать короткий можно сколько угодно.</string>
+    <string name="capsule_big">В HTML помещается до %1$s.</string>
+    <string name="card">Скопировать состав и SHA-256, чтобы вставить в сообщение</string>
+    <string name="card_copied">Состав скопирован.</string>
+    <string name="carry_newer">Здесь открывали позже, место оставлено: %1$d.</string>
+    <string name="card_long">Состав не скопирован: он слишком длинный.</string>
+</resources>

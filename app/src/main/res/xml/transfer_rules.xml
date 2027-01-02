@@ -1,0 +1,10 @@
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="signature.png" />
+        <exclude domain="file" path="scans/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="signature.png" />
+        <exclude domain="file" path="scans/" />
+    </device-transfer>
+</data-extraction-rules>

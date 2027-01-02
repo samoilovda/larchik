@@ -36,4 +36,4 @@ private val dark = darkColorScheme(
 fun folderColors(): Pair<Color, Color> = if (isSystemInDarkTheme()) Color(0xFF3D3320) to Color(0xFFEAD7A8) else Color(0xFFF3E5C3) to Color(0xFF5E4A1E)
 
 @Composable
-fun LarchikTheme(content: @Composable () -> Unit) = MaterialTheme(if (isSystemInDarkTheme()) dark else light, content = content)
+fun LarchikTheme(night: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) = MaterialTheme(if (night) dark else light, content = content)

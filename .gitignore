@@ -6,3 +6,6 @@ local.properties
 app/src/main/jniLibs/
 .DS_Store
 __pycache__/
+/safe/src/main/jniLibs/
+/bridge/src/main/jniLibs/
+/link/target/

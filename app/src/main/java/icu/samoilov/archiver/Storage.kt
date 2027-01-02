@@ -1,26 +1,32 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.text.format.Formatter
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import icu.samoilov.archiver.install.appExtensions
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
 
 /** What the phone holds and what other apps hand over. */
 object Storage {
-    data class Found(val file: File, val added: Long)
+    data class Found(val file: File, val added: Long) { internal var size = 0L }
     /** A folder with a name of its own: a memory card, or one people go to often. */
-    data class Card(val folder: File, val name: String)
+    data class Card(val folder: File, val name: String) { internal var free = 0L }
 
-    private const val RECENT = 40
+    internal const val RECENT = 40
 
     enum class Age { Today, Week, Earlier }
     /** For the headings over the recent archives. The week is the last seven days: on a Monday the calendar one is empty. */
@@ -30,13 +36,14 @@ object Storage {
         return if (day(time) >= today) Age.Today else if (day(time) > today.minusDays(7)) Age.Week else Age.Earlier
     }
     private val archives = setOf(
-        "zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz", "tbz2", "xz", "txz", "zst", "tzst", "lzma", "z", "lzh", "lha", "arj", "cab", "iso", "001",
-    )
+        "zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz", "tbz2", "xz", "txz", "zst", "tzst", "lzma", "z", "lzh", "lha", "arj", "cab", "iso", "001", "larchik",
+    ) + appExtensions
     /** The second and later pieces of a split archive: only the first one opens. */
     private val laterPart = Regex("""\.(part0*([2-9]|1\d|[2-9]\d+|1\d\d+)\.rar|part0*[2-9]\d*\.rar|[rz]\d\d)$""", RegexOption.IGNORE_CASE)
     private val split = Regex("""\.(part\d+\.rar|001)$""", RegexOption.IGNORE_CASE)
 
     fun isArchive(name: String) = name.substringAfterLast('.', "").lowercase() in archives
+    internal fun later(name: String) = laterPart.containsMatchIn(name)
     fun isSplit(file: File) = split.containsMatchIn(file.name) || pieces(file).size > 1
 
     /** Pieces of a cut file are of one size, all but the last: when the last one here is as big as the first, there may be more. */
@@ -113,8 +120,14 @@ object Storage {
         }
     }
 
+    /** A provider may not know all the sizes. The ones it does know must fit. */
+    internal fun copySize(sizes: List<Long?>) = sizes.fold(0L) { total, size ->
+        total + (size ?: 0).coerceIn(0, Long.MAX_VALUE - total)
+    }
+
     /** Decide before making copies: two files called a.001 are not a.001 and a.002. */
-    internal fun delivery(names: List<String>): Delivery {
+    internal fun delivery(names: List<String>, compress: Boolean = false): Delivery {
+        if (compress) return Delivery(names, null, emptyList())
         val ordinary = Delivery(names, 0.takeIf { names.singleOrNull()?.let(::isArchive) == true }, emptyList())
         if (names.size < 2) return ordinary
         val parts = names.map { name ->
@@ -224,7 +237,7 @@ object Storage {
         )?.use { while (it.moveToNext()) it.getString(0)?.let { p -> add(File(p), it.getLong(1) * 1000) } }
         // The index can lag behind, and a new download is what people come for.
         downloads.listFiles()?.forEach { if (it.isFile) add(it, it.lastModified()) }
-        return found.values.sortedByDescending { it.added }.asSequence().filter { it.file.isFile }.take(RECENT).toList()
+        return found.values.sortedByDescending { it.added }.asSequence().filter { it.file.isFile }.take(RECENT).onEach { it.size = it.file.length() }.toList()
     }
 
     /** What is in the phone besides its own storage. */
@@ -255,35 +268,80 @@ object Storage {
     val downloads: File get() = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
 
     fun mime(name: String): String =
-        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+        readingMime(name) ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 
     fun shareable(context: Context, file: File): Uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
 
     /** Copies what [uris] hold into [folder], which is new. The names come from other apps, so nothing in them may lead elsewhere. */
     suspend fun copyIn(context: Context, uris: List<Uri>, folder: File): List<File> = copyShared(context, uris, folder).second
 
-    internal suspend fun copyShared(context: Context, uris: List<Uri>, folder: File): Pair<Delivery, List<File>> {
-        folder.mkdirs()
+    internal fun foreign(scheme: String?, authority: String?, own: String) =
+        scheme == "content" && !authority.isNullOrBlank() && !authority.substringAfterLast('@').equals(own, true)
+
+    internal fun incomingName(raw: String?): String {
+        val leaf = raw.orEmpty().substringAfterLast('/').substringAfterLast('\\')
+        val name = shortened(safe(leaf), 230).trim { it.isWhitespace() || it == '.' }
+        return name.ifBlank { "file" }
+    }
+
+    internal suspend fun copyShared(
+        context: Context, uris: List<Uri>, folder: File, compress: Boolean = false, into: File? = null, viewType: String? = null, progress: (Long, Long) -> Unit = { _, _ -> },
+    ): Pair<Delivery, List<File>> {
+        val sizes = mutableListOf<Long?>()
         val names = uris.map { uri ->
+            currentCoroutineContext().ensureActive()
             // Our own provider would hand out any file on the phone, on behalf of whoever sent the link.
-            require(uri.scheme == "content" && uri.authority?.substringAfterLast('@') != context.packageName + ".files") { "bad link" }
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                ?.substringAfterLast('/')?.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file"
+            require(foreign(uri.scheme, uri.authority, context.packageName + ".files")) { "bad link" }
+            var bytes: Long? = null
+            val raw = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                ?.use { cursor ->
+                    if (!cursor.moveToFirst()) return@use null
+                    val size = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (size >= 0 && !cursor.isNull(size)) bytes = cursor.getLong(size).takeIf { it >= 0 }
+                    cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(cursor::getString)
+                }
+            sizes += bytes
+            if (viewType != null) (viewType.ifBlank { context.contentResolver.getType(uri) }).let { viewName(readingName(incomingName(raw), it), it, ::extensionOf) }
+            else if (into != null) incomingName(raw) else raw?.substringAfterLast('/')?.takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file"
         }
-        val plan = delivery(names)
-        return plan to uris.mapIndexed { i, uri ->
-            plan.target(folder, i).also { target ->
-                context.contentResolver.openInputStream(uri)!!.use { input -> target.outputStream().use { output ->
-                    val buffer = ByteArray(256 * 1024)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                    }
-                } }
+        val free = (into ?: context.cacheDir).usableSpace
+        val plan = delivery(names, compress || into != null)
+        return plan to copyFiles(folder, plan, sizes, free, into != null, progress, { need ->
+            context.getString(R.string.no_space, size(context, need), size(context, free))
+        }, { context.getString(R.string.not_whole, it) }) { context.contentResolver.openInputStream(uris[it]) ?: throw IOException(names[it]) }
+    }
+
+    /** A failed delivery must not leave earlier files or half of the last one in the cache. */
+    internal suspend fun copyFiles(
+        folder: File, plan: Delivery, sizes: List<Long?> = emptyList(), free: Long = Long.MAX_VALUE, dropped: Boolean = false,
+        progress: (Long, Long) -> Unit = { _, _ -> }, noSpace: (Long) -> String = { "no space" }, notWhole: (String) -> String = { it }, open: (Int) -> InputStream,
+    ): List<File> {
+        val need = copySize(sizes)
+        if (need > free) throw IOException(noSpace(need))
+        var copied = 0L
+        check(if (dropped) folder.mkdir() else folder.mkdirs()) { folder.path }
+        try {
+            val buffer = ByteArray(256 * 1024)
+            return plan.names.indices.map { i ->
+                currentCoroutineContext().ensureActive()
+                plan.target(folder, i).also { target ->
+                    open(i).use { input -> target.outputStream().use { output ->
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count > free - copied) throw IOException(noSpace(copied + count))
+                            output.write(buffer, 0, count)
+                            copied += count
+                            progress(copied, need)
+                        }
+                    } }
+                    if (dropped && target.length() < (sizes.getOrNull(i) ?: 0)) throw IOException(notWhole(target.name))
+                }
             }
+        } catch (e: Throwable) {
+            folder.sweep()
+            throw e
         }
     }
 
@@ -309,6 +367,14 @@ object Storage {
             }
         }
         (a.length - i).compareTo(b.length - j)
+    }
+
+    fun goodName(name: String) = Disk.allowed(name.trim())
+
+    fun size(context: Context, bytes: Long, exact: Boolean = false): String {
+        val text = if (exact || bytes <= 900) context.getString(R.string.byte_size, NumberFormat.getIntegerInstance().format(bytes))
+            else Formatter.formatShortFileSize(context, bytes)
+        return text.replace(' ', '\u00a0')
     }
 
     /** [done] in the unit Android shows [total] in, without its name: 1.2 of 3.4 GB. */

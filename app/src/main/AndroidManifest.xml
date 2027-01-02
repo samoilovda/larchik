@@ -1,16 +1,27 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-    <!-- No INTERNET permission on purpose. The cores need real file paths, hence all-files access. -->
+    <!-- Between Larchik and its addon "Bridge" only: the system gives it to nobody without the same key. -->
+    <permission android:name="icu.samoilov.archiver.permission.LINK" android:protectionLevel="signature" />
+    <uses-permission android:name="icu.samoilov.archiver.permission.LINK" />
+    <!-- No INTERNET permission on purpose: the network is the business of an addon, see docs/link.md.
+         The cores need real file paths, hence all-files access. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
-        android:extractNativeLibs="true" android:supportsRtl="true"
-        android:theme="@style/Larchik" tools:ignore="UnusedAttribute">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Up to Android 12 the OBB folder opens to an installer only together with this one. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" tools:ignore="ScopedStorage" />
+    <!-- Apps without an icon to start are hidden otherwise, and an update would be called a new installation. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:dataExtractionRules="@xml/transfer_rules"
+        android:extractNativeLibs="true" android:supportsRtl="true" android:enableOnBackInvokedCallback="true"
+        android:localeConfig="@xml/locales_config" android:theme="@style/Larchik" tools:ignore="UnusedAttribute">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -19,6 +30,40 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+                <data android:mimeType="application/x-apks" />
+                <data android:mimeType="application/x-xapk" />
+                <data android:mimeType="application/x-apkm" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/x-zip-compressed-fb2" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.oasis.opendocument.text" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="text/comma-separated-values" />
+                <data android:mimeType="text/tab-separated-values" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="text/x-markdown" />
+                <data android:mimeType="text/html" />
+                <data android:mimeType="text/xml" />
+                <data android:mimeType="text/css" />
+                <data android:mimeType="text/javascript" />
+                <data android:mimeType="text/x-log" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/xhtml+xml" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/fb2+xml" />
+                <data android:mimeType="application/x-fb2" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />
                 <data android:mimeType="application/x-7z-compressed" />
@@ -54,10 +99,35 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <!-- The second way in, straight to the music. Off until it is wanted: see Music.kt. -->
+        <activity-alias android:name=".Music" android:targetActivity=".MainActivity" android:exported="true" android:enabled="false"
+            android:label="@string/music_icon" android:icon="@mipmap/ic_music">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- Another app asks for a file: it gets what is picked, and the window goes away. Never the main one, which may be busy. -->
+        <activity android:name=".ChooseActivity" android:exported="true" android:label="@string/app_name" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.GET_CONTENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
         <!-- Lends single files to other apps, for the time they need them. -->
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" />
         </provider>
+        <!-- Archives as folders in the system window for choosing a file. Only the system has this permission. -->
+        <provider android:name=".ArchiveProvider" android:authorities="${applicationId}.documents" android:exported="true" android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+        </provider>
+        <receiver android:name=".install.InstallReceiver" android:exported="false" />
         <service android:name=".WorkService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".SoundService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
     </application>
 </manifest>

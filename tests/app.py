@@ -62,7 +62,7 @@ for item in items:
         hit, seen = wait(lambda n: n[0] == "Extract" or locked(n) or done(n))
         for _ in range(3):
             if hit and locked(hit):
-                sh("input", "tap", *map(str, hit[2])); sh("input", "text", password.replace(" ", "%s")); tap("OK")
+                sh("input", "tap", *map(str, hit[2])); sh("input", "text", password.replace(" ", "%s")); tap("Open")
             elif hit and hit[0] == "Extract": tap(hit[0])
             hit, seen = wait(lambda n, asked=hit and locked(hit): done(n) or locked(n) or asked and n[0] == "Extract")
             if hit and done(hit): break

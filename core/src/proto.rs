@@ -4,20 +4,26 @@
 //! (a link), modified is Unix time. Packed, modified, crc and method are empty where the archive does
 //! not tell, and packed also where files are packed together. Charset is u when the archive says what the name is written in,
 //! r when it does not: every byte but plain ASCII is then the character U+2800 + byte.
+//! ZIP adds `V version` and `K key` after each entry for revise. `B index` identifies a bad output entry.
 //! `P percent bytes total` - bytes of files read or written so far. Total is empty where the program
 //! does not know it: a tar.gz tells only how much of the archive is behind.
 //! `L name` - a link left out, `X text` - a problem.
 //!
 //! Exit codes: 0 done, 1 done but for the problems listed, 2 the password is missing or wrong,
-//! 3 not an archive this program reads, 4 failed.
+//! 3 not an archive this program reads, 4 failed, 5 to 12 see revise.rs, 20 to 26 see safe/mod.rs.
 
 use std::io::{self, Read, Write};
 
+#[derive(Debug)]
 pub enum Fail {
     Password,
     /// Another program may read it.
     Foreign(String),
     Broken(String),
+    Revision(u8, &'static str),
+    /// Codes from 20 up, see safe/mod.rs.
+    #[cfg_attr(not(feature = "safe"), allow(dead_code))]
+    Safe(u8, String),
 }
 
 impl Fail {
@@ -26,13 +32,15 @@ impl Fail {
             Fail::Password => 2,
             Fail::Foreign(_) => 3,
             Fail::Broken(_) => 4,
+            Fail::Revision(code, _) | Fail::Safe(code, _) => *code,
         }
     }
 
     pub fn text(&self) -> Option<&str> {
         match self {
             Fail::Password => None,
-            Fail::Foreign(text) | Fail::Broken(text) => Some(text),
+            Fail::Revision(_, text) => Some(text),
+            Fail::Foreign(text) | Fail::Broken(text) | Fail::Safe(_, text) => Some(text),
         }
     }
 }
@@ -49,17 +57,19 @@ pub struct Input {
 }
 
 impl Input {
-    pub fn read() -> Result<Self, Fail> {
+    /// `protect` has no password: its first line is a file like the rest.
+    pub fn read(revise: bool, password: bool) -> Result<Self, Fail> {
         let mut text = String::new();
         io::stdin().read_to_string(&mut text)?;
         let mut lines = text.lines();
-        let password = unescape(lines.next().unwrap_or(""));
-        // Only the last field can hold anything special, so the tab before it stays a separator.
-        Ok(Self { password, lines: lines.map(unescape).collect() })
+        let password = if password { unescape(lines.next().unwrap_or("")) } else { String::new() };
+        // In revise even the middle field can contain a tab. Split before unescaping it.
+        let lines = lines.map(|line| if revise { line.to_owned() } else { unescape(line) }).collect();
+        Ok(Self { password, lines })
     }
 }
 
-fn unescape(text: &str) -> String {
+pub fn unescape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
@@ -77,7 +87,7 @@ fn unescape(text: &str) -> String {
     out
 }
 
-fn escape(text: &str) -> String {
+pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -91,7 +101,7 @@ fn escape(text: &str) -> String {
     out
 }
 
-fn say(line: std::fmt::Arguments) {
+pub fn say(line: std::fmt::Arguments) {
     // The app went away: there is nobody to work for.
     if io::stdout().write_fmt(format_args!("{line}\n")).is_err() {
         std::process::exit(4);

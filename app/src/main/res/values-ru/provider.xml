@@ -1,0 +1,5 @@
+<resources>
+    <string name="provider_about">Файлы внутри архивов</string>
+    <string name="provider_locked">Файлы под паролем здесь не видны. Открой архив в Ларчике.</string>
+    <string name="provider_damaged">Архив не открылся.</string>
+</resources>

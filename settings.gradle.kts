@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "archiver"
-include(":app")
+include(":app", ":safe", ":bridge")

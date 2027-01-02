@@ -56,6 +56,15 @@ class RustCoreTest {
         assertEquals(NameEncoding.CyrillicWindows, core.open(archive, null, NameEncoding.CyrillicWindows)!!.encoding)
     }
 
+    @Test fun zipReportsEachFileInOneBatch() = runBlocking<Unit> {
+        val files = listOf("z", "a", "b", "c").map { folder.newFile(it).apply { writeBytes(ByteArray(1024)) } }
+        val archive = folder.root.resolve("batch.zip")
+        val steps = mutableListOf<Step>()
+        core.create(archive, files, 5, null, 0, steps::add)
+        assertEquals(listOf(25, 50, 75, 100), steps.map { it.percent })
+        assertEquals(files.map { it.name }, core.open(archive, null, null)!!.entries.map { it.path })
+    }
+
     @Test fun tellsHowMuchIsDone() = runBlocking<Unit> {
         val source = folder.root.resolve("a.bin").apply { writeBytes(ByteArray(3_000_000) { (it * 31 / 7).toByte() }) }
         val archive = folder.root.resolve("a.zip")

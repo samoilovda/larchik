@@ -5,7 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.BitmapFactory
-import android.text.format.Formatter
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,8 +20,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import icu.samoilov.archiver.read.isTable
+import icu.samoilov.archiver.read.openBook
+import icu.samoilov.archiver.read.reads
 import java.io.File
 import java.io.IOException
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
 import java.security.MessageDigest
 
 /** What can be done to the files in "All files". The work itself is in [Disk] and [Trash]. */
@@ -29,7 +34,10 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     /** Files on their way to a folder yet to be found. Meanwhile the lists work as ever. */
-    data class Carried(val files: List<File>, val copy: Boolean)
+    data class Carried(val files: List<File>, val copy: Boolean) {
+        val from = files.firstOrNull()?.parentFile?.takeIf { parent -> files.all { it.parentFile == parent } }
+        fun canPut(folder: File) = Disk.ordinary(folder) && (copy || from != folder)
+    }
     var carried by mutableStateOf<Carried?>(null); private set
     /** Where files were put lately, the last one first. */
     var places by mutableStateOf(settings.getString("places", null).orEmpty().lines().filter { it.isNotEmpty() }.map(::File)); private set
@@ -38,23 +46,30 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     var askMerge by mutableStateOf<Ask?>(null); private set
 
     /** Just thrown away, and one tap brings it back. */
-    var thrown by mutableStateOf<List<Trash.Thrown>>(emptyList()); private set
+    var thrown by mutableStateOf<List<Trash.Thrown>>(emptyList()); internal set
     /** What is in the trash, or null when it is not on screen. */
     var trash by mutableStateOf<List<Trash.Thrown>?>(null); private set
 
+    internal var readingTrash by mutableStateOf(false); private set
+    private var trashJob: Job? = null
+
     /** @property found null until the first ones come */
-    data class Search(val text: String, val found: List<File>? = null, val running: Boolean = false)
-    var search by mutableStateOf<Search?>(null); private set
-    private var searching: Job? = null
-    internal var more by mutableStateOf<CompletableDeferred<Unit>?>(null); private set
-    internal fun continueSearch() { more?.complete(Unit); more = null }
+    internal data class Search(
+        val text: String, val chips: Set<Filter> = emptySet(), val found: List<File>? = null,
+        val running: Boolean = false, val info: Map<File, FileInfo> = emptyMap(),
+    ) {
+        var waiting: Set<String> = emptySet()
+    }
+    internal val search get() = model.active.search
+    internal val more get() = model.active.more
+    internal fun continueSearch() = with(model.active) { more?.complete(Unit); more = null }
 
     var properties by mutableStateOf<File?>(null)
 
     /** @return whether there was something to go back from. */
     fun back(): Boolean {
         when {
-            trash != null -> trash = null
+            trash != null -> { trashJob?.cancel(); trash = null; readingTrash = false }
             search != null && (model.selected.isEmpty() || model.choosing) -> endSearch()
             carried != null && model.folder == model.root -> carried = null
             else -> return false
@@ -65,7 +80,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     /** Called when another folder comes on screen. */
     fun leave() { endSearch(); thrown = emptyList() }
 
-    private fun system(file: File) = file.name == "Android" && model.storage(file) == file.parentFile
+    private fun system(file: File) = file.name == "Android" && model.folders.storage(file) == file.parentFile
     private fun picked(): List<File>? {
         val files = model.selected.map(::File).sortedWith(compareBy(Storage.natural) { it.path })
         // Apps keep their own things there, and Android would not let it go anyway.
@@ -83,39 +98,91 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     fun dropCarried() { carried = null }
 
     fun put() {
-        val (files, copy) = carried ?: return
-        val into = model.folder ?: return
-        model.work(if (copy) R.string.copying else R.string.moving) {
+        val folder = model.folder ?: return
+        val pending = carried ?: return
+        if (pending.canPut(folder)) put(pending.files, folder, pending.copy)
+    }
+
+    internal fun put(files: List<File>, into: File, copy: Boolean, from: Panel? = null) {
+        if (files.isEmpty()) return
+        if (!copy && files.any(::system)) { model.error = app.getString(R.string.system_folder); return }
+        model.work(if (copy) R.string.copying else R.string.moving, panel = from ?: model.active, into = into) {
+            val origin = folder
+            val query = search
+            model.scratch.checkPlace(into)
+            if (withContext(Dispatchers.IO) { files.any { !it.exists() } }) throw ArchiveError(app.getString(R.string.share_missing))
             if (withContext(Dispatchers.IO) { files.any { Disk.within(into, it) } }) throw ArchiveError(app.getString(R.string.into_itself))
             val names = withContext(Dispatchers.IO) { Disk.namesakes(files.filter { it.parentFile != into }, into) }
             val merge = if (names.isEmpty()) false else {
                 val answer = CompletableDeferred<Boolean?>()
                 askMerge = Ask(names) { askMerge = null; answer.complete(it) }
-                try { answer.await() } finally { askMerge = null } ?: return@work
+                try { answer.await() } finally { askMerge = null } ?: throw kotlinx.coroutines.CancellationException()
             }
             // Within one storage files only change their folder, and that takes neither time nor room.
-            val far = copy || files.any { model.storage(it) != model.storage(into) }
+            val far = copy || files.any { model.folders.storage(it) != model.folders.storage(into) }
             val total = if (far) withContext(Dispatchers.IO) { Disk.size(files) } else 0
-            val free = into.usableSpace
-            if (total > free) throw ArchiveError(app.getString(R.string.no_space, Formatter.formatShortFileSize(app, total), Formatter.formatShortFileSize(app, free)))
-            val part = model.temporary(into)
+            val free = withContext(Dispatchers.IO) { into.usableSpace }
+            if (total > free) throw ArchiveError(app.getString(R.string.no_space, Storage.size(app, total), Storage.size(app, free)))
+            model.scratch.checkPlace(into)
+            val part = model.scratch.temporary(into)
             var done = false
             try {
                 val report = { bytes: Long -> if (total > 0) model.advance(Step((bytes * 100 / total).toInt().coerceAtMost(99), bytes, total)) }
-                val result = withContext(Dispatchers.IO) { Disk.bring(files, into, part, copy, !copy, merge, report, model.media::changed) }
+                var pins = model.folders.pins
+                val result = try {
+                    withContext(Dispatchers.IO) {
+                        Disk.bring(files, into, part, copy, !copy, merge, report, model.scratch.privateFolders, { old, new -> pins = pins.moved(old, new) }, model.media::changed)
+                    }
+                } finally { model.folders.movedPins(pins) }
                 done = true
-                carried = null
+                if (from == null) carried = null else if (folder == origin && archive == null && search === query) {
+                    selected -= files.map { it.path }.toSet()
+                    if (selected.isEmpty()) selecting = false
+                }
                 remember(into)
                 model.message = app.getString(if (copy) R.string.copied else R.string.moved, result.files.size)
                 if (result.left.isNotEmpty()) model.error = app.getString(R.string.originals_stay, result.left.take(5).joinToString("\n"))
             } catch (e: IOException) {
                 // A card pulled out on the way, from either end, is the one trouble with plain words for it. Android knows of it a little later.
                 delay(1000)
-                (files.mapNotNull { it.parentFile } + into).distinct().forEach { model.checkPlace(it) }
+                (files.mapNotNull { it.parentFile } + into).distinct().forEach { model.scratch.checkPlace(it) }
                 throw e
             } finally {
-                model.discard(part, done)
+                model.scratch.discard(part, done)
             }
+        }
+    }
+
+    internal var conflicts by mutableStateOf<Ask?>(null); private set
+
+    internal fun importFiles(uris: List<Uri>, into: File, release: () -> Unit) {
+        model.work(R.string.copying, finish = release, into = into) {
+            model.scratch.checkPlace(into)
+            val part = model.scratch.temporary(into)
+            try {
+                val files = withContext(Dispatchers.IO) {
+                    Storage.copyShared(app, uris, part, into = into) { bytes, total ->
+                        if (total > 0) model.advance(Step((bytes * 100 / total).toInt().coerceIn(0, 99), bytes, total))
+                    }.second
+                }
+                val names = withContext(Dispatchers.IO) { files.map { it.name }.filter { into.resolve(it).exists() } }
+                if (names.isNotEmpty()) {
+                    val answer = CompletableDeferred<Boolean?>()
+                    conflicts = Ask(names) { answer.complete(it) }
+                    if (try { answer.await() } finally { conflicts = null } != true) throw kotlinx.coroutines.CancellationException()
+                }
+                model.scratch.checkPlace(into)
+                withContext(Dispatchers.IO) {
+                    for (file in files) {
+                        ensureActive()
+                        val target = Disk.free(into, file.name, false)
+                        java.nio.file.Files.move(file.toPath(), target.toPath())
+                        model.media.added(target)
+                    }
+                }
+                remember(into)
+                model.message = app.getString(R.string.copied, files.size)
+            } finally { model.scratch.discard(part, false) }
         }
     }
 
@@ -131,19 +198,70 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     fun rename(file: File, name: String): String? = when {
         system(file) -> app.getString(R.string.system_folder)
         !Disk.allowed(name) -> app.getString(R.string.bad_name)
-        else -> try {
-            if (Disk.rename(file, name)) { model.media.changed(file, file.resolveSibling(name)); model.dropPicked(); model.refresh(); null } else app.getString(R.string.exists)
-        } catch (_: IOException) { app.getString(R.string.not_renamed) }
+        else -> {
+            model.work(R.string.rename, into = file.parentFile) {
+                val at = folder
+                val query = search
+                val renamed = try { withContext(Dispatchers.IO) { Disk.rename(file, name, model.scratch.privateFolders) } }
+                catch (_: IOException) { throw ArchiveError(app.getString(R.string.not_renamed)) }
+                if (!renamed) throw ArchiveError(app.getString(R.string.exists))
+                val target = file.resolveSibling(name)
+                model.media.changed(file, target)
+                model.folders.movedPins(model.folders.pins.moved(file, target))
+                if (folder == at && search === query && archive == null) {
+                    dropSelection()
+                    if (at != null) revealed = target
+                }
+            }
+            null
+        }
     }
 
-    fun newFolder(name: String): String? {
-        val made = model.folder?.resolve(name) ?: return null
-        return when {
-            !Disk.allowed(name) -> app.getString(R.string.bad_name)
-            made.exists() -> app.getString(R.string.exists)
-            made.mkdir() -> { model.browse(made, model.choosing); null }
-            else -> app.getString(R.string.no_folder)
+    internal fun make(name: String, directory: Boolean, picker: ArchiverModel.Picker? = null): String? {
+        val at = picker?.folder ?: model.folder ?: return null
+        if (!Disk.allowed(name)) return app.getString(R.string.bad_name)
+        val made = at.resolve(name)
+        val query = search
+        model.work(if (directory) R.string.new_folder else R.string.new_file, into = at) {
+            withContext(Dispatchers.IO) {
+                val part = model.scratch.temporary(at)
+                try {
+                    if (directory) Files.createDirectory(part.toPath()) else Files.createFile(part.toPath())
+                    ensureActive()
+                    Files.move(part.toPath(), made.toPath())
+                } catch (_: FileAlreadyExistsException) { throw ArchiveError(app.getString(R.string.exists)) }
+                catch (_: IOException) { throw ArchiveError(app.getString(if (directory) R.string.no_folder else R.string.no_new_file)) }
+                finally { model.scratch.discard(part, true) }
+            }
+            if (!directory) model.media.added(made)
+            if (model.active !== this || model.picker !== picker) return@work
+            if (picker != null) model.pickIn(made)
+            else if (folder == at && search === query && archive == null) {
+                if (directory) model.browse(made, choosing) else {
+                    if (!visible(name, model.folders.hidden)) model.folders.showHidden(true)
+                    model.reveal(made)
+                }
+            }
         }
+        return null
+    }
+
+    // One piece of an archive alone is of no use: they go together.
+    internal var confirmRecent by mutableStateOf<Pair<Boolean, List<File>>?>(null)
+
+    internal fun checkRecent(share: Boolean) {
+        val panel = model.active
+        val picked = panel.selected
+        model.viewModelScope.launch {
+            val files = withContext(Dispatchers.IO) { Storage.pieces(picked.map(::File)) }
+            if (model.active !== panel || !panel.start || panel.selected != picked || panel.inside != null || model.busy != null) return@launch
+            if (files.size > picked.size) confirmRecent = share to files else recent(share, files)
+        }
+    }
+
+    internal fun recent(share: Boolean, files: List<File>) {
+        confirmRecent = null
+        if (share) model.showing.shareSelected(files) else throwAway(files)
     }
 
     // --- the trash
@@ -159,16 +277,20 @@ class FileActions(private val app: Application, private val model: ArchiverModel
             } finally {
                 // Also what went before a trouble in the middle.
                 thrown = gone
-                model.dropPicked()
+                dropSelection()
             }
         }
     }
 
     fun undo() = bringBack(thrown)
 
-    fun bringBack(items: List<Trash.Thrown>) = model.work(R.string.restoring) {
-        try { withContext(Dispatchers.IO) { items.forEach(model::restore) } } finally { thrown = emptyList(); reload() }
-        model.message = app.getString(R.string.restored, items.size)
+    fun bringBack(items: List<Trash.Thrown>, after: () -> Unit = {}) {
+        val home = items.firstOrNull()?.let { it.storage.resolve(it.from).parentFile }
+        model.work(R.string.restoring, into = home) {
+            try { withContext(Dispatchers.IO) { items.forEach { ensureActive(); model.restore(it) } } }
+            finally { thrown = emptyList(); after(); reload() }
+            model.message = app.getString(R.string.restored, items.size)
+        }
     }
 
     /** For good, past the trash. The screen has asked already. */
@@ -180,7 +302,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                 val paths = Media.paths(null, it).toList()
                 !Disk.erase(it).also { model.media.removed(paths) }
             } }
-            model.dropPicked()
+            dropSelection()
             if (left.isNotEmpty()) throw IOException(app.getString(R.string.not_erased, left.take(5).joinToString("\n") { it.name }))
         }
     }
@@ -192,31 +314,63 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         if (left.isNotEmpty()) throw IOException(app.getString(R.string.not_erased, left.take(5).joinToString("\n") { it.item.name }))
     }
 
-    fun openTrash() { thrown = emptyList(); trash = emptyList(); model.viewModelScope.launch { reload() } }
-    private suspend fun reload() { if (trash != null) trash = withContext(Dispatchers.IO) { model.storages().flatMap(Trash::list).sortedByDescending { it.time } } }
+    fun openTrash() {
+        thrown = emptyList()
+        trash = emptyList()
+        readingTrash = true
+        trashJob = model.viewModelScope.launch { reload() }
+    }
+    private suspend fun reload() {
+        if (trash == null) return
+        val items = withContext(Dispatchers.IO) { model.folders.storages().flatMap(Trash::list).sortedByDescending { it.time } }
+        if (trash != null) { trash = items; readingTrash = false }
+    }
 
     /** What has waited its month goes, also on a card that has just come. */
-    suspend fun cleanTrash(storages: List<File>) = withContext(Dispatchers.IO) { storages.forEach { Trash.clean(it) } }
+    suspend fun cleanTrash(storages: List<File>) = withContext(Dispatchers.IO) { storages.forEach { Trash.clean(it) { ensureActive() } } }
 
     // --- looking for files
 
-    fun startSearch() { model.dropPicked(); search = Search("") }
-    fun endSearch() { searching?.cancel(); more = null; search = null }
+    fun startSearch() { if (!model.choosing) model.dropPicked(); model.active.search = Search("") }
+    fun endSearch() = model.active.endSearch()
 
     /** In the folder on screen and below. Finds stay while one of them is being looked at. */
-    fun find(text: String) {
-        val top = model.folder ?: return
+    internal fun find(panel: Panel, text: String, chips: Set<Filter> = panel.search?.chips.orEmpty()): Unit = with(panel) {
+        val top = folder ?: return
         searching?.cancel()
+        sorting?.cancel()
         more = null
-        val wanted = text.trim()
-        search = Search(text, running = wanted.isNotEmpty())
-        if (wanted.isEmpty()) return
-        val hidden = model.detailed
+        val changed = search?.text != text || search?.chips != chips
+        if (changed) list("search").requestScrollToItem(0)
+        val running = text.isNotBlank() || chips.isNotEmpty()
+        val hidden = model.folders.hidden
+        val query = Search(text, chips, running = running)
+        // Nothing waiting for the next batch may be acted on.
+        val previous = selected.ifEmpty { search?.waiting.orEmpty() }
+        if (running && archive == null && !choosing) query.waiting = previous
+        if (changed || search?.found == null || !running) {
+            search = query
+            if (archive == null && !choosing) selected = emptySet()
+        }
+        if (!running) return
+        var last = selected
+        var restore = archive == null && !choosing
+        fun publish(files: List<File>, rows: Map<File, FileInfo>, running: Boolean) {
+            if (folder != top || search?.text != text || search?.chips != chips) return
+            search = query.copy(found = files, running = running, info = rows)
+            if (archive == null) {
+                if (selected != last) restore = false
+                selected = visibleSelection(if (restore) previous else selected, rows, choosing)
+                last = selected
+            }
+            if (!running) sortSearch(panel)
+        }
         searching = model.viewModelScope.launch {
             // Not at every letter.
             delay(250)
+            val info = HashMap<File, FileInfo>()
             val found = withContext(Dispatchers.IO) {
-                val fits = matcher(wanted)
+                val fits = filter(text, chips, System.currentTimeMillis())
                 val job = currentCoroutineContext()
                 val walk = sequence {
                     val folders = ArrayDeque(listOf(top))
@@ -225,28 +379,58 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                         for (file in folders.removeFirst().listFiles().orEmpty().sortedWith(compareBy(Storage.natural) { it.name })) {
                             job.ensureActive()
                             if (!visible(file.name, hidden)) continue
-                            if (file.isDirectory) folders += file
+                            val row = FileInfo.read(file) ?: continue
+                            if (row.folder) folders += file
+                            if (fits(file, row)) info[file] = row
                             yield(file)
                         }
                     }
                 }
-                pages(walk, fits) { now, pause ->
+                var prefix = emptyList<File>()
+                val matches = pages(walk, info::containsKey) { now, pause ->
+                    // hasNext may already have read one file beyond this page.
+                    val rows = now.associateWith { job.ensureActive(); info.getValue(it) }
                     val wait = if (pause) CompletableDeferred<Unit>() else null
-                    withContext(Dispatchers.Main) { search = Search(text, now, !pause); more = wait }
+                    val shown = appendMatches(prefix, now)
+                    withContext(Dispatchers.Main) { publish(shown, rows, !pause); more = wait }
                     if (wait != null) {
                         wait.await()
-                        withContext(Dispatchers.Main) { search = Search(text, now, true) }
+                        prefix = withContext(Dispatchers.Main) {
+                            val sorted = search?.found ?: shown
+                            publish(sorted, rows, true)
+                            sorted
+                        }
                     }
                 }
+                appendMatches(prefix, matches)
             }
-            search = Search(text, found)
+            publish(found, info, false)
+        }
+    }
+
+    internal fun sortSearch(panel: Panel) {
+        val query = panel.search ?: return
+        if (query.running || query.found == null) return
+        panel.sorting?.cancel()
+        val order = model.folders.order
+        panel.sorting = model.viewModelScope.launch {
+            val sorted = withContext(Dispatchers.Default) {
+                val weights = HashMap<File, Long>()
+                if (order.by == ArchiverModel.By.Size) for ((file, row) in query.info) {
+                    ensureActive()
+                    if (row.folder) weights[file] = brief(file).size
+                }
+                FolderPage(query.found, query.info).sorted(order, weights).files
+            }
+            if (panel.search === query) panel.search = query.copy(found = sorted)
         }
     }
 
     // --- all there is to know
 
     /** @property dimensions of a picture, @property files in a folder with all below, @property packed files in an archive */
-    class Facts(val size: Long, val files: Int? = null, val dimensions: String? = null, val encoding: String? = null, val packed: Int? = null, val locked: Boolean = false)
+    class Facts(val size: Long, val files: Int? = null, val dimensions: String? = null, val encoding: String? = null, val packed: Int? = null, val locked: Boolean = false,
+        val title: String = "", val author: String = "")
 
     /** What the list shows at once, without waiting for a whole folder of photos to be opened. */
     suspend fun brief(file: File): Facts = withContext(Dispatchers.IO) {
@@ -255,7 +439,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
             val folders = ArrayDeque(listOf(file))
             while (folders.isNotEmpty()) {
                 currentCoroutineContext().ensureActive()
-                folders.removeFirst().listFiles().orEmpty().forEach { if (it.isDirectory) folders += it else { size += it.length(); count++ } }
+                folders.removeFirst().listFiles().orEmpty().forEach { ensureActive(); if (it.isDirectory) folders += it else { size += it.length(); count++ } }
             }
             Facts(size, count)
         } else Facts(file.length(), dimensions = if (Preview.isPicture(file.name)) dimensions(file) else null)
@@ -265,10 +449,13 @@ class FileActions(private val app: Application, private val model: ArchiverModel
         val brief = brief(file)
         return when {
             file.isDirectory -> brief
-            Preview.isText(file.name) && file.length() <= Preview.TEXT -> withContext(Dispatchers.IO) {
-                try { Facts(brief.size, encoding = Preview.text(file.readBytes(), model.phoneLanguages()).encoding?.label ?: "UTF") } catch (_: IOException) { brief }
+            reads(file.name) && !isTable(file.name) -> try {
+                openBook(file).use { Facts(brief.size, title = it.title, author = it.author) }
+            } catch (_: IOException) { brief } catch (_: OutOfMemoryError) { brief }
+            Preview.isText(file.name) -> withContext(Dispatchers.IO) {
+                try { Facts(brief.size, encoding = Preview.text(Preview.bytes(file), model.phoneLanguages()).charset) } catch (_: IOException) { brief }
             }
-            Storage.isArchive(file.name) -> try { model.archiver.open(file, null).let { open -> Facts(brief.size, packed = open.entries.count { !it.isFolder }, locked = open.entries.any { it.encrypted }, encoding = open.encoding?.label) } }
+            Storage.isArchive(file.name) -> try { model.archiver.inspect(file, null) { open -> Facts(brief.size, packed = open.entries.count { !it.isFolder }, locked = open.entries.any { it.encrypted }, encoding = open.encoding?.charsetName) } }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: icu.samoilov.archiver.engine.PasswordNeeded) { Facts(brief.size, locked = true) }
                 catch (_: Exception) { brief }
@@ -310,15 +497,19 @@ class FileActions(private val app: Application, private val model: ArchiverModel
 
         private const val PLACES = 6
         const val FOUND = 500
+        // Continue below the page already sorted while the walk was paused.
+        internal fun appendMatches(sorted: List<File>, walked: List<File>) =
+            if (sorted.isEmpty()) walked else sorted + walked.subList(sorted.size, walked.size)
+
         /** Pause in the middle of a folder without losing the rest or walking it again. */
-        internal suspend fun pages(files: Sequence<File>, fits: (String) -> Boolean, show: suspend (List<File>, Boolean) -> Unit): List<File> {
+        internal suspend fun pages(files: Sequence<File>, fits: (File) -> Boolean, show: suspend (List<File>, Boolean) -> Unit): List<File> {
             val found = mutableListOf<File>()
             val walk = files.iterator()
             var shown = System.nanoTime()
             var count = 0
             while (walk.hasNext()) {
                 val file = walk.next()
-                if (fits(file.name)) found += file
+                if (fits(file)) found += file
                 if (found.size == count) continue
                 val pause = found.size % FOUND == 0 && walk.hasNext()
                 if (pause || System.nanoTime() - shown > 300_000_000) {
@@ -330,8 +521,8 @@ class FileActions(private val app: Application, private val model: ArchiverModel
             return found
         }
 
-        /** Hidden files are for the detailed list, and what this app has put aside is for nobody. */
-        fun visible(name: String, hidden: Boolean) = !name.startsWith(".") || hidden && !name.startsWith(".larchik-")
+        /** What this app has put aside is for nobody. */
+        fun visible(name: String, hidden: Boolean) = !name.startsWith(".") || hidden && !Disk.reserved(name)
 
         /** Part of a name, or all of it when there are stars in it: *.pdf, IMG_2026*. */
         fun matcher(wanted: String): (String) -> Boolean {

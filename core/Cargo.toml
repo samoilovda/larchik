@@ -14,6 +14,19 @@ bzip2 = "0.6"
 lzma-rust2 = { version = "0.27", features = ["std", "xz"] }
 ruzstd = "0.9"
 libc = "0.2"
+crc32fast = "1"
+md-5 = "0.11"
+memchr = "2"
+# For the safe, see docs/safe-format.md. Only the addon has them.
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"], optional = true }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"], optional = true }
+sha2 = { version = "0.11", default-features = false, features = ["zeroize"], optional = true }
+getrandom = { version = "0.4.4", optional = true }
+zeroize = { version = "1.9", optional = true }
+
+# With it the program is the engine of the addon "Safe": the safe- commands and nothing else.
+[features]
+safe = ["dep:argon2", "dep:chacha20poly1305", "dep:sha2", "dep:getrandom", "dep:zeroize"]
 
 [profile.release]
 opt-level = 3

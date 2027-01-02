@@ -1,0 +1,5 @@
+<resources>
+    <string name="provider_about">Files inside archives</string>
+    <string name="provider_locked">Files with a password are not shown here. Open the archive in Larchik.</string>
+    <string name="provider_damaged">The archive did not open.</string>
+</resources>

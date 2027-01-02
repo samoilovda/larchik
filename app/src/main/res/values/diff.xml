@@ -1,0 +1,25 @@
+<resources>
+    <string name="diff">What changed</string>
+    <string name="diff_tool">The words that differ in two documents, tables or texts</string>
+    <string name="diff_old">Before: %1$s</string>
+    <string name="diff_new">Now: %1$s</string>
+    <string name="diff_next">Next change</string>
+    <string name="diff_previous">Previous change</string>
+    <string name="diff_at">Change %1$d of %2$d</string>
+    <plurals name="diff_same">
+        <item quantity="one">%1$d line the same</item>
+        <item quantity="other">%1$d lines the same</item>
+    </plurals>
+    <string name="diff_gone">Removed</string>
+    <string name="diff_added">Added</string>
+    <string name="diff_changed">Changed</string>
+    <string name="diff_none">No differences in the text that was read</string>
+    <string name="diff_empty">No text to compare was found in %1$s</string>
+    <string name="diff_broken">Some letters of %1$s could not be read: a difference may be missed</string>
+    <string name="diff_pending">%1$s has corrections not yet accepted. The text is shown as if they were.</string>
+    <string name="diff_limits">Not compared: appearance, pictures and charts, automatic numbers of clauses, addresses of links.</string>
+    <string name="diff_limits_table">Not compared: formulas, notes to cells and how numbers look.</string>
+    <string name="diff_edge">Header or footer</string>
+    <string name="diff_note">Note</string>
+    <string name="diff_comment">Comment</string>
+</resources>

@@ -1,0 +1,27 @@
+<resources>
+    <string name="diff">Что изменилось</string>
+    <string name="diff_tool">Какие слова отличаются в двух документах, таблицах или текстах</string>
+    <string name="diff_old">Было: %1$s</string>
+    <string name="diff_new">Стало: %1$s</string>
+    <string name="diff_next">Следующее изменение</string>
+    <string name="diff_previous">Предыдущее изменение</string>
+    <string name="diff_at">Изменение %1$d из %2$d</string>
+    <plurals name="diff_same">
+        <item quantity="one">%1$d строка без изменений</item>
+        <item quantity="few">%1$d строки без изменений</item>
+        <item quantity="many">%1$d строк без изменений</item>
+        <item quantity="other">%1$d строки без изменений</item>
+    </plurals>
+    <string name="diff_gone">Убрано</string>
+    <string name="diff_added">Добавлено</string>
+    <string name="diff_changed">Изменено</string>
+    <string name="diff_none">В прочитанном тексте отличий нет</string>
+    <string name="diff_empty">В %1$s нет текста, который можно сравнить</string>
+    <string name="diff_broken">Часть букв в %1$s не прочиталась: отличие могло остаться незамеченным</string>
+    <string name="diff_pending">В %1$s есть непринятые правки. Текст показан так, будто они приняты.</string>
+    <string name="diff_limits">Не сравниваются: оформление, картинки и диаграммы, автоматические номера пунктов, адреса ссылок.</string>
+    <string name="diff_limits_table">Не сравниваются: формулы, примечания к ячейкам и вид чисел.</string>
+    <string name="diff_edge">Колонтитул</string>
+    <string name="diff_note">Сноска</string>
+    <string name="diff_comment">Примечание</string>
+</resources>

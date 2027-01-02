@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- The only permission, and the reason this is an app of its own: Larchik has no way to the network, and this has none to the files. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Larchik declares the same, so that it does not matter which of the two was installed first. -->
+    <permission android:name="icu.samoilov.archiver.permission.LINK" android:protectionLevel="signature" />
+    <application android:label="@string/app_name" android:description="@string/about" android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false" android:extractNativeLibs="true" tools:ignore="DataExtractionRules">
+        <!-- The number of the agreement with Larchik, see Addons.kt. -->
+        <meta-data android:name="icu.samoilov.archiver.addon" android:value="1" />
+        <!-- Only an app with the same key may bind to it, and every call is checked once more. -->
+        <service android:name=".LinkService" android:exported="true" android:permission="icu.samoilov.archiver.permission.LINK" />
+    </application>
+</manifest>

@@ -1,0 +1,28 @@
+<resources>
+    <string name="parcel">Parcel</string>
+    <string name="parcel_menu">Make a parcel</string>
+    <string name="parcel_name">Parcel</string>
+    <string name="parcel_instead">Make a parcel instead</string>
+    <string name="parcel_photos">Photos</string>
+    <string name="parcel_only_photos">The place and other details are removed from photos only. Other files go as they are.</string>
+    <string name="parcel_mark">Text across the photos</string>
+    <string name="parcel_mark_text">For example: “Copy for the bank, 2027-01-01”</string>
+    <string name="parcel_shape">What comes out</string>
+    <string name="parcel_separate">Separate files</string>
+    <string name="parcel_password">With a password</string>
+    <string name="parcel_password_text">Send the password another way, not along with the file.</string>
+    <string name="parcel_limit">No more than, all together</string>
+    <string name="parcel_piece">Cut into pieces</string>
+    <string name="parcel_any">As it comes</string>
+    <string name="parcel_limit_text">Photos are made smaller to fit.</string>
+    <string name="parcel_piece_text">All the pieces are needed to unpack it.</string>
+    <string name="parcel_sums">Add checksums (.sha256)</string>
+    <string name="parcel_big">It does not fit: the smallest it gets is %1$s. Choose a bigger size, or an archive in pieces.</string>
+    <string name="parcel_files">A parcel is made of files. Compress a folder first.</string>
+    <string name="recipes">Recipes</string>
+    <string name="recipe_keep">Keep as a recipe</string>
+    <string name="recipe_text">The recipe appears in the menu of selected files and on the icon of Larchik. The password is not kept.</string>
+    <string name="recipe_drop">Delete the recipe “%1$s”</string>
+    <string name="recipe_drop_sure">Delete the recipe “%1$s”?</string>
+    <string name="parcel_whole">One file</string>
+</resources>

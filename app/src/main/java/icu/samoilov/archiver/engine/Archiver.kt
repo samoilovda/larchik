@@ -1,6 +1,7 @@
 package icu.samoilov.archiver.engine
 
 import icu.samoilov.archiver.Disk.fill
+import icu.samoilov.archiver.Revision
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -15,7 +16,7 @@ import kotlinx.coroutines.withContext
 
 class PasswordNeeded(val wrong: Boolean) : Exception()
 /** @property onlyLinks nothing is wrong but the links: phone storage cannot hold them. */
-class ArchiveError(message: String, val onlyLinks: Boolean = false) : Exception(message) { internal var more = 0 }
+open class ArchiveError(message: String, val onlyLinks: Boolean = false) : Exception(message) { internal var more = 0 }
 /** The list alone would take more memory than Android gives an app. */
 class TooManyFiles : Exception()
 internal class SourceChanged(val file: File) : Exception(file.name)
@@ -35,6 +36,7 @@ data class Entry(
     val packed: Long? = null,
     val method: String? = null,
     val crc: String? = null,
+    val zipKey: String? = null,
 )
 
 data class Archive(
@@ -49,6 +51,8 @@ data class Archive(
     val core: Core,
     /** Stored names to try encodings on, see [NameDetector.isRaw]. */
     val samples: List<String> = emptyList(),
+    val zipVersion: String? = null,
+    val safe: SafeState? = null,
 ) {
     /** The files among [paths] and in the folders among them, or all when it is empty. */
     fun files(paths: Collection<String>): List<Entry> {
@@ -61,7 +65,7 @@ data class Archive(
         val selected = paths.toHashSet()
         return entries.all { it.path.within(selected) }
     }
-    enum class Core { Rust, SevenZip }
+    enum class Core { Rust, SevenZip, Safe }
 }
 
 /** Is it one of [picked], or somewhere inside one? Goes by the folders above it: there may be thousands of picked ones. */
@@ -79,7 +83,8 @@ fun String.within(picked: Set<String>): Boolean {
  * @param programs the folder Android put the two programs in
  * @param languages of the phone, the likeliest first
  */
-class Archiver(programs: File, cache: File, languages: () -> List<String>) {
+class Archiver(programs: File, cache: File, safe: () -> File? = { null }, languages: () -> List<String>) {
+    val safe = SafeCore(cache, safe)
     private val rust = RustCore(Program(File(programs, "libcore.so"), cache), languages)
     private val sevenZip = SevenZip(Program(File(programs, "lib7zz.so"), cache), cache, languages)
 
@@ -88,13 +93,14 @@ class Archiver(programs: File, cache: File, languages: () -> List<String>) {
 
     /** A compressed tar read by 7zz needs a copy. Never carry it into the next search. */
     internal suspend fun <T> inspect(file: File, password: String?, read: suspend (Archive) -> T): T = inspecting.withLock {
-        try { read(open(file, password)) }
-        finally { withContext(NonCancellable + Dispatchers.IO) { tar.deleteRecursively() } }
+        val dir = tar.resolve("search")
+        try { read(withContext(Dispatchers.IO) { if (SafeCore.owns(file)) safe.open(file, password) else rust.open(file, password, null) ?: sevenZip.read(file, password, null, dir) }) }
+        finally { withContext(NonCancellable + Dispatchers.IO) { dir.sweep(); tar.delete() } }
     }
 
     /** @param encoding what the user picked, or null to detect it. */
     suspend fun open(source: File, password: String?, encoding: NameEncoding? = null): Archive =
-        withContext(Dispatchers.IO) { rust.open(source, password, encoding) ?: sevenZip.open(source, password, encoding) }
+        withContext(Dispatchers.IO) { if (SafeCore.owns(source)) safe.open(source, password) else rust.open(source, password, encoding) ?: sevenZip.open(source, password, encoding) }
 
     /**
      * Extracts [paths] with all that is inside them, or everything when it is empty, into [target].
@@ -105,6 +111,7 @@ class Archiver(programs: File, cache: File, languages: () -> List<String>) {
             when (archive.core) {
                 Archive.Core.Rust -> rust.extract(archive, target, paths, flat, progress)
                 Archive.Core.SevenZip -> sevenZip.extract(archive, target, paths, progress)
+                Archive.Core.Safe -> safe.extract(archive, target, paths, flat, progress)
             }
         }
 
@@ -114,6 +121,7 @@ class Archiver(programs: File, cache: File, languages: () -> List<String>) {
             when (archive.core) {
                 Archive.Core.Rust -> rust.test(archive, progress)
                 Archive.Core.SevenZip -> sevenZip.test(archive, progress)
+                Archive.Core.Safe -> safe.verify(archive.file, checkNotNull(archive.safe), progress).problems
             }
         }
 
@@ -124,6 +132,15 @@ class Archiver(programs: File, cache: File, languages: () -> List<String>) {
         fun starts(vararg mark: Int) = head.size >= mark.size && mark.indices.all { head[it].toInt() and 0xFF == mark[it] }
         return archive.core == Archive.Core.Rust && (starts(0x1F, 0x8B) || starts(0x42, 0x5A, 0x68) || starts(0xFD, 0x37, 0x7A, 0x58, 0x5A))
     }
+
+    suspend fun grep(query: String, files: List<File>, limit: Int, onLine: (Grep.Line) -> Unit) = rust.grep(query, files, limit, onLine)
+    suspend fun log(file: File, old: File?, progress: (Int) -> Unit) = rust.log(file, old, progress)
+
+    suspend fun protect(target: File, files: List<File>, percent: Int, progress: (Int) -> Unit) = rust.protect(target, files, percent, progress)
+    suspend fun mending(file: File, into: File?, progress: (Int) -> Unit) = rust.mending(file, into, progress)
+    suspend fun carve(file: File, into: File, progress: (Int) -> Unit) = rust.carve(file, into, progress)
+
+    suspend fun revise(revision: Revision, target: File, progress: (Step) -> Unit) = rust.revise(revision, target, progress)
 
     /**
      * @param level 0 only stores, 1 to 9 compress

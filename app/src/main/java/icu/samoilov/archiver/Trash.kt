@@ -1,7 +1,10 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.Disk.fill
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 /**
  * What people delete waits here for a month. Every storage has a trash of its own, so that
@@ -16,6 +19,7 @@ object Trash {
 
     /** @property from where it was, from the top of its storage: a card may come back under another name */
     class Thrown(val item: File, val storage: File, val from: String, val time: Long) {
+        internal val directory = item.isDirectory
         internal val entry: File get() = item.parentFile!!.parentFile!!
         fun daysLeft(now: Long): Int = (DAYS - (now - time) / DAY).toInt().coerceIn(0, DAYS)
     }
@@ -44,23 +48,59 @@ object Trash {
         }
     }
 
+    private fun entries(storage: File): List<File> {
+        val trash = storage.resolve(FOLDER)
+        return if (Files.isDirectory(trash.toPath(), NOFOLLOW_LINKS)) trash.listFiles()?.asList().orEmpty() else emptyList()
+    }
+
+    private fun safe(path: String) = path.split('/').none { it.isEmpty() || it == ".." || it == "." || it.any(Char::isISOControl) || Disk.reserved(it) }
+
+    private fun note(entry: File, item: File): String? {
+        val file = entry.resolve("from")
+        if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) return null
+        // A note holds one relative path, even if somebody left a large file here.
+        val bytes = ByteArray(4097)
+        val size = try { Files.newInputStream(file.toPath(), NOFOLLOW_LINKS).use { it.fill(bytes) } } catch (_: IOException) { return null }
+        if (size == bytes.size) return null
+        val path = try { bytes.decodeToString(0, size, true) } catch (_: java.nio.charset.CharacterCodingException) { return null }
+        return path.takeIf { safe(it) && it.substringAfterLast('/') == item.name }
+    }
+
+    private fun read(storage: File, entry: File, cleaning: Boolean): Thrown? {
+        val time = entry.name.substringBefore('-').toLongOrNull() ?: return null
+        val holder = entry.resolve("item")
+        if (!Files.isDirectory(entry.toPath(), NOFOLLOW_LINKS) || !Files.isDirectory(holder.toPath(), NOFOLLOW_LINKS)) return null
+        val item = holder.listFiles()?.singleOrNull() ?: return null
+        val from = note(entry, item)
+        // A damaged note still allows a manual rescue, never automatic deletion.
+        if (cleaning) {
+            val number = entry.name.substringAfter('-').toIntOrNull() ?: return null
+            if (from == null || Files.isSymbolicLink(item.toPath()) || number < 0 || entry.name != "$time-$number" || entry.list()?.size != 2) return null
+        }
+        return Thrown(item, storage, from ?: item.name, time)
+    }
+
     /** The last thrown away come first. */
-    fun list(storage: File): List<Thrown> = storage.resolve(FOLDER).listFiles().orEmpty().mapNotNull { entry ->
-        val time = entry.name.substringBefore('-').toLongOrNull() ?: return@mapNotNull null
-        val item = entry.resolve("item").listFiles()?.singleOrNull() ?: return@mapNotNull null
-        val from = try { entry.resolve("from").readText() } catch (_: IOException) { "" }
-        // The note may be damaged, or written by somebody else: it must not lead out of the storage.
-        val safe = from.takeIf { it.isNotEmpty() && !it.startsWith('/') && it.split('/').none { part -> part.isEmpty() || part == ".." || part == "." } } ?: item.name
-        Thrown(item, storage, safe, time)
-    }.sortedByDescending { it.time }
+    fun list(storage: File) = entries(storage).mapNotNull { read(storage, it, false) }.sortedByDescending { it.time }
 
     /** Back where it was, next to whatever has taken its name meanwhile. */
     fun restore(thrown: Thrown): File {
-        val home = thrown.storage.resolve(thrown.from).parentFile!!
-        if (!home.isDirectory && !home.mkdirs()) throw IOException("${home.name}: cannot be written")
-        val target = Disk.free(home, thrown.storage.resolve(thrown.from).name, thrown.item.isDirectory)
-        if (!thrown.item.renameTo(target)) throw IOException("${thrown.item.name}: cannot be put back")
-        Disk.erase(thrown.entry)
+        if (!safe(thrown.from)) throw IOException(thrown.item.name)
+        var home = thrown.storage
+        for (part in thrown.from.split('/').dropLast(1)) {
+            home = home.resolve(part)
+            if (Files.notExists(home.toPath(), NOFOLLOW_LINKS)) Files.createDirectory(home.toPath())
+            if (!Files.isDirectory(home.toPath(), NOFOLLOW_LINKS)) throw IOException(home.name)
+        }
+        val target = Disk.free(home, thrown.from.substringAfterLast('/'), thrown.item.isDirectory)
+        val trash = thrown.storage.resolve(FOLDER)
+        if (Disk.within(home, trash)) throw IOException(target.name)
+        Files.move(thrown.item.toPath(), target.toPath())
+        if (!Files.exists(target.toPath(), NOFOLLOW_LINKS) || Disk.within(home, trash)) throw IOException(target.name)
+        // A damaged entry may hold more than the note and the empty holder.
+        thrown.entry.resolve("from").delete()
+        thrown.item.parentFile!!.delete()
+        thrown.entry.delete()
         return target
     }
 
@@ -68,5 +108,11 @@ object Trash {
     fun erase(thrown: Thrown): Boolean = Disk.erase(thrown.entry)
 
     /** Removes what has waited its month. A date from the future, off a phone with a wrong clock, waits on. */
-    fun clean(storage: File, now: Long = System.currentTimeMillis()) = list(storage).filter { now - it.time > DAYS * DAY }.forEach(::erase)
+    fun clean(storage: File, now: Long = System.currentTimeMillis(), check: () -> Unit = {}) {
+        for (entry in entries(storage)) {
+            check()
+            val thrown = read(storage, entry, true) ?: continue
+            if (now - thrown.time > DAYS * DAY) erase(thrown)
+        }
+    }
 }

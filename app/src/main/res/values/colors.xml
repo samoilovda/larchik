@@ -1,1 +1,6 @@
-<resources><color name="icon_background">#B04524</color></resources>
+<resources><color name="icon_background">#B04524</color>
+    <color name="launcher_background">#F7F5F0</color>
+    <color name="mark_top">#DFC388</color>
+    <color name="mark_left">#B04524</color>
+    <color name="mark_right">#1F6E5C</color>
+</resources>

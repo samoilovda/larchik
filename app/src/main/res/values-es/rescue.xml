@@ -1,0 +1,33 @@
+<resources>
+    <string name="mend_protect">Proteger contra daños</string>
+    <string name="mend_about">Al lado aparecerá un archivo .par2. Si el archivo se daña en el envío o en la tarjeta de memoria, ayudará a recuperar lo perdido.</string>
+    <string name="mend_takes">Ocupará unos %1$s. Se podrá recuperar más o menos la misma cantidad.</string>
+    <string name="mend_do">Proteger</string>
+    <string name="mend_protecting">Preparando los datos de recuperación…</string>
+    <string name="mend_checking">Comprobando…</string>
+    <string name="mend_mending">Recuperando…</string>
+    <string name="mend_one_folder">Los archivos deben estar en una misma carpeta.</string>
+    <string name="mend_changed">El archivo ha cambiado mientras tanto: %1$s</string>
+    <string name="mend_protected">Listo: %1$s, %2$s</string>
+    <string name="mend_folder">Recuperado</string>
+    <string name="mend_not_all">No se pudo recuperar todo: faltan datos de recuperación.</string>
+    <string name="mend_open">Abrir la carpeta</string>
+    <string name="mend_mend">Recuperar</string>
+    <string name="mend_whole">Todo está intacto</string>
+    <string name="mend_can">Hay daños y se pueden reparar</string>
+    <string name="mend_cannot">Hay más daños de los que se pueden reparar</string>
+    <string name="mend_saved">Los archivos recuperados están en una carpeta nueva. Los dañados siguen en su sitio.</string>
+    <string name="mend_blocks">Bloques necesarios: %1$d, disponibles: %2$d</string>
+    <string name="mend_ok">Intacto</string>
+    <string name="mend_missing">El archivo no está</string>
+    <string name="mend_damaged">Bloques dañados: %1$d de %2$d</string>
+    <string name="mend_done">Recuperado y comprobado</string>
+    <string name="carve">Rescatar lo que queda</string>
+    <string name="carving">Buscando archivos intactos…</string>
+    <string name="carve_title">Lo que queda</string>
+    <string name="carve_folder">%1$s — rescatado</string>
+    <string name="carve_none">No se encontró nada conocido dentro</string>
+    <string name="carve_about">Los archivos se encontraron por su contenido, así que no todos tienen nombre. El original no se ha tocado. No todos los formatos se pueden comprobar del todo: abre lo importante y míralo.</string>
+    <string name="carve_left">Algo no se pudo sacar: %1$d</string>
+    <string name="carve_part">solo una parte</string>
+</resources>

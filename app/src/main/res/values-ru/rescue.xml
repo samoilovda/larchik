@@ -1,0 +1,33 @@
+<resources>
+    <string name="mend_protect">Защитить от повреждений</string>
+    <string name="mend_about">Рядом появится файл .par2. Если архив испортится при пересылке или на карте памяти, он поможет восстановить недостающее.</string>
+    <string name="mend_takes">Займёт около %1$s. Примерно столько испорченного можно будет вернуть.</string>
+    <string name="mend_do">Защитить</string>
+    <string name="mend_protecting">Готовлю данные для восстановления…</string>
+    <string name="mend_checking">Проверяю…</string>
+    <string name="mend_mending">Восстанавливаю…</string>
+    <string name="mend_one_folder">Файлы должны лежать в одной папке.</string>
+    <string name="mend_changed">Файл изменился во время работы: %1$s</string>
+    <string name="mend_protected">Готово: %1$s, %2$s</string>
+    <string name="mend_folder">Восстановлено</string>
+    <string name="mend_not_all">Восстановить удалось не всё: данных для восстановления не хватает.</string>
+    <string name="mend_open">Открыть папку</string>
+    <string name="mend_mend">Восстановить</string>
+    <string name="mend_whole">Всё цело</string>
+    <string name="mend_can">Есть повреждения, их можно исправить</string>
+    <string name="mend_cannot">Повреждений больше, чем можно исправить</string>
+    <string name="mend_saved">Восстановленные файлы лежат в новой папке. Испорченные остались на месте.</string>
+    <string name="mend_blocks">Нужно блоков: %1$d, в запасе: %2$d</string>
+    <string name="mend_ok">Цел</string>
+    <string name="mend_missing">Файла нет</string>
+    <string name="mend_damaged">Испорчено блоков: %1$d из %2$d</string>
+    <string name="mend_done">Восстановлен и проверен</string>
+    <string name="carve">Достать уцелевшее</string>
+    <string name="carving">Ищу уцелевшие файлы…</string>
+    <string name="carve_title">Уцелевшее</string>
+    <string name="carve_folder">%1$s — уцелевшее</string>
+    <string name="carve_none">Ничего знакомого внутри не нашлось</string>
+    <string name="carve_about">Файлы найдены по содержимому, поэтому имена есть не у всех. Исходный файл не тронут. Не каждый формат можно проверить до конца, открой важное и посмотри.</string>
+    <string name="carve_left">Кое-что достать не удалось: %1$d</string>
+    <string name="carve_part">сохранилась часть</string>
+</resources>

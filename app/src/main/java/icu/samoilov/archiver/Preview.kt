@@ -26,17 +26,21 @@ object Preview {
 
     private fun kind(name: String) = name.substringAfterLast('.', "").lowercase()
     fun isPicture(name: String) = kind(name) in pictures
-    fun isText(name: String) = kind(name) in texts || name.substringAfterLast('/').lowercase() in setOf("readme", "license", "changelog")
+    fun isTable(name: String) = kind(name) in setOf("csv", "tsv")
+    fun isSum(name: String) = kind(name) in setOf("sha256", "sha256sum") || name.substringAfterLast('/').equals("sha256sum.txt", true)
+    fun isText(name: String) = isSum(name) || kind(name) in texts || name.substringAfterLast('/').lowercase() in setOf("readme", "license", "changelog")
 
     fun hasColumns(name: String) = kind(name) in columns
 
     fun isPdf(name: String) = kind(name) == "pdf"
     /** Whether it is worth trying: what is inside may still turn out to be something else. */
-    fun shows(name: String) = isPicture(name) || isPdf(name) || isText(name)
+    fun shows(name: String) = playable(name) || readable(name) || isPicture(name) || isPdf(name) || isText(name)
 
     /** @return null for a file that only looks like a picture. */
-    fun picture(file: File): ImageBitmap? = try {
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+    fun picture(file: File): ImageBitmap? = picture(ImageDecoder.createSource(file))
+
+    internal fun picture(source: ImageDecoder.Source): ImageBitmap? = try {
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             // A photo of 200 megapixels is far more than the screen shows and the memory holds.
             var sample = 1
             while (maxOf(info.size.width, info.size.height) / sample > SIDE) sample *= 2
@@ -73,10 +77,22 @@ object Preview {
     }
 
     /** @property whole the text as it is. @property samples lines to try encodings on, none when the text says itself what it is in. @property old not in UTF-8 */
-    class Text(val whole: String, val encoding: NameEncoding?, val samples: List<String>, val old: Boolean) {
+    class Text(val whole: String, val encoding: NameEncoding?, val samples: List<String>, val old: Boolean, val charset: String = encoding?.charsetName ?: "UTF-8") {
         val lines: List<String> = whole.lines()
         /** For the screen. */
         val rows: List<String> = if (lines.none { it.length > LINE }) lines else lines.flatMap { if (it.length > LINE) it.chunked(LINE) else listOf(it) }
+        val offsets = IntArray(rows.size).also { starts ->
+            var at = 0
+            rows.forEachIndexed { i, row ->
+                starts[i] = at
+                at += row.length
+                if (whole.getOrNull(at) == '\r') at++
+                if (whole.getOrNull(at) == '\n') at++
+            }
+        }
+
+        fun rowAt(offset: Int) = offsets.binarySearch(offset).let { if (it >= 0) it else -it - 2 }
+
         /** Read in a wrong encoding it has holes, and saving it would lose what was there. */
         val broken = '\uFFFD' in whole
     }
@@ -98,11 +114,11 @@ object Preview {
         fun starts(vararg mark: Int) = bytes.size >= mark.size && mark.indices.all { bytes[it].toInt() and 0xFF == mark[it] }
         val declared = when {
             starts(0xEF, 0xBB, 0xBF) -> String(bytes, 3, bytes.size - 3)
-            starts(0xFF, 0xFE) -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
-            starts(0xFE, 0xFF) -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+            starts(0xFF, 0xFE) -> return Text(String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE), null, emptyList(), true, "UTF-16 LE")
+            starts(0xFE, 0xFF) -> return Text(String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE), null, emptyList(), true, "UTF-16 BE")
             else -> NameEncoding.Utf8.decode(bytes).takeIf { chosen == null }
         }
-        if (declared != null) return Text(declared, null, emptyList(), starts(0xFF, 0xFE) || starts(0xFE, 0xFF))
+        if (declared != null) return Text(declared, null, emptyList(), false)
         // To the detector a line is a name like any other.
         val raw = unframed(NameDetector.raw(bytes)).lines().map { it.trim() }.filter(NameDetector::isRaw)
         val encoding = chosen ?: NameDetector.detect(raw.take(400), languages) ?: NameEncoding.Utf8

@@ -32,6 +32,66 @@ class DiskTest {
         resolve("море").setLastModified(old)
     }
 
+    @Test fun aNameTakenWhileCopyingStopsTheMove() {
+        val dir = from.resolve("D").apply { mkdir() }
+        for (name in listOf("a", "b")) dir.resolve(name).writeText(name)
+        val before = tree(from)
+        val collision = part.resolve("0/D/b")
+        assertThrows(IOException::class.java) {
+            runBlocking { Disk.move(listOf(dir), to, part, atOnce = false) { if (it == 1L) collision.writeText("other") } }
+        }
+        assertEquals("other", collision.readText())
+        assertEquals(before, tree(from))
+        assertFalse(to.resolve("D").exists())
+    }
+
+    @Test fun allCopiesMustStillBeThereAtTheEnd() {
+        val dir = from.resolve("D").apply { mkdir() }
+        for (name in listOf("a", "b")) dir.resolve(name).writeText(name)
+        val before = tree(from)
+        assertThrows(IOException::class.java) {
+            runBlocking { Disk.move(listOf(dir), to, part, atOnce = false) { if (it == 2L) part.resolve("0/D/a").delete() } }
+        }
+        assertEquals(before, tree(from))
+    }
+
+    @Test fun replacingAnEmptyFolderDoesNotDeleteTheReplacement() = runBlocking<Unit> {
+        for (merge in listOf(true, false)) {
+            val dir = from.resolve("D$merge")
+            val empty = dir.resolve("empty").apply { mkdirs() }
+            dir.resolve("file").writeText("data")
+            if (merge) to.resolve(dir.name).resolve("empty").mkdirs()
+            val done = Disk.move(listOf(dir), to, part, merge = merge, atOnce = false) {
+                assertTrue(empty.renameTo(from.resolve("away" + dir.name)))
+                empty.writeText("stay")
+            }
+            assertTrue(done.left.isNotEmpty())
+            assertEquals("stay", empty.readText())
+            Disk.erase(part)
+        }
+    }
+
+    @Test fun restoreNeverMovesIntoTheEntryBeingCleaned() {
+        for (note in listOf(".larchik-trash/1-0/saved", ".LARCHIK-TRASH/1-0/saved", ".larchik-1.part/saved")) {
+            val original = from.resolve("saved").apply { writeText("keep") }
+            val thrown = Trash.put(original, from, 1)
+            thrown.entry.resolve("from").writeText(note)
+            val back = Trash.restore(Trash.list(from).single())
+            assertEquals(original, back)
+            assertEquals("keep", back.readText())
+        }
+    }
+
+    @Test fun restoreRechecksTheParentAfterListing() {
+        val file = from.resolve("dir/saved").apply { parentFile!!.mkdir(); writeText("keep") }
+        Trash.put(file, from)
+        val thrown = Trash.list(from).single()
+        assertTrue(file.parentFile!!.delete())
+        Files.createSymbolicLink(file.parentFile!!.toPath(), thrown.entry.toPath())
+        assertThrows(IOException::class.java) { Trash.restore(thrown) }
+        assertEquals("keep", thrown.item.readText())
+    }
+
     @Test fun movesAndCopies() = runBlocking<Unit> {
         for (atOnce in listOf(true, false)) {
             val album = album()
@@ -160,6 +220,69 @@ class DiskTest {
         assertEquals(5, tree(from).size)
     }
 
+    @Test fun privateDestinationsIncludeTheirChildrenAndAliases() {
+        val cache = temporary.newFolder("cache")
+        val files = temporary.newFolder("files")
+        val privateFolders = listOf(cache, files)
+        val opened = cache.resolve("opened").apply { mkdir() }
+        val alias = Files.createSymbolicLink(to.resolve("link").toPath(), opened.toPath()).toFile()
+        for (dir in listOf(cache, files, opened, alias, files.resolve("new"), to.resolve("../cache/opened"))) {
+            assertThrows(Disk.Reserved::class.java) { Disk.checkDestination(dir, privateFolders) }
+        }
+        Disk.checkDestination(to.resolve("cache"), privateFolders)
+        Disk.checkDestination(temporary.newFolder("files2"), privateFolders)
+    }
+
+    @Test fun mergingCannotMoveAnOriginalIntoTheCache() {
+        val cache = to.resolve("cache").apply { mkdir() }
+        val source = from.resolve("cache").apply { mkdir() }
+        val note = source.resolve("note").apply { writeText("keep") }
+        for (keep in listOf(true, false)) for (into in listOf(cache, to)) {
+            val item = if (into == cache) note else source
+            assertThrows(Disk.Reserved::class.java) {
+                runBlocking { Disk.bring(listOf(item), into, part, keep, !keep, true, {}, listOf(cache)) }
+            }
+            assertEquals("keep", note.readText())
+            assertTrue(cache.list()!!.isEmpty())
+        }
+        runBlocking { Disk.bring(listOf(note), cache, part, true, false, false, {}) }
+        assertEquals("keep", cache.resolve("note").readText())
+    }
+
+    @Test fun reservedDestinationsStayEmpty() {
+        val file = from.resolve("note").apply { writeText("keep") }
+        for (name in listOf(Trash.FOLDER, ".LARCHIK-TRASH", ".Larchik-123.part")) {
+            val into = to.resolve("$name/1-0/item/sub").apply { mkdirs() }
+            val inside = into.resolve("other").apply { writeText("stay") }
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { Disk.copy(listOf(file), into, part) } }
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { Disk.move(listOf(file), into, part) } }
+            assertThrows(IllegalArgumentException::class.java) { Disk.rename(inside, "new") }
+            assertEquals("keep", file.readText())
+            assertEquals(listOf("other"), into.list()!!.toList())
+        }
+    }
+
+    @Test fun aLinkDoesNotMakeTheTrashAnOrdinaryDestination() {
+        val dir = to.resolve("${Trash.FOLDER}/1-0/item").apply { mkdirs() }
+        val alias = Files.createSymbolicLink(to.resolve("link").toPath(), dir.toPath()).toFile()
+        val file = from.resolve("note").apply { writeText("keep") }
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { Disk.move(listOf(file), alias, part) } }
+        assertEquals("keep", file.readText())
+        assertTrue(dir.list()!!.isEmpty())
+    }
+
+    @Test fun reservedNamesCannotBeCreatedByRenameOrMerge() {
+        val dir = from.resolve("trash").apply { mkdir() }
+        for (name in listOf(Trash.FOLDER, ".LARCHIK-123.part")) {
+            assertFalse(Disk.allowed(name))
+            assertThrows(IllegalArgumentException::class.java) { Disk.rename(dir, name) }
+            val file = dir.resolve("$name/note").apply { parentFile!!.mkdir(); writeText("keep") }
+            to.resolve("trash/$name").mkdirs()
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { Disk.move(listOf(dir), to, part, merge = true) } }
+            assertEquals("keep", file.readText())
+        }
+    }
+
     @Test fun renames() {
         val file = from.resolve("note.txt").apply { writeText("1") }
         assertTrue(Disk.rename(file, "Note.txt")); assertEquals(listOf("Note.txt"), from.list()!!.toList())
@@ -196,11 +319,46 @@ class DiskTest {
         assertEquals(before, tree(from).filterKeys { it.startsWith("Фото") }); assertEquals(emptyList<Any>(), Trash.list(from))
     }
 
+    @Test fun aNoteWithADotOrASpaceAtTheEndStillLeadsHome() {
+        for (name in listOf("dir. ", "dir.")) {
+            val file = from.resolve("$name/a").apply { parentFile!!.mkdir(); writeText("a") }
+            Trash.put(file, from)
+            assertEquals(file, Trash.restore(Trash.list(from).single()))
+        }
+    }
+
     @Test fun putsBackIntoAFolderThatIsGone() {
         val album = album()
         Trash.put(album.resolve("море/1.txt"), from)
         Disk.erase(album)
         assertEquals("один", Trash.restore(Trash.list(from).single()).readText()); assertTrue(from.resolve("Фото/море/1.txt").exists())
+    }
+
+    @Test fun automaticCleanupNeedsAnIntactEntry() {
+        val trash = from.resolve(Trash.FOLDER)
+        fun entry(id: String, note: String?): File {
+            val dir = trash.resolve(id)
+            dir.resolve("item").mkdirs()
+            dir.resolve("item/doc").writeText("keep")
+            if (note != null) dir.resolve("from").writeText(note)
+            return dir
+        }
+        entry("2025", null)
+        entry("1-0", null)
+        entry("2-0", "")
+        entry("3-0", "../doc")
+        entry("4-0", "dir/other")
+        entry("5-0", ".LARCHIK-trash/doc")
+        entry("6-0", "dir\bad/doc")
+        entry("7-x", "doc")
+        entry("8-0", "doc").resolve("extra").writeText("mine")
+        val note = from.resolve("note").apply { writeText("doc") }
+        Files.createSymbolicLink(entry("9-0", null).resolve("from").toPath(), note.toPath())
+        entry("10-0", null).resolve("from").writeBytes(byteArrayOf(-1, 47) + "doc".toByteArray())
+        entry("11-0", "folder//doc")
+        val before = tree(trash)
+        Trash.clean(from, 100 * day)
+        assertEquals(before, tree(trash))
     }
 
     @Test fun waitsAMonth() {
@@ -218,5 +376,11 @@ class DiskTest {
         }
         assertThrows(IllegalArgumentException::class.java) { Trash.put(from, from) }
         assertThrows(IllegalArgumentException::class.java) { Trash.put(from.resolve(Trash.FOLDER), from) }
+    }
+
+    @Test fun unfinishedWorkIsHiddenAndKnown() {
+        val name = temporaryName()
+        assertTrue(name, Regex("""\.larchik-[0-9a-f-]{36}\.part""").matches(name))
+        assertTrue(Disk.reserved(name))
     }
 }

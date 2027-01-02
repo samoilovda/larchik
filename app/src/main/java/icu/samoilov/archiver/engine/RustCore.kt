@@ -3,6 +3,10 @@ package icu.samoilov.archiver.engine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import icu.samoilov.archiver.Storage
+import icu.samoilov.archiver.Revision
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.nio.file.Files
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -14,8 +18,13 @@ class RustCore(private val program: Program, private val languages: () -> List<S
     /** @return null when the file is not for this core, or is too damaged for it. */
     suspend fun open(source: File, password: String?, encoding: NameEncoding?): Archive? {
         val stored = mutableListOf<Stored>()
+        var version: String? = null
         val result = run(listOf("list", source.path), password) { fields ->
-            if (fields[0] == "E") stored += Stored(fields)
+            when (fields[0]) {
+                "V" -> version = fields[1]
+                "E" -> stored += Stored(fields)
+                "K" -> stored.last().zipKey = fields[1]
+            }
             if (stored.size > MOST) throw TooManyFiles()
         }
         when (result.code) {
@@ -28,7 +37,7 @@ class RustCore(private val program: Program, private val languages: () -> List<S
             // A lone backslash is no letter, and any encoding reads it the same.
             val choice = open.any { name -> name.any { it.code >= RAW_LETTERS } }
             val names = if (choice) encoding ?: NameDetector.detect(open, languages()) else null
-            Archive(source, stored.map { it.entry(names) }, names, password, damaged = result.code == PARTLY, Archive.Core.Rust, NameDetector.samples(open))
+            Archive(source, stored.map { it.entry(names) }, names, password, damaged = result.code == PARTLY, Archive.Core.Rust, NameDetector.samples(open), version)
         }
     }
 
@@ -67,6 +76,46 @@ class RustCore(private val program: Program, private val languages: () -> List<S
         }
     }
 
+    suspend fun revise(revision: Revision, target: File, progress: (Step) -> Unit) = withContext(Dispatchers.IO) {
+        revision.reason?.let { throw Revision.Refused(it) }
+        val version = revision.archive.zipVersion ?: throw Revision.Refused(Revision.Reason.Format)
+        val lines = mutableListOf("version\t$version")
+        val names = mutableListOf<String>()
+        for (row in revision.rows) {
+            currentCoroutineContext().ensureActive()
+            lines += when (row.state) {
+                Revision.State.Removed -> continue
+                Revision.State.Same -> "keep\t${row.entry.index}\t${checkNotNull(row.entry.zipKey)}"
+                else -> "add\t${escape(row.checkedSource().path)}\t${escape(row.entry.path)}"
+            }
+            names += row.entry.path
+        }
+        var bad: String? = null
+        val problems = mutableListOf<String>()
+        // A killed process cannot clean up its own work.
+        val part = Files.createTempDirectory(target.absoluteFile.parentFile!!.toPath(), ".larchik-").toFile()
+        val copy = part.resolve("copy.zip")
+        try {
+            val result = run(listOf("revise", revision.archive.file.absolutePath, copy.path), null, lines) { fields ->
+                when (fields[0]) {
+                    "P" -> progress(step(fields))
+                    "B" -> bad = names.getOrNull(fields[1].toInt())
+                    "X" -> problems += fields[1]
+                }
+            }
+            // The core first sees the files after we have sent the whole list.
+            for (row in revision.rows) {
+                ensureActive()
+                if (row.source != null) row.checkedSource()
+            }
+            Revision.Reason.entries.find { it.code == result.code }?.let { throw Revision.Refused(it, bad) }
+            if (result.code != DONE) throw error(result, problems, false)
+            currentCoroutineContext().ensureActive()
+            Files.move(copy.toPath(), target.toPath())
+            Unit
+        } finally { part.sweep() }
+    }
+
     suspend fun create(target: File, sources: List<File>, level: Int, password: String?, piece: Long = 0, progress: (Step) -> Unit) {
         val problems = mutableListOf<String>()
         var done = false
@@ -79,6 +128,55 @@ class RustCore(private val program: Program, private val languages: () -> List<S
         } finally {
             if (!done) target.delete()
         }
+    }
+
+    /** Looks for [query] in [files], in documents and in archives. Passwords are not asked for. */
+    suspend fun grep(query: String, files: List<File>, limit: Int, onLine: (Grep.Line) -> Unit) {
+        val names = HashMap<String, String>()
+        val result = run(listOf("grep", "$limit"), query, files.map { escape(it.path) }) { fields ->
+            Grep.line(fields) { raw -> names.getOrPut(raw) { if (NameDetector.isRaw(raw)) NameDetector.detect(listOf(raw), languages())?.decode(NameDetector.bytes(raw)) ?: raw else raw } }?.let(onLine)
+        }
+        if (result.code != DONE && result.code != PARTLY) throw error(result, emptyList(), false)
+    }
+
+    /** @return null when [file] is no text */
+    suspend fun log(file: File, old: File?, progress: (Int) -> Unit): LogSummary? {
+        val reader = LogSummary.Reader()
+        val result = run(listOfNotNull("logs", file.path, old?.path), null) { fields -> if (fields[0] == "P") progress(fields[1].toInt()) else reader.add(fields) }
+        return when (result.code) { DONE -> reader.done(); UNKNOWN -> null; else -> throw error(result, emptyList(), false) }
+    }
+
+    suspend fun protect(target: File, files: List<File>, percent: Int, progress: (Int) -> Unit) {
+        val problems = mutableListOf<String>()
+        // This one has no line for a password.
+        val result = program.run(listOf("protect", target.path, "$percent"), files.joinToString("\n", postfix = "\n") { escape(it.path) }) { line, _ ->
+            val fields = line.split('\t').map(::unescape)
+            if (fields[0] == "P") progress(fields[1].toInt()) else if (fields[0] == "X") problems += fields[1]
+        }
+        if (result.code != DONE) throw error(result, problems, false)
+    }
+
+    /** @param into where to write what can be mended, or null only to look */
+    suspend fun mending(file: File, into: File?, progress: (Int) -> Unit): Mending.State {
+        val reader = Mending.Reader()
+        val result = run(if (into == null) listOf("inspect", file.path) else listOf("repair", file.path, into.path), null) { fields -> if (fields[0] == "P") progress(fields[1].toInt()) else reader.add(fields) }
+        val state = reader.done()
+        if (result.code != DONE && result.code != PARTLY) throw error(result, state.problems, false)
+        return state
+    }
+
+    suspend fun carve(file: File, into: File, progress: (Int) -> Unit): Pair<List<Mending.Piece>, List<String>> {
+        val found = mutableListOf<Mending.Piece>()
+        val problems = mutableListOf<String>()
+        val result = run(listOf("carve", file.path, into.path), null) { fields ->
+            when (fields[0]) {
+                "P" -> progress(fields[1].toInt())
+                "X" -> problems += fields[1]
+                "C" -> found += Mending.piece(fields) { raw -> if (NameDetector.isRaw(raw)) NameDetector.detect(listOf(raw), languages())?.decode(NameDetector.bytes(raw)) ?: raw else raw }
+            }
+        }
+        if (result.code != DONE && result.code != PARTLY) throw error(result, problems, false)
+        return found to problems
     }
 
     private fun error(result: Program.Exit, problems: List<String>, onlyLinks: Boolean): ArchiveError {
@@ -94,7 +192,7 @@ class RustCore(private val program: Program, private val languages: () -> List<S
         }
 
     /** An entry as the archive holds it, before anyone knows what its name says. */
-    private class Stored(fields: List<String>) {
+    internal class Stored(fields: List<String>) {
         private val index = fields[1].toInt()
         private val folder = fields[2] == "d"
         private val size = if (fields[2] == "f") fields[3].toLongOrNull() else null
@@ -106,13 +204,14 @@ class RustCore(private val program: Program, private val languages: () -> List<S
         private val method = fields[8].ifEmpty { null }?.intern()
         val raw = fields[9] == "r"
         val name = fields[10]
+        var zipKey: String? = null
 
         fun entry(names: NameEncoding?): Entry {
             val text = if (raw && NameDetector.isRaw(name)) (names ?: NameEncoding.Utf8).decode(NameDetector.bytes(name)) ?: name else name
             // Some Windows programs write backslashes. Phone storage takes none in a name, so nothing is lost.
             val path = text.replace('\\', '/').split('/').filter { it.isNotEmpty() && it != "." }.joinToString("/")
             val modified = time?.takeIf { it > 0 }?.let { DATE.format(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault())) }?.takeIf { it != NO_DATE }
-            return Entry(path, folder, size, modified, encrypted, index, packed, method, crc)
+            return Entry(path, folder, size, modified, encrypted, index, packed, method, crc, zipKey)
         }
     }
 
@@ -120,13 +219,14 @@ class RustCore(private val program: Program, private val languages: () -> List<S
         private const val DONE = 0
         private const val PARTLY = 1
         private const val PASSWORD = 2
+        private const val UNKNOWN = 3
         const val MOST = 300_000
         private const val RAW_LETTERS = 0x2880
         /** What ZIP holds when there is no date. */
         private const val NO_DATE = "1980-01-01 00:00"
         private val DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
-        private fun step(fields: List<String>, size: Long? = null) = Step(fields[1].toInt(), fields[2].toLong(), fields[3].toLongOrNull() ?: size)
+        internal fun step(fields: List<String>, size: Long? = null) = Step(fields[1].toInt(), fields[2].toLong(), fields[3].toLongOrNull() ?: size)
 
         internal fun escape(text: String) = text.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
 
