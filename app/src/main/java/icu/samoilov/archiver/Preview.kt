@@ -10,13 +10,15 @@ import java.io.RandomAccessFile
 
 /** What the app shows itself, so that nothing from an archive has to go to another app. */
 object Preview {
-    private const val SIDE = 2400
+    const val SIDE = 2400
     /** Of longer texts the beginning or the end is shown. */
     const val TEXT = 2L shl 20
     /** Longer lines are shown in several: one of a megabyte would stop the screen. */
     private const val LINE = 2000
 
     private val pictures = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
+    /** Drawn by [icu.samoilov.archiver.engine.Docs]: Android itself does not read them. */
+    private val drawings = setOf("svg", "svgz")
     private val texts = setOf("txt", "md", "log", "csv", "tsv", "json", "xml", "ini", "cfg", "conf", "nfo", "diz", "srt", "yml", "yaml", "lrc", "cue", "m3u", "m3u8",
         "css", "js", "py", "kt", "kts", "java", "c", "h", "cpp", "hpp", "cs", "go", "rs", "rb", "php", "sh", "bat", "cmd", "ps1", "sql", "toml", "properties", "gradle", "diff", "patch", "vtt", "ass")
 
@@ -25,7 +27,11 @@ object Preview {
         "css", "js", "py", "kt", "kts", "java", "c", "h", "cpp", "hpp", "cs", "go", "rs", "rb", "php", "sh", "bat", "cmd", "ps1", "sql", "toml", "properties", "gradle", "diff", "patch")
 
     private fun kind(name: String) = name.substringAfterLast('.', "").lowercase()
+    /** One that Android decodes: it can be painted over, printed and made into a PDF. */
     fun isPicture(name: String) = kind(name) in pictures
+    fun isDrawing(name: String) = kind(name) in drawings
+    /** Everything the viewer of pictures opens. */
+    fun isViewable(name: String) = isPicture(name) || isDrawing(name)
     fun isTable(name: String) = kind(name) in setOf("csv", "tsv")
     fun isSum(name: String) = kind(name) in setOf("sha256", "sha256sum") || name.substringAfterLast('/').equals("sha256sum.txt", true)
     fun isText(name: String) = isSum(name) || kind(name) in texts || name.substringAfterLast('/').lowercase() in setOf("readme", "license", "changelog")
@@ -34,7 +40,7 @@ object Preview {
 
     fun isPdf(name: String) = kind(name) == "pdf"
     /** Whether it is worth trying: what is inside may still turn out to be something else. */
-    fun shows(name: String) = playable(name) || readable(name) || isPicture(name) || isPdf(name) || isText(name)
+    fun shows(name: String) = playable(name) || readable(name) || isViewable(name) || isPdf(name) || isText(name)
 
     /** @return null for a file that only looks like a picture. */
     fun picture(file: File): ImageBitmap? = picture(ImageDecoder.createSource(file))

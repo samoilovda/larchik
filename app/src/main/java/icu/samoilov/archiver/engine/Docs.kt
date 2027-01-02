@@ -47,6 +47,10 @@ class Docs(private val program: Program) {
         return headings
     }
 
+    /** A PNG whose longer side is [side] pixels. The program reads nothing the drawing points to. */
+    suspend fun svg(source: File, target: File, side: Int) =
+        write(listOf("svg", source.absolutePath), target, emptyList<Unit>(), {}, listOf(side.toString())) { "" }
+
     suspend fun build(target: File, pages: List<Pick>, progress: (Step) -> Unit = {}) =
         write(listOf("build"), target, pages, progress) { "${RustCore.escape(it.source.absolutePath)}\t${it.page}\t${it.turn}" }
 
@@ -55,14 +59,14 @@ class Docs(private val program: Program) {
             "${it.page}\t${it.x}\t${it.y}\t${it.width}\t${it.height}\t${RustCore.escape(it.file.absolutePath)}"
         }
 
-    private suspend fun <T> write(args: List<String>, target: File, items: List<T>, progress: (Step) -> Unit, line: (T) -> String) {
+    private suspend fun <T> write(args: List<String>, target: File, items: List<T>, progress: (Step) -> Unit, after: List<String> = emptyList(), line: (T) -> String) {
         var fresh = false
         try {
             withContext(Dispatchers.IO) {
                 fresh = Files.notExists(target.toPath(), LinkOption.NOFOLLOW_LINKS)
                 if (!fresh) throw ArchiveError(target.name)
                 val input = items.joinToString("\n") { ensureActive(); line(it) }
-                run(args + target.absolutePath, input) { f ->
+                run(args + target.absolutePath + after, input) { f ->
                     if (f[0] == "P") progress(Step(f[1].toInt(), f[2].toLong(), f[3].toLong()))
                 }
             }

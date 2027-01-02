@@ -1,4 +1,5 @@
 //! larchik-docs info FILE         -> I count signed form outline attachments, then E width height rotation per page
+//! larchik-docs svg FILE TARGET SIDE -> a PNG whose longer side is SIDE
 //! larchik-docs outline FILE      -> O depth page down title, page 0 when it leads nowhere
 //! larchik-docs build TARGET      <- source page turn
 //! larchik-docs stamp FILE TARGET <- page x y width height file
@@ -16,6 +17,7 @@ mod limit;
 mod outline;
 mod pages;
 mod stamp;
+mod svg;
 mod uri;
 
 use lopdf::Document;
@@ -122,6 +124,10 @@ fn run() -> Result<()> {
     limit::memory()?;
     let args: Vec<_> = std::env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
+    // It has its own deadline: there are no steps to count.
+    if let ["svg", source, target, side] = args[..] {
+        return svg::draw(source, target, side);
+    }
     std::thread::Builder::new().spawn(watch)?;
     if let ["info", path] = args[..] {
         return pages::info(path);

@@ -130,4 +130,39 @@ class DocsTest {
             } else assertArrayEquals(rows, decoded)
         }
     }
+
+    private fun drawing(name: String, body: String, size: String = """width="40" height="20"""") =
+        folder.root.resolve(name).apply { writeText("""<svg xmlns="http://www.w3.org/2000/svg" $size>$body</svg>""") }
+
+    @Test fun svgAndSvgzBecomePictures() = runBlocking<Unit> {
+        val plain = drawing("Рисунок 1.svg", """<rect width="40" height="20" fill="red"/>""")
+        val packed = folder.root.resolve("a.SVGZ")
+        java.util.zip.GZIPOutputStream(packed.outputStream()).use { it.write(plain.readBytes()) }
+        for (source in listOf(plain, packed)) {
+            assertTrue(Preview.isDrawing(source.name) && Preview.isViewable(source.name) && !Preview.isPicture(source.name) && Preview.shows(source.name))
+            val target = folder.root.resolve(source.name + ".png")
+            docs.svg(source, target, 200)
+            val picture = ImageIO.read(target)
+            assertEquals(200 to 100, picture.width to picture.height)
+            assertEquals(0xFFFF0000.toInt(), picture.getRGB(100, 50))
+        }
+    }
+
+    @Test fun damagedSvgLeavesNothing() {
+        val target = folder.root.resolve("no.png")
+        val error = assertThrows(ArchiveError::class.java) { runBlocking { docs.svg(drawing("bad.svg", "<rect"), target, 100) } }
+        assertEquals("The SVG is damaged or unsupported.", error.message)
+        assertFalse(target.exists())
+    }
+
+    @Test fun cancelStopsDrawing() = runBlocking<Unit> {
+        // Every filter of this size takes seconds.
+        val slow = drawing("slow.svg", """<filter id="f" x="0" y="0" width="1" height="1"><feTurbulence numOctaves="9" baseFrequency="1"/></filter>""" +
+            """<rect width="100" height="100" filter="url(#f)"/>""".repeat(200), """width="100" height="100"""")
+        val target = folder.root.resolve("slow.png")
+        val started = System.nanoTime()
+        assertNull(kotlinx.coroutines.withTimeoutOrNull(1000) { docs.svg(slow, target, 4096) })
+        assertTrue(System.nanoTime() - started < 10_000_000_000)
+        assertFalse(target.exists())
+    }
 }

@@ -10,7 +10,7 @@ import java.io.File
 private val spare = mapOf("application/pdf" to "pdf", "text/plain" to "txt", "text/csv" to "csv", "text/comma-separated-values" to "csv",
     "text/tab-separated-values" to "tsv", "application/json" to "json", "audio/mpeg" to "mp3", "audio/mp4" to "m4a", "audio/ogg" to "ogg",
     "audio/opus" to "opus", "audio/flac" to "flac", "audio/x-wav" to "wav", "video/mp4" to "mp4", "video/quicktime" to "mov",
-    "video/x-matroska" to "mkv", "video/webm" to "webm", "image/jpeg" to "jpg", "image/png" to "png", "image/webp" to "webp")
+    "video/x-matroska" to "mkv", "video/webm" to "webm", "image/jpeg" to "jpg", "image/png" to "png", "image/webp" to "webp", "image/svg+xml" to "svg")
 
 /** Another app knows the type even when the name says nothing. An extension the app shows already is left alone. */
 internal fun viewName(name: String, mime: String?, known: (String) -> String? = { null }): String {
