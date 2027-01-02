@@ -201,7 +201,7 @@ internal class Browsing(private val app: Application, private val model: Archive
         weighing = model.viewModelScope.launch {
             val found = HashMap<File, Long>()
             val again = withContext(Dispatchers.IO) {
-                for ((file, row) in read.info) if (row.folder) found[file] = model.actions.brief(file).size
+                for ((file, row) in read.info) if (row.folder) found[file] = model.actions.weights.of(file, row.modified).size
                 read.sorted(by, found)
             }
             if (page !== read) return@launch

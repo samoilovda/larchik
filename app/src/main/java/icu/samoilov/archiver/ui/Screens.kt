@@ -468,7 +468,7 @@ internal fun ArchiveList(model: ArchiverModel, panel: Panel, rows: ArchiveRows, 
                         detailed -> facts(entry)
                         else -> entry.modified.orEmpty()
                     },
-                    size = if (bytes == null || entry.isFolder && !detailed && model.folders.order.by != ArchiverModel.By.Size) "" else if (detailed) exactSize(bytes) else size(context, bytes),
+                    size = if (bytes == null) "" else if (detailed) exactSize(bytes) else size(context, bytes),
                     change = display.states[entry.path], modifier = Modifier.row(list, model, entry.path), locked = entry.encrypted, detailed = detailed, picked = if (picking) panel.isPicked(entry.path) else null, onPick = { model.activate(panel); model.toggle(entry.path) }, onHold = { model.activate(panel); model.hold(entry.path, paths) },
                 ) { model.activate(panel); if (picking && !keys.mouse) model.toggle(entry.path) else model.showing.openEntry(entry, shown) }
             }

@@ -467,7 +467,7 @@ class FileActions(private val app: Application, private val model: ArchiverModel
                 val weights = HashMap<File, Long>()
                 if (order.by == ArchiverModel.By.Size) for ((file, row) in query.info) {
                     ensureActive()
-                    if (row.folder) weights[file] = brief(file).size
+                    if (row.folder) weights[file] = this@FileActions.weights.of(file, row.modified).size
                 }
                 FolderPage(query.found, query.info).sorted(order, weights).files
             }
@@ -477,20 +477,23 @@ class FileActions(private val app: Application, private val model: ArchiverModel
 
     // --- all there is to know
 
-    /** @property dimensions of a picture, @property files in a folder with all below, @property packed files in an archive */
+    /** @property dimensions of a picture, @property files in a folder with all below, @property packed files in an archive,
+     * @property whole false when something inside a folder could not be looked at, so there is more */
     class Facts(val size: Long, val files: Int? = null, val dimensions: String? = null, val encoding: String? = null, val packed: Int? = null, val locked: Boolean = false,
-        val title: String = "", val author: String = "")
+        val title: String = "", val author: String = "", val whole: Boolean = true)
+
+    internal val weights = Weights(count = ::brief)
 
     /** What the list shows at once, without waiting for a whole folder of photos to be opened. */
     suspend fun brief(file: File): Facts = withContext(Dispatchers.IO) {
         if (file.isDirectory) {
             var (size, count) = 0L to 0
-            val folders = ArrayDeque(listOf(file))
-            while (folders.isNotEmpty()) {
-                currentCoroutineContext().ensureActive()
-                folders.removeFirst().listFiles().orEmpty().forEach { ensureActive(); if (it.isDirectory) folders += it else { size += it.length(); count++ } }
+            var whole = true
+            walk(file, { whole = false }) { inner, info ->
+                if (!info.isDirectory) { size += info.size(); count++; true }
+                else inner == file || !inner.name.startsWith(".larchik-", true)
             }
-            Facts(size, count)
+            Facts(size, count, whole = whole)
         } else Facts(file.length(), dimensions = if (Preview.isPicture(file.name)) dimensions(file) else null)
     }
 

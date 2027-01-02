@@ -81,6 +81,7 @@ import icu.samoilov.archiver.Trash
 import icu.samoilov.archiver.install.appFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -345,13 +346,15 @@ private fun OneFile(model: ArchiverModel, panel: Panel, file: File, info: FileIn
             picture = if (thumbnail) ({ Thumbnail(file, modified, list) }) else null, click = click)
         return
     }
-    // Folders are added up only while they are in sight.
-    val facts by key(info, detailed) { produceState<FileActions.Facts?>(null) {
-        if (detailed && (folder || Preview.isPicture(file.name))) value = reading.withPermit { model.actions.brief(file) }
+    // Folders are added up only while they are in sight. What was known before stays until then.
+    val facts by key(info, detailed) { produceState(if (folder) model.actions.weights.last(file) else null) {
+        if (folder) { delay(100); value = model.actions.weights.of(file, modified) }
+        else if (detailed && Preview.isPicture(file.name)) value = reading.withPermit { model.actions.brief(file) }
     } }
-    val details = if (detailed) listOfNotNull(toSeconds(modified), facts?.dimensions, facts?.files?.let { pluralStringResource(R.plurals.files, it, it) }, where) else listOfNotNull(where, date(context, modified))
+    val weight = facts?.takeIf { folder && (it.whole || it.size > 0) }?.let { (if (it.whole) "" else "≥ ") + if (detailed) exactSize(it.size) else size(context, it.size) }
+    val details = if (detailed) listOfNotNull(toSeconds(modified), facts?.dimensions, facts?.takeIf { it.whole }?.files?.let { pluralStringResource(R.plurals.files, it, it) }, where) else listOfNotNull(where, date(context, modified))
     FileRow(
-        file.name, folder, details.joinToString(" · "), size = if (folder) facts?.let { exactSize(it.size) } ?: panel.weights[file]?.let { size(context, it) }.orEmpty() else if (detailed) exactSize(info.size) else size(context, info.size),
+        file.name, folder, details.joinToString(" · "), size = if (folder) weight.orEmpty() else if (detailed) exactSize(info.size) else size(context, info.size),
         modifier = row, detailed = detailed, picked = picked,
         onPick = if (carrying) null else ({ model.activate(panel); model.toggle(file.path) }),
         onHold = hold, picture = if (!detailed && thumbnail) ({ Thumbnail(file, modified, list) }) else null, onClick = click,
