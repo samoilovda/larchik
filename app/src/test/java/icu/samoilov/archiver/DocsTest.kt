@@ -22,7 +22,7 @@ import java.util.zip.InflaterInputStream
 class DocsTest {
     @get:Rule val folder = TemporaryFolder()
     private val docs by lazy { Docs(Program(File("../build/rust-docs/release/larchik-docs").absoluteFile, folder.root)) }
-    private val book = File("../build/pdf-samples/book.pdf")
+    private val book = File("../tests/docs/samples/book.pdf")
 
     @Test fun pickRepeatTurnAndStamp() = runBlocking<Unit> {
         val source = book.copyTo(folder.root.resolve("Книга\tи \\ тетрадь\n.pdf"))
@@ -46,7 +46,7 @@ class DocsTest {
 
     @Test fun cancelDuringBuild() = runBlocking<Unit> {
         val target = folder.root.resolve("unfinished.pdf")
-        val source = File("../build/pdf-samples/long.pdf")
+        val source = File("../tests/docs/samples/long.pdf")
         val job = launch {
             docs.build(target, (1..620).map { Docs.Pick(source, it) }) { cancel() }
         }
