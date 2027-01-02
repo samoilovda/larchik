@@ -525,6 +525,46 @@ class FileActions(private val app: Application, private val model: ArchiverModel
     class Sum(val algorithm: String, val value: String)
     fun copiedSum(): Sum? = app.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.let { sumIn(it.toString()) }
 
+    internal fun copyPaths(files: List<File>) {
+        copy(files.joinToString("\n") { it.path })
+        // Newer systems say it themselves.
+        if (android.os.Build.VERSION.SDK_INT < 33) model.message = app.getString(R.string.copied, files.size)
+    }
+
+    /** Whether there is a text or a picture that could become a file. It asks only for the kind: a look at the thing itself is announced to the person. */
+    internal fun pastes() = app.getSystemService(ClipboardManager::class.java).primaryClipDescription?.let(Clip::fits) == true
+
+    internal fun pasteFile() {
+        val at = model.folder ?: return
+        val clip = app.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 && Clip.fits(it.description) }
+        val item = clip?.getItemAt(0)
+        val picture = item?.uri?.let { uri -> (app.contentResolver.getType(uri) ?: clip.description.getMimeType(0)).takeIf { it.startsWith("image/") }?.let { uri to it } }
+        val text = item?.text?.toString()?.takeIf { it.isNotBlank() }
+        if (picture == null && text == null) { model.message = app.getString(R.string.paste_nothing); return }
+        val name = Clip.name(app.getString(if (picture != null) R.string.pasted_picture else R.string.pasted_text), picture?.second)
+        val query = search
+        model.work(R.string.new_file, into = at) {
+            val made = withContext(Dispatchers.IO) {
+                model.scratch.checkPlace(at)
+                val part = model.scratch.temporary(at)
+                try {
+                    part.outputStream().use { out ->
+                        if (picture == null) out.write(text!!.toByteArray())
+                        else try { (app.contentResolver.openInputStream(picture.first) ?: throw IOException()).use { from ->
+                            val buffer = ByteArray(1 shl 16)
+                            while (true) { ensureActive(); val n = from.read(buffer); if (n < 0) break; out.write(buffer, 0, n) }
+                        } } catch (_: SecurityException) { throw ArchiveError(app.getString(R.string.paste_failed)) }
+                        catch (_: java.io.FileNotFoundException) { throw ArchiveError(app.getString(R.string.paste_failed)) }
+                    }
+                    ensureActive()
+                    Storage.free(at, name).also { Files.move(part.toPath(), it.toPath()) }
+                } finally { model.scratch.discard(part, true) }
+            }
+            model.media.added(made)
+            if (model.active === this && folder == at && search === query && archive == null) model.reveal(made)
+        }
+    }
+
     fun copy(text: String) = app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
 
     suspend fun sum(file: File, algorithm: String): String = withContext(Dispatchers.IO) {

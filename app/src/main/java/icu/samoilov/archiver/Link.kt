@@ -275,8 +275,19 @@ internal class Link(private val app: Application, private val model: ArchiverMod
             val now = withContext(Dispatchers.IO) { Addons.bridge(app) != null }
             // Remembered, so that the button does not come up late at every start.
             if (now != there) { there = now; settings.edit().putBoolean("linkThere", now).apply() }
+            shortcut()
             settle()
         }
+    }
+
+    /** The one on the icon of Larchik that depends on the addon. */
+    private fun shortcut() {
+        val (id, label, icon) = if (there) Triple("DEVICES", R.string.shortcut_devices, R.drawable.ic_devices) else Triple("COMPRESS", R.string.compress_files, R.drawable.ic_compress)
+        val intent = Intent("icu.samoilov.archiver.$id").setClassName(app, "icu.samoilov.archiver.MainActivity")
+        try {
+            app.getSystemService(android.content.pm.ShortcutManager::class.java)?.dynamicShortcuts = listOf(android.content.pm.ShortcutInfo.Builder(app, id.lowercase())
+                .setShortLabel(app.getString(label)).setIcon(android.graphics.drawable.Icon.createWithResource(app, icon)).setIntent(intent).build())
+        } catch (_: IllegalStateException) { /* The phone is locked since its start. */ }
     }
 
     private fun start() {

@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Larchik Puente</string>
     <string name="about">Envía archivos a teléfonos y ordenadores cercanos desde las listas de Larchik</string>
+    <string name="tile">Recibir archivos</string>
 </resources>

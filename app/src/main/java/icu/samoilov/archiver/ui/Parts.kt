@@ -76,7 +76,7 @@ internal val LocalBarHeight = compositionLocalOf { 56.dp }
 internal val LocalBottomHeight = staticCompositionLocalOf { mutableIntStateOf(0) }
 
 @Composable
-fun Bar(title: String, back: (() -> Unit)?, above: List<Pair<String, () -> Unit>> = emptyList(), actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
+fun Bar(title: String, back: (() -> Unit)?, above: List<Step> = emptyList(), actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
     expandedHeight = maxOf(LocalBarHeight.current, with(LocalDensity.current) { 22.sp.toDp() * 2 }),
     title = {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -209,21 +209,44 @@ fun Buttons(other: @Composable (Modifier) -> Unit, main: @Composable (Modifier) 
     if (largeText()) { main(Modifier.fillMaxWidth()); other(Modifier.fillMaxWidth()) }
     else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) { other(Modifier.weight(1f)); main(Modifier.weight(1f)) }
 
+/** @property beside what a long press on the name offers, null where there is nothing beside */
+class Step(val name: String, val beside: Beside? = null, val go: () -> Unit)
+class Beside(val folder: File, val hidden: Boolean, val copy: (File) -> Unit, val open: (File) -> Unit)
+
 /** The folders above this one, each a way back to it. */
 @Composable
-fun Crumbs(above: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier, current: String? = null) {
+fun Crumbs(above: List<Step>, modifier: Modifier = Modifier, current: String? = null, here: Beside? = null) {
     val scroll = rememberScrollState()
     LaunchedEffect(above.size, current, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     Row(modifier.horizontalScroll(scroll).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        above.forEach { (name, go) ->
-            Text(
-                name, Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = go).heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp),
+        above.forEach { step ->
+            Held(step.beside) { hold -> Text(
+                step.name, Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(role = Role.Button, onLongClickLabel = hold?.let { stringResource(R.string.beside) }, onLongClick = hold, onClick = step.go).heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp),
                 color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-            )
+            ) }
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (current != null) Text(current, Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp).wrapContentHeight(),
-            color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+        if (current != null) Held(here) { hold -> Text(current, (if (hold == null) Modifier else Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onLongClickLabel = stringResource(R.string.beside), onLongClick = hold, onClick = hold)).heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp),
+            color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium, maxLines = 1) }
+    }
+}
+
+/** A name with a menu of its own: the folders that lie beside it, and its path. */
+@Composable
+private fun Held(beside: Beside?, name: @Composable (hold: (() -> Unit)?) -> Unit) {
+    var open by remember(beside?.folder) { mutableStateOf(false) }
+    Box {
+        name(beside?.let { { open = true } })
+        if (beside != null && open) {
+            val folders by produceState<List<File>?>(null) { value = withContext(Dispatchers.IO) { Storage.beside(beside.folder, beside.hidden) } }
+            DropdownMenu(true, { open = false }) {
+                DropdownMenuItem({ Text(stringResource(R.string.copy_path)) }, { open = false; beside.copy(beside.folder) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
+                val found = folders.orEmpty()
+                if (found.size > 1) HorizontalDivider()
+                if (found.size > 1) for (folder in found) DropdownMenuItem({ Text(folder.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) }, { open = false; if (folder != beside.folder) beside.open(folder) },
+                    leadingIcon = { Icon(if (folder == beside.folder) Icons.Outlined.Check else Icons.Outlined.Folder, null) })
+            }
+        }
     }
 }
 

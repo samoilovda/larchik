@@ -97,6 +97,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal val safes = Safes(app, this)
     internal val carry = Carry(app, this)
     internal val link = Link(app, this)
+    internal val tray = Tray(app, this)
     internal val checking = Checking(app, this)
     internal val folders = Browsing(app, this)
     internal val scratch = Scratch(app, this)
@@ -350,14 +351,15 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
 
     internal val lastFolder get() = settings.getString("resultFolder", null)?.let { resultFolder(File(it), cache) } ?: root
 
-    internal fun shortcut(at: File = root, choose: Boolean = false, trash: Boolean = false, recipe: String? = null) {
+    internal fun shortcut(at: File = root, choose: Boolean = false, trash: Boolean = false, recipe: String? = null, then: () -> Unit = {}) {
         if (busy != null) {
             val running = job
-            viewModelScope.launch { running?.join(); shortcut(at, choose, trash, recipe) }
+            viewModelScope.launch { running?.join(); shortcut(at, choose, trash, recipe, then) }
             return
         }
         folders.hasAccess = Environment.isExternalStorageManager()
         about = false
+        if (tools.open != null) tools.close()
         comparison?.stop(); comparison = null
         sums = null; checked = null
         making.cancelAdding()
@@ -391,6 +393,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
         browse(at, choose)
         tools.recipe = tools.recipes.find { it.name == recipe }
         if (trash) actions.openTrash()
+        then()
     }
 
     fun browse(at: File = root, choose: Boolean = false) {

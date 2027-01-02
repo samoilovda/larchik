@@ -1,18 +1,15 @@
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Launchers show four. The last one is put there by the app, see Link.shortcut: devices, or compressing without the addon. -->
+    <shortcut android:shortcutId="scan" android:icon="@drawable/ic_scan" android:shortcutShortLabel="@string/shortcut_scan">
+        <intent android:action="icu.samoilov.archiver.SCAN" android:targetPackage="icu.samoilov.archiver"
+            android:targetClass="icu.samoilov.archiver.MainActivity" />
+    </shortcut>
     <shortcut android:shortcutId="downloads" android:icon="@drawable/ic_downloads" android:shortcutShortLabel="@string/downloads">
         <intent android:action="icu.samoilov.archiver.DOWNLOADS" android:targetPackage="icu.samoilov.archiver"
             android:targetClass="icu.samoilov.archiver.MainActivity" />
     </shortcut>
     <shortcut android:shortcutId="music" android:icon="@drawable/ic_music" android:shortcutShortLabel="@string/music_icon">
         <intent android:action="icu.samoilov.archiver.MUSIC" android:targetPackage="icu.samoilov.archiver"
-            android:targetClass="icu.samoilov.archiver.MainActivity" />
-    </shortcut>
-    <shortcut android:shortcutId="trash" android:icon="@drawable/ic_trash" android:shortcutShortLabel="@string/trash">
-        <intent android:action="icu.samoilov.archiver.TRASH" android:targetPackage="icu.samoilov.archiver"
-            android:targetClass="icu.samoilov.archiver.MainActivity" />
-    </shortcut>
-    <shortcut android:shortcutId="compress" android:icon="@drawable/ic_compress" android:shortcutShortLabel="@string/compress_files">
-        <intent android:action="icu.samoilov.archiver.COMPRESS" android:targetPackage="icu.samoilov.archiver"
             android:targetClass="icu.samoilov.archiver.MainActivity" />
     </shortcut>
 </shortcuts>

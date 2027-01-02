@@ -51,6 +51,8 @@ internal fun ToolScreen(model: ArchiverModel, tool: Tools.Tool, snackbar: @Compo
     is Tools.DiffView -> DiffScreen(model, tool, snackbar)
     is Tools.LookView -> LookScreen(model, tool, snackbar)
     is Tools.TidyView -> TidyScreen(model, tool, snackbar)
+    is icu.samoilov.archiver.TrayView -> TrayScreen(model, snackbar)
+    is icu.samoilov.archiver.FreshView -> FreshScreen(model, tool, snackbar)
 }
 
 @Composable

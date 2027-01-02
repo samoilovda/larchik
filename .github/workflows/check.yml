@@ -12,19 +12,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo test --locked --manifest-path core/Cargo.toml
       - run: "cargo test --locked --manifest-path core/Cargo.toml --features safe safe::"
-      - run: cargo test --locked --manifest-path pdf/Cargo.toml
+      # The letters are drawn with the fonts of a phone or a Mac, and there are none here.
+      - run: cargo test --locked --manifest-path pdf/Cargo.toml -- --skip letters
       - run: cargo test --locked --manifest-path link/Cargo.toml --features test
   app:
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with: { submodules: true }
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: "25" }
       - name: Rust and the NDK named in native/env.sh
         run: |

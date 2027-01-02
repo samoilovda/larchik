@@ -1,0 +1,22 @@
+<resources>
+    <string name="paste_file">Вставить как файл</string>
+    <string name="paste_nothing">В буфере нет текста или картинки</string>
+    <string name="paste_failed">Скопированное уже не читается. Скопируй ещё раз.</string>
+    <string name="pasted_text">Текст</string>
+    <string name="pasted_picture">Картинка</string>
+    <string name="beside">Соседние папки</string>
+    <string name="fresh">Недавние файлы</string>
+    <string name="fresh_about">Сохранены за последние 48 часов</string>
+    <string name="fresh_none">За последние 48 часов ничего не сохранялось.</string>
+    <string name="tray">Полка</string>
+    <string name="tray_count">Полка: %d</string>
+    <string name="tray_add">На полку</string>
+    <string name="tray_about">Файлы остаются на своих местах. Полка только держит их вместе, пока ты не отправишь или не сожмёшь их.</string>
+    <string name="tray_none">Выбери файлы в любой папке и нажми «На полку».</string>
+    <string name="tray_off">Убрать с полки</string>
+    <string name="tray_clear">Очистить полку</string>
+    <string name="tray_gone">Уже нет на месте, пропущено: %d</string>
+    <string name="shortcut_scan">Сканировать</string>
+    <string name="shortcut_devices">Устройства</string>
+    <string name="no_camera">На этом устройстве нет приложения камеры</string>
+</resources>

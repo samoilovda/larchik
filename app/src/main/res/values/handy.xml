@@ -1,0 +1,22 @@
+<resources>
+    <string name="paste_file">Paste as a file</string>
+    <string name="paste_nothing">There is no text or picture to paste</string>
+    <string name="paste_failed">What was copied cannot be read any more. Copy it again.</string>
+    <string name="pasted_text">Text</string>
+    <string name="pasted_picture">Picture</string>
+    <string name="beside">Folders beside</string>
+    <string name="fresh">Recent files</string>
+    <string name="fresh_about">Saved in the last 48 hours</string>
+    <string name="fresh_none">Nothing was saved in the last 48 hours.</string>
+    <string name="tray">Tray</string>
+    <string name="tray_count">Tray: %d</string>
+    <string name="tray_add">To the tray</string>
+    <string name="tray_about">The files stay where they are. The tray only keeps them together until you send or compress them.</string>
+    <string name="tray_none">Pick files in any folder and choose “To the tray”.</string>
+    <string name="tray_off">Take off the tray</string>
+    <string name="tray_clear">Clear the tray</string>
+    <string name="tray_gone">Not there any more, left out: %d</string>
+    <string name="shortcut_scan">Scan</string>
+    <string name="shortcut_devices">Devices</string>
+    <string name="no_camera">There is no camera app on this device</string>
+</resources>

@@ -220,7 +220,7 @@ private fun Across(@androidx.annotation.StringRes label: Int, @androidx.annotati
 }
 
 /** The line above the lists: a title, the folders above it, and the buttons. */
-internal typealias Frame = @Composable (String, List<Pair<String, () -> Unit>>, @Composable RowScope.() -> Unit) -> Unit
+internal typealias Frame = @Composable (String, List<Step>, @Composable RowScope.() -> Unit) -> Unit
 
 @Composable
 internal fun Heads(model: ArchiverModel, pathsOnly: Boolean = false, tools: @Composable RowScope.() -> Unit) = Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
