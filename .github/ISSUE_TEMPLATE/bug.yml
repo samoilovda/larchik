@@ -16,7 +16,7 @@ body:
     validations: { required: true }
   - type: input
     id: version
-    attributes: { label: Version of Larchik, placeholder: 0.2.1 }
+    attributes: { label: Version of Larchik, placeholder: 0.2.2 }
     validations: { required: true }
   - type: input
     id: device

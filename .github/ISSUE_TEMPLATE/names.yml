@@ -48,4 +48,4 @@ body:
     id: version
     attributes:
       label: Version of Larchik
-      placeholder: 0.2.1
+      placeholder: 0.2.2

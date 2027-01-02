@@ -76,6 +76,16 @@ The button at the top switches between the list, the detailed list and a grid of
 
 **What takes room** in the folder menu counts folders and shows the largest files. **Find duplicates** compares files byte by byte. You mark the extra ones yourself, one of each group always stays, and the rest go to the trash. Select several files and choose **Rename** to change their names together: replace text, add to the beginning or the end, number them or use the date. The new names are shown before anything happens, and the old ones can be brought back from the same screen. If renaming is interrupted, Larchik brings the old names back at the next start.
 
+## Recent files and the tray
+
+**Recent files** on the first screen shows what was saved in the last 48 hours. It lists what Android has in its media index and what lies in Downloads.
+
+**Tray** keeps files from different folders together. They stay where they are. Pick files, choose **To the tray**, then open the tray to send, share, compress them, or make a PDF of pictures and PDFs.
+
+An arrow in the path of a folder shows the folders beside it. Holding a part of the path copies it. Text or a picture from the clipboard can be pasted into a folder as a file.
+
+Holding the icon of Larchik offers a scan, devices, downloads and all music. With Bridge, a Quick Settings tile opens the devices.
+
 ## Tools
 
 What is needed now and then is on the **Tools** screen, in the menu of a folder and of selected files.

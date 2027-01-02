@@ -6,7 +6,7 @@
 
 **Архивы, файлы, книги и музыка на Android в одном приложении, без доступа в интернет.**<br>Открывает старые архивы, в которых другие приложения показывают кракозябры вместо имён.
 
-<a href="https://github.com/samoilovda/larchik/releases/download/v0.2.1/larchik-0.2.1.apk"><img src="https://img.shields.io/badge/Скачать_APK-B04524?style=for-the-badge&logo=android&logoColor=white" alt="Скачать APK" height="44"></a>
+<a href="https://github.com/samoilovda/larchik/releases/download/v0.2.2/larchik-0.2.2.apk"><img src="https://img.shields.io/badge/Скачать_APK-B04524?style=for-the-badge&logo=android&logoColor=white" alt="Скачать APK" height="44"></a>
 
 Android 11 и новее, 64-битный ARM · около 9 МБ · бесплатно, без рекламы · [все версии](https://github.com/samoilovda/larchik/releases) · [для Mac, исходники](https://github.com/samoilovda/larchik-mac/blob/main/README.ru.md) · [in English](README.md)
 
@@ -21,7 +21,7 @@ Android 11 и новее, 64-битный ARM · около 9 МБ · беспл
 
 ## Как установить
 
-1. **Нажми на телефоне [«Скачать APK»](https://github.com/samoilovda/larchik/releases/download/v0.2.1/larchik-0.2.1.apk)** и открой файл, когда он загрузится.
+1. **Нажми на телефоне [«Скачать APK»](https://github.com/samoilovda/larchik/releases/download/v0.2.2/larchik-0.2.2.apk)** и открой файл, когда он загрузится.
 2. **Разреши установку.** В первый раз Android скажет, что браузеру нельзя ставить приложения. Нажми **«Настройки»**, включи **«Разрешить из этого источника»** и вернись назад.
 3. **Нажми «Установить».** Если Play Защита не знает приложение, продолжить можно под строкой **«Подробнее»**.
 4. **Открой Ларчик и разреши доступ к файлам.** Можно и без него: тогда он открывает архивы по одному.
