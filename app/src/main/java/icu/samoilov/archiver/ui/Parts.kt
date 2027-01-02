@@ -283,7 +283,7 @@ fun Tile(name: String, folder: Boolean, locked: Boolean, small: Boolean, card: B
     val (paper, ink) = when {
         folder -> folderColors()
         archive -> colors.primaryContainer to colors.onPrimaryContainer
-        Preview.isPicture(name) -> colors.tertiaryContainer to colors.onTertiaryContainer
+        Preview.isViewable(name) -> colors.tertiaryContainer to colors.onTertiaryContainer
         else -> colors.surfaceVariant to colors.onSurfaceVariant
     }
     val kind = name.substringAfterLast('.', "").takeIf { !folder && it.length in 1..4 && it.all(Char::isLetterOrDigit) }

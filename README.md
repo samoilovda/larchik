@@ -13,7 +13,7 @@ An archiver and file manager for Android that reads old file names. [По-рус
 - **Recent archives** shows the 40 latest archives. **Share** and **To trash** include matching pieces. If that adds files, you see both counts before you confirm. Sharing more than 100 files at once sends nothing.
 - **Search inside several archives** from Recent archives or All files. Results appear by archive. Tap a match to locate it and go back to the same results. Skipped archives are listed with reasons and you can retry a locked listing with a password. Searching reads names, so use **Test archive** to check the data.
 - **Test archive** is also available right after creation, including for encrypted and split archives. If a source disappears or changes size while being packed, creation fails. Partial extraction keeps good files and shows the first errors. A nested archive’s password is remembered while its parent is open.
-- **Shows** pictures, PDF and texts itself, in old encodings too, and saves such texts in UTF-8.
+- **Shows** pictures (SVG and SVGZ too), PDF and texts itself, in old encodings too, and saves such texts in UTF-8.
 - **Files**: move, copy, rename, search, sorting folders by size, comparing checksums, a trash that keeps things for 30 days, extracted archives too. Merging folders never replaces a file. Moving and renaming can be undone while the folder stays open; merging cannot. When files go to another storage, the original is deleted only after the copy has been checked.
 - **Select files** in the folder menu shows checkboxes. **Select all** is on the toolbar and **Select the others** is in its menu. Use **To trash** to keep files for 30 days, then **Restore** to get them back. **Delete forever** skips the trash.
 - **Two panes** appear in windows at least 700 dp wide. The toolbar remembers your choice of one or two panes. Each pane keeps its folder, search, selection and scroll position. A check mark shows the active pane, which stays visible in a narrow window. Drag the border between the panes to change their width; a double tap makes them equal.
@@ -25,7 +25,7 @@ An archiver and file manager for Android that reads old file names. [По-рус
 - **Without full storage access**, open one archive or choose files to compress. The result goes to Downloads.
 - **No internet permission.**
 
-**[Download the APK](https://github.com/samoilovda/larchik/releases)**, about 7.5 MB. Android 11 or newer, arm64. The interface is available in English, Russian and Spanish. On Android 13 or later you can choose the app language in Settings.
+**[Download the APK](https://github.com/samoilovda/larchik/releases)**, about 9 MB. Android 11 or newer, arm64. The interface is available in English, Russian and Spanish. On Android 13 or later you can choose the app language in Settings.
 
 Installation uses `REQUEST_INSTALL_PACKAGES` so Larchik can ask Android to install files you choose. The first time, allow this source in Android settings. Android asks you to confirm each installation. Larchik keeps the original file. `QUERY_ALL_PACKAGES` tells which version is installed already, also for apps without an icon. With XAPK, the extra OBB files of a game go to its folder; on Android 11 and 12 Larchik asks for `WRITE_EXTERNAL_STORAGE` for this. Without it, Larchik says where they are in the archive.
 
@@ -148,7 +148,7 @@ With nothing selected, actions use the item under the cursor. Right-click for ac
 |---|---|---|
 | Rust core | `core/` | reads 7z, ZIP and tar, creates 7z and ZIP |
 | 7-Zip 26.07 | `third_party/7zip`, changed by `native/patches` | reads everything else, RAR included |
-| PDF | `pdf/` | reads, combines and stamps pages |
+| PDF and SVG | `pdf/` | reads, combines and stamps pages, draws SVG with resvg |
 | Sending | `link/` | the work with the network in Rust, one for all systems |
 | Addons | `bridge/`, `safe/`, `Addons.kt`, `Link.kt` | sending and the engine of the safe, each an APK of its own |
 | The app | `app/` | Kotlin and Jetpack Compose: screens, encodings, files, work in the background |
