@@ -11,4 +11,4 @@ native/build-docs.sh
 lib=app/src/main/jniLibs/arm64-v8a/libdocs.so
 printf 'libdocs.so gzip -9 bytes: '
 gzip -9 -c "$lib" | wc -c
-./gradlew testDebugUnitTest --tests '*.DocsTest' --tests '*.ScanTest' --offline -q
+./gradlew testDebugUnitTest --tests '*.DocsTest' --tests '*.ScanTest' -q
