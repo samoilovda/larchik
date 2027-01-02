@@ -226,6 +226,7 @@ def the_sender_cancels(rig):
     number = b.get("asks")[1]
     b.say("accept", number)
     b.get("kept", number)
+    a.get("at", parcel, None, "1")  # the file is kept before the sender hears of it, and it counts only what it has heard of
     a.say("cancel", parcel)
     assert a.get("end", parcel)[2:] == ["cancelled", "1", "2"]
     how = b.get("end", number)
