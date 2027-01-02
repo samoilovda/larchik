@@ -6,9 +6,9 @@
 
 **Archives, files, books and music on Android, in one app without internet access.**<br>It opens the old archives whose file names other apps turn into gibberish.
 
-<a href="https://github.com/samoilovda/larchik/releases/download/v0.2.0/larchik-0.2.0.apk"><img src="https://img.shields.io/badge/Download_the_APK-B04524?style=for-the-badge&logo=android&logoColor=white" alt="Download the APK" height="44"></a>
+<a href="https://github.com/samoilovda/larchik/releases/download/v0.2.1/larchik-0.2.1.apk"><img src="https://img.shields.io/badge/Download_the_APK-B04524?style=for-the-badge&logo=android&logoColor=white" alt="Download the APK" height="44"></a>
 
-Android 11 or newer, 64-bit ARM · about 8 MB · free, no ads · [all versions](https://github.com/samoilovda/larchik/releases) · [for Mac, as source](https://github.com/samoilovda/larchik-mac) · [по-русски](README.ru.md)
+Android 11 or newer, 64-bit ARM · about 9 MB · free, no ads · [all versions](https://github.com/samoilovda/larchik/releases) · [for Mac, as source](https://github.com/samoilovda/larchik-mac) · [по-русски](README.ru.md)
 
 </div>
 
@@ -21,7 +21,7 @@ Android 11 or newer, 64-bit ARM · about 8 MB · free, no ads · [all versions](
 
 ## How to install
 
-1. **On the phone, tap [Download the APK](https://github.com/samoilovda/larchik/releases/download/v0.2.0/larchik-0.2.0.apk)** and open the file when it has loaded.
+1. **On the phone, tap [Download the APK](https://github.com/samoilovda/larchik/releases/download/v0.2.1/larchik-0.2.1.apk)** and open the file when it has loaded.
 2. **Allow the installation.** The first time Android says that the browser may not install apps: tap **Settings**, turn on **Allow from this source** and go back.
 3. **Tap Install.** If Play Protect does not know the app, look under **More details** for a way to go on.
 4. **Open Larchik and allow access to files.** You can do without it: then it opens one archive at a time.

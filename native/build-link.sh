@@ -6,8 +6,6 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 . "$root/native/env.sh"
 rust_env rust-link "$api_link"
-# No paths of this machine in the program.
-paths="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup --remap-path-prefix=$root=/larchik"
 # Equal functions once, the addresses to be filled in packed (Android 11 reads that), and no tables for unwinding, which
 # a program that stops at a panic does not need: a tenth less together.
 small="-C link-arg=-Wl,--icf=all -C link-arg=-Wl,--pack-dyn-relocs=relr -C force-unwind-tables=no"
