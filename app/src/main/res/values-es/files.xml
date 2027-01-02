@@ -18,6 +18,12 @@
     <string name="deleting">Eliminando…</string>
     <string name="restoring">Restaurando…</string>
     <string name="moved">Elementos movidos: %1$d</string>
+    <string name="moved_merged">Elementos movidos: %1$d. Las carpetas se unieron y esto no se puede deshacer</string>
+    <string name="renamed_to">Nombre nuevo: %1$s</string>
+    <string name="undo_step">Deshacer</string>
+    <string name="undo_changed">No se puede deshacer: «%1$s» ha cambiado o ya no está.</string>
+    <string name="undo_taken">No se puede deshacer: en el lugar anterior ya hay otro «%1$s».</string>
+    <string name="undo_no_folder">No se puede deshacer: la carpeta «%1$s» ya no existe.</string>
     <string name="copied">Elementos copiados: %1$d</string>
     <string name="restored">Elementos restaurados: %1$d</string>
     <string name="trash">Papelera</string>

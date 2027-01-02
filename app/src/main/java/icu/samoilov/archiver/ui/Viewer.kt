@@ -128,9 +128,11 @@ private fun Leaves(
                     Tool(if (picked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, stringResource(R.string.pick_photo), checked = picked) { model.toggle(key) }
                 }
                 Tool(Icons.Outlined.Rotate90DegreesCw, stringResource(R.string.turn)) { turns[pager.currentPage] = (turned(pager.currentPage) + 1) % 4 }
-                if (model.comparison == null) Tool(Icons.Outlined.Edit, stringResource(R.string.paint)) { scope.launch { (model.viewing as? ArchiverModel.Pictures)?.let { model.startPainting(shown, it) } } }
+                // A drawing is only looked at: painting and printing want what Android decodes.
+                val drawing = Preview.isDrawing(shown.name)
+                if (model.comparison == null && !drawing) Tool(Icons.Outlined.Edit, stringResource(R.string.paint)) { scope.launch { (model.viewing as? ArchiverModel.Pictures)?.let { model.startPainting(shown, it) } } }
                 Actions(model, shown) {
-                    item(R.string.print, Icons.Outlined.Print) { scope.launch {
+                    if (!drawing) item(R.string.print, Icons.Outlined.Print) { scope.launch {
                         val view = model.viewing as? ArchiverModel.Pictures ?: return@launch
                         val file = model.showing.picture(shown, view.folder)
                         if (file == null) model.message = nothing else printPicture(context, shown.name, file)
@@ -178,7 +180,7 @@ private fun result(picture: ImageBitmap?): Result<ImageBitmap> = if (picture != 
 fun PicturesScreen(model: ArchiverModel, view: ArchiverModel.Pictures, snackbar: @Composable () -> Unit) =
     Leaves(model, view.items.size, view.start, { view.items[it] }, snackbar) { number, turns, current, tapped, zoomed ->
         val item = view.items[number]
-        val picture by produceState<Result<ImageBitmap>?>(null, item) { value = result(model.showing.picture(item, view.folder)?.let { withContext(Dispatchers.IO) { Preview.picture(it) } }) }
+        val picture by produceState<Result<ImageBitmap>?>(null, item) { value = result(model.showing.picture(item, view.folder)?.let { model.showing.decode(it) }) }
         Leaf(picture, item.name, R.string.no_picture, turns, current, tapped, zoomed = zoomed)
     }
 

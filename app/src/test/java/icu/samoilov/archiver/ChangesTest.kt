@@ -68,7 +68,7 @@ class ChangesTest {
             home.resolve(name).writeText(if (name == "a.jpg") name else "different")
         }
         val changed = mutableMapOf<File?, File>()
-        Disk.bring(listOf(source), target, temp.newFolder(), false, true, true, {}) { old, new -> changed[old] = new }
+        Disk.bring(listOf(source), target, temp.newFolder(), false, true, true, {}, changed = { old, new -> changed[old] = new })
         assertEquals(home.resolve("a.jpg"), changed[source.resolve("a.jpg")])
         assertEquals(home.resolve("b (2).jpg"), changed[source.resolve("b.jpg")])
     }

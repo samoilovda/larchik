@@ -54,6 +54,7 @@ class KeysTest {
         assertEquals(Delete, command(KEYCODE_FORWARD_DEL, Screen.Recent))
         assertEquals(Rename, command(KEYCODE_F2, files))
         assertEquals(Toggle, command(KEYCODE_SPACE, files))
+        assertEquals(Undo, command(KEYCODE_Z, files, ctrl = true)); assertNull(command(KEYCODE_Z, files, ctrl = true, field = true))
         assertNull(command(KEYCODE_FORWARD_DEL, Screen.Archive))
         for (screen in Screen.entries) assertNull(command(KEYCODE_BACK, screen))
     }

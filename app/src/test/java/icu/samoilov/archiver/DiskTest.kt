@@ -1,5 +1,6 @@
 package icu.samoilov.archiver
 
+import icu.samoilov.archiver.engine.sweep
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -382,5 +383,62 @@ class DiskTest {
         val name = temporaryName()
         assertTrue(name, Regex("""\.larchik-[0-9a-f-]{36}\.part""").matches(name))
         assertTrue(Disk.reserved(name))
+    }
+
+    // --- the way back
+
+    private suspend fun put(files: List<File>, merge: Boolean = false, atOnce: Boolean = true): Pair<List<Disk.Moved>, Boolean> {
+        val moves = mutableListOf<Disk.Moved>()
+        var whole = true
+        Disk.bring(files, to, part, false, atOnce, merge, {}) { if (it == null) whole = false else moves += it }
+        part.sweep()
+        return moves to whole
+    }
+    private suspend fun back(moves: List<Disk.Moved>, atOnce: Boolean = true) =
+        Disk.back(moves, atOnce = atOnce, part = { folder, use -> val place = folder.resolve(".part"); try { use(place) } finally { place.sweep() } })
+    private fun why(moves: List<Disk.Moved>) = assertThrows(Disk.NoWayBack::class.java) { runBlocking { back(moves) } }.why
+
+    @Test fun `what was moved goes back under its old name`() = runBlocking {
+        for (atOnce in listOf(true, false)) {
+            from.resolve("x.txt").writeText("new"); from.resolve("d").mkdir(); from.resolve("d/in.txt").writeText("in"); to.resolve("x.txt").writeText("old")
+            val (moves, whole) = put(listOf(from.resolve("x.txt"), from.resolve("d")), atOnce = atOnce)
+            assertTrue(whole); assertEquals(2, moves.size); assertTrue(from.list()!!.isEmpty())
+            back(moves, atOnce)
+            assertEquals("new", from.resolve("x.txt").readText()); assertEquals("in", from.resolve("d/in.txt").readText())
+            assertEquals(listOf("x.txt"), to.list()!!.toList()); assertEquals("old", to.resolve("x.txt").readText())
+        }
+    }
+
+    @Test fun `all go back or none`() = runBlocking {
+        listOf("x", "y").forEach { from.resolve(it).writeText(it) }
+        val (moves, _) = put(listOf(from.resolve("x"), from.resolve("y")))
+        from.resolve("y").writeText("another")
+        assertEquals(Disk.NoWayBack.Why.Taken, why(moves))
+        assertEquals("another", from.resolve("y").readText()); assertEquals(setOf("x", "y"), to.list()!!.toSet())
+        from.resolve("y").delete(); to.resolve("x").writeText("changed since")
+        assertEquals(Disk.NoWayBack.Why.Changed, why(moves))
+        assertEquals("changed since", to.resolve("x").readText()); assertTrue(from.list()!!.isEmpty())
+    }
+
+    @Test fun `no way back into a folder that is gone`() = runBlocking {
+        val home = from.resolve("home").apply { mkdir() }
+        home.resolve("x").writeText("x")
+        val (moves, _) = put(listOf(home.resolve("x")))
+        home.delete()
+        assertEquals(Disk.NoWayBack.Why.NoFolder, why(moves)); assertEquals("x", to.resolve("x").readText())
+    }
+
+    @Test fun `folders made one are not taken apart`() = runBlocking {
+        from.resolve("m").mkdir(); from.resolve("m/1").writeText("1"); to.resolve("m").mkdir(); to.resolve("m/2").writeText("2")
+        assertFalse(put(listOf(from.resolve("m")), merge = true).second)
+    }
+
+    @Test fun `a name goes back, also in other letters`() = runBlocking {
+        val file = from.resolve("note.txt").apply { writeText("1") }
+        for (name in listOf("other.txt", "Note.txt")) {
+            assertTrue(Disk.rename(file, name))
+            back(listOf(Disk.Moved(file, from.resolve(name))))
+            assertEquals(listOf("note.txt"), from.list()!!.toList())
+        }
     }
 }

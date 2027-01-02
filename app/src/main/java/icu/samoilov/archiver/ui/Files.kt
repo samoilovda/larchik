@@ -81,6 +81,7 @@ import icu.samoilov.archiver.Trash
 import icu.samoilov.archiver.install.appFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -164,7 +165,7 @@ internal fun FilesBottom(model: ArchiverModel, wide: Boolean) {
         }
         carried != null && !model.choosing -> CarryBar(actions, carried, model.folder ?: return)
         model.selected.isNotEmpty() -> PickedActions(model, wide)
-        actions.thrown.isNotEmpty() -> Bottom { Undo(actions) }
+        actions.canUndo -> Bottom { Undo(actions) }
     }
 }
 
@@ -309,11 +310,16 @@ private fun Search(model: ArchiverModel, panel: Panel, folder: File, search: Fil
 @Composable
 private fun Modifier.dropHighlight(on: Boolean) = if (on) border(3.dp, MaterialTheme.colorScheme.tertiary) else this
 
-/** Just thrown away, and one tap brings it back. */
+/** Just thrown away, moved or renamed, and one tap brings it back. */
 @Composable
 fun Undo(actions: FileActions) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Text(stringResource(R.string.in_trash, actions.thrown.size), Modifier.weight(1f))
-    TextButton(actions::undo) { Text(stringResource(R.string.bring_back)) }
+    val step = actions.step?.takeIf { actions.thrown.isEmpty() }
+    Text(when {
+        step == null -> stringResource(R.string.in_trash, actions.thrown.size)
+        step.renamed -> stringResource(R.string.renamed_to, step.moves.first().to.name)
+        else -> stringResource(R.string.moved, step.moves.size)
+    }, Modifier.weight(1f), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    TextButton(actions::undo) { Text(stringResource(if (step == null) R.string.bring_back else R.string.undo_step)) }
 }
 
 @Composable
@@ -340,13 +346,15 @@ private fun OneFile(model: ArchiverModel, panel: Panel, file: File, info: FileIn
             picture = if (thumbnail) ({ Thumbnail(file, modified, list) }) else null, click = click)
         return
     }
-    // Folders are added up only while they are in sight.
-    val facts by key(info, detailed) { produceState<FileActions.Facts?>(null) {
-        if (detailed && (folder || Preview.isPicture(file.name))) value = reading.withPermit { model.actions.brief(file) }
+    // Folders are added up only while they are in sight. What was known before stays until then.
+    val facts by key(info, detailed) { produceState(if (folder) model.actions.weights.last(file) else null) {
+        if (folder) { delay(100); value = model.actions.weights.of(file, modified) }
+        else if (detailed && Preview.isPicture(file.name)) value = reading.withPermit { model.actions.brief(file) }
     } }
-    val details = if (detailed) listOfNotNull(toSeconds(modified), facts?.dimensions, facts?.files?.let { pluralStringResource(R.plurals.files, it, it) }, where) else listOfNotNull(where, date(context, modified))
+    val weight = facts?.takeIf { folder && (it.whole || it.size > 0) }?.let { (if (it.whole) "" else "≥ ") + if (detailed) exactSize(it.size) else size(context, it.size) }
+    val details = if (detailed) listOfNotNull(toSeconds(modified), facts?.dimensions, facts?.takeIf { it.whole }?.files?.let { pluralStringResource(R.plurals.files, it, it) }, where) else listOfNotNull(where, date(context, modified))
     FileRow(
-        file.name, folder, details.joinToString(" · "), size = if (folder) facts?.let { exactSize(it.size) } ?: panel.weights[file]?.let { size(context, it) }.orEmpty() else if (detailed) exactSize(info.size) else size(context, info.size),
+        file.name, folder, details.joinToString(" · "), size = if (folder) weight.orEmpty() else if (detailed) exactSize(info.size) else size(context, info.size),
         modifier = row, detailed = detailed, picked = picked,
         onPick = if (carrying) null else ({ model.activate(panel); model.toggle(file.path) }),
         onHold = hold, picture = if (!detailed && thumbnail) ({ Thumbnail(file, modified, list) }) else null, onClick = click,

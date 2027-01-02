@@ -18,6 +18,12 @@
     <string name="deleting">Deleting…</string>
     <string name="restoring">Bringing back…</string>
     <string name="moved">Moved: %1$d</string>
+    <string name="moved_merged">Moved: %1$d. Folders were made one, so this cannot be undone</string>
+    <string name="renamed_to">Renamed: %1$s</string>
+    <string name="undo_step">Undo</string>
+    <string name="undo_changed">It cannot be undone: “%1$s” has changed or is not there any more.</string>
+    <string name="undo_taken">It cannot be undone: there is another “%1$s” in the old place.</string>
+    <string name="undo_no_folder">It cannot be undone: the folder “%1$s” is gone.</string>
     <string name="copied">Copied: %1$d</string>
     <string name="restored">Brought back: %1$d</string>
     <string name="trash">Trash</string>

@@ -18,6 +18,12 @@
     <string name="deleting">Удаляю…</string>
     <string name="restoring">Возвращаю…</string>
     <string name="moved">Перемещено: %1$d</string>
+    <string name="moved_merged">Перемещено: %1$d. Папки слились в одну, это не отменить</string>
+    <string name="renamed_to">Новое имя: %1$s</string>
+    <string name="undo_step">Отменить</string>
+    <string name="undo_changed">Отменить не получится: «%1$s» с тех пор изменился или исчез.</string>
+    <string name="undo_taken">Отменить не получится: на прежнем месте уже есть другой файл «%1$s».</string>
+    <string name="undo_no_folder">Отменить не получится: папки «%1$s» больше нет.</string>
     <string name="copied">Скопировано: %1$d</string>
     <string name="restored">Возвращено: %1$d</string>
     <string name="trash">Корзина</string>

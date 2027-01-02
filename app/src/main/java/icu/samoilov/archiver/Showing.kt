@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
@@ -213,8 +214,8 @@ internal class Showing(private val app: Application, private val model: Archiver
     private suspend fun viewOf(file: File, around: List<File>, folder: File?, uri: String? = null): Viewing? = when {
         readable(file.name) -> Reading(Shown(file), file, folder, uri = uri)
         playable(file.name) -> playback(Shown(file), file, folder, files = around)
-        Preview.isPicture(file.name) -> {
-            val pictures = around.filter { Preview.isPicture(it.name) && !it.isDirectory }.ifEmpty { listOf(file) }
+        Preview.isViewable(file.name) -> {
+            val pictures = around.filter { Preview.isViewable(it.name) && !it.isDirectory }.ifEmpty { listOf(file) }
             Pictures(pictures.map(::Shown), pictures.indexOf(file).coerceAtLeast(0), folder)
         }
         Preview.isPdf(file.name) -> document(Shown(file), file, folder)
@@ -252,8 +253,8 @@ internal class Showing(private val app: Application, private val model: Archiver
         entry.isFolder -> model.goTo(entry.path)
         model.active.revision != null -> model.toggle(entry.path)
         Preview.isSum(entry.path) -> model.checking.offerCheck(Shown(entry))
-        Preview.isPicture(entry.path) -> look(entry) { folder ->
-            val pictures = around.filter { !it.isFolder && Preview.isPicture(it.path) }.ifEmpty { listOf(entry) }
+        Preview.isViewable(entry.path) -> look(entry) { folder ->
+            val pictures = around.filter { !it.isFolder && Preview.isViewable(it.path) }.ifEmpty { listOf(entry) }
             Pictures(pictures.map(::Shown), pictures.indexOfFirst { it.path == entry.path }.coerceAtLeast(0), folder)
         }
         playable(entry.path) -> look(entry) { folder -> playback(Shown(entry), taken.getValue(entry.path), folder, entries = around) }
@@ -340,10 +341,10 @@ internal class Showing(private val app: Application, private val model: Archiver
                 val next = playback(Shown(file), file, null, files = around)
                 if (current() && model.viewing == null) model.viewing = next
             }
-        } else if (Preview.isPicture(file.name)) {
+        } else if (Preview.isViewable(file.name)) {
             model.viewModelScope.launch {
                 val pictures = withContext(Dispatchers.IO) {
-                    around.filter { ensureActive(); Preview.isPicture(it.name) && !it.isDirectory }.ifEmpty { listOf(file) }
+                    around.filter { ensureActive(); Preview.isViewable(it.name) && !it.isDirectory }.ifEmpty { listOf(file) }
                 }
                 if (current() && (model.archive == null || done != null || compare != null))
                     model.viewing = Pictures(pictures.map(::Shown), pictures.indexOf(file).coerceAtLeast(0), null)
@@ -413,6 +414,20 @@ internal class Showing(private val app: Application, private val model: Archiver
             while (taken.size > 1 && withContext(Dispatchers.IO) { taken.values.sumOf { it.length() } } > ArchiverModel.KEPT) taken.remove(taken.keys.first())?.delete()
             take(open.content, entry, folder)?.also { taken[entry.path] = it }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+    }
+
+    /** What is on the screen for [file]: a drawing is first made into a PNG by a program of its own. */
+    suspend fun decode(file: File): ImageBitmap? {
+        if (!Preview.isDrawing(file.name)) return withContext(Dispatchers.IO) { Preview.picture(file) }
+        val made = model.opened.resolve("drawn-${System.nanoTime()}.png")
+        return try {
+            withContext(Dispatchers.IO) {
+                model.opened.mkdirs()
+                model.documents.docs.svg(file, made, Preview.SIDE)
+                Preview.picture(made)
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        finally { withContext(NonCancellable + Dispatchers.IO) { made.delete() } }
     }
 
     /** The copy stays after its page is closed, for as long as the other app may read it. */

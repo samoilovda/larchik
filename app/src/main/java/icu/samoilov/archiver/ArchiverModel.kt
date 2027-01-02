@@ -288,6 +288,7 @@ class ArchiverModel(private val app: Application) : AndroidViewModel(app) {
     internal fun activate(panel: Panel) { if (adding == null) panels.active = panel }
 
     internal fun changed() {
+        actions.weights.doubt()
         folders.refresh()
         panels.both.forEach { owner -> owner.search?.let { actions.find(owner, it.text) } }
     }
