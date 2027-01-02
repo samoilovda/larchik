@@ -76,6 +76,41 @@ fn outside_is_not_read() {
     assert!(matches!(result.status.code(), Some(0 | 4)));
 }
 
+fn picture(data: &[u8]) -> String {
+    let data: String = data.iter().map(|b| format!("%{b:02X}")).collect();
+    svg(r#"width="10" height="10""#, &format!(r#"<image width="10" height="10" xlink:href="data:image/png,{data}"/>"#))
+}
+
+/// A PNG of zeros that says to be this large, which takes little room packed.
+fn zeros(width: u32, height: u32, rows: usize) -> Vec<u8> {
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut pixels = flate2::write::ZlibEncoder::new(Vec::new(), Compression::best());
+    for _ in 0..rows { pixels.write_all(&vec![0; width as usize * 4 + 1]).unwrap(); }
+    let head = [&width.to_be_bytes()[..], &height.to_be_bytes(), &[8, 6, 0, 0, 0]].concat();
+    for (kind, data) in [(b"IHDR", head), (b"IDAT", pixels.finish().unwrap()), (b"IEND", vec![])] {
+        out.extend((data.len() as u32).to_be_bytes());
+        let body = [&kind[..], &data].concat();
+        let mut sum = flate2::Crc::new();
+        sum.update(&body);
+        out.extend(body);
+        out.extend(sum.sum().to_be_bytes());
+    }
+    out
+}
+
+#[test]
+fn photos_inside() {
+    let mut red = resvg::tiny_skia::Pixmap::new(4, 4).unwrap();
+    red.fill(resvg::tiny_skia::Color::from_rgba8(255, 0, 0, 255));
+    assert_eq!(drawn("photo.svg", picture(&red.encode_png().unwrap()).as_bytes(), 10).2, [255, 0, 0]);
+    drawn("cut-photo.svg", picture(&red.encode_png().unwrap()[..40]).as_bytes(), 10);
+    // Gigabytes of pixels: either passed over or refused, but never half a file.
+    for (name, data) in [("wide.svg", zeros(30_000, 30_000, 300)), ("full.svg", zeros(12_000, 12_000, 12_000))] {
+        let (result, target) = draw(name, picture(&data).as_bytes(), 10);
+        assert_eq!(result.status.success(), target.exists(), "{name}");
+    }
+}
+
 #[test]
 fn circles_of_use() {
     let size = r#"width="10" height="10""#;

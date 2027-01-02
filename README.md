@@ -25,7 +25,7 @@ An archiver and file manager for Android that reads old file names. [По-рус
 - **Without full storage access**, open one archive or choose files to compress. The result goes to Downloads.
 - **No internet permission.**
 
-**[Download the APK](https://github.com/samoilovda/larchik/releases)**, about 7.5 MB. Android 11 or newer, arm64. The interface is available in English, Russian and Spanish. On Android 13 or later you can choose the app language in Settings.
+**[Download the APK](https://github.com/samoilovda/larchik/releases)**, about 9 MB. Android 11 or newer, arm64. The interface is available in English, Russian and Spanish. On Android 13 or later you can choose the app language in Settings.
 
 Installation uses `REQUEST_INSTALL_PACKAGES` so Larchik can ask Android to install files you choose. The first time, allow this source in Android settings. Android asks you to confirm each installation. Larchik keeps the original file. `QUERY_ALL_PACKAGES` tells which version is installed already, also for apps without an icon. With XAPK, the extra OBB files of a game go to its folder; on Android 11 and 12 Larchik asks for `WRITE_EXTERNAL_STORAGE` for this. Without it, Larchik says where they are in the archive.
 

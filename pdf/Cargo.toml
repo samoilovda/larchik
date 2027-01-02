@@ -8,7 +8,7 @@ publish = false
 lopdf = { version = "0.48", default-features = false }
 flate2 = "1"
 libc = "0.2"
-resvg = { version = "0.51", default-features = false, features = ["text", "memmap-fonts"] }
+resvg = { version = "0.51", default-features = false, features = ["text", "memmap-fonts", "raster-images"] }
 
 [profile.release]
 opt-level = 3
@@ -104,4 +104,20 @@ opt-level = "s"
 [profile.release.package.yoke]
 opt-level = "s"
 [profile.release.package.zerofrom]
+opt-level = "s"
+[profile.release.package.byteorder-lite]
+opt-level = "s"
+[profile.release.package.color_quant]
+opt-level = "s"
+[profile.release.package.gif]
+opt-level = "s"
+[profile.release.package.image-webp]
+opt-level = "s"
+[profile.release.package.quick-error]
+opt-level = "s"
+[profile.release.package.weezl]
+opt-level = "s"
+[profile.release.package.zune-core]
+opt-level = "s"
+[profile.release.package.zune-jpeg]
 opt-level = "s"
