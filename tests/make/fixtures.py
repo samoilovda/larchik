@@ -8,11 +8,14 @@ D = sys.argv[1]; os.makedirs(D, exist_ok=True)
 REAL = ['Договор аренды.docx','Приложение 1.pdf','Акт сверки за ноябрь.xlsx','Фотографии с отпуска/Море и горы.jpg','Фотографии с отпуска/Вечерний город.jpg','Письмо заказчику.txt','Список участников.csv','План работ на январь.txt']
 SHORT = ['Документы/Отчёт за год.txt','Документы/Счёт №5.txt','Фото/Лето.txt']
 def mkzip(name, enc, names):
-    class ZI(zipfile.ZipInfo):
-        def _encodeFilenameFlags(self): return self.filename.encode(enc), self.flag_bits & ~0x800
+    # zipfile writes no old encodings, and its insides differ between versions: plain names of the same length are replaced in the bytes.
+    raw = [n.encode(enc) for n in names]; plain = [b'@%02d' % i + b'@' * (len(r) - 3) for i, r in enumerate(raw)]
     with zipfile.ZipFile(f'{D}/{name}', 'w', zipfile.ZIP_DEFLATED) as z:
-        for n in names:
-            i = ZI(n); i.create_system = 0; i.compress_type = 8; z.writestr(i, n * 20)
+        for n, p in zip(names, plain):
+            i = zipfile.ZipInfo(p.decode()); i.create_system = 0; i.compress_type = 8; z.writestr(i, n * 20)
+    data = Path(f'{D}/{name}').read_bytes()
+    for r, p in zip(raw, plain): assert data.count(p) == 2; data = data.replace(p, r)
+    Path(f'{D}/{name}').write_bytes(data)
 mkzip('real1251.zip','cp1251',REAL); mkzip('real866.zip','cp866',REAL)
 mkzip('short1251.zip','cp1251',SHORT); mkzip('short866.zip','cp866',[n.replace('№','N') for n in SHORT])
 mkzip('one1251.zip','cp1251',['Лето.txt']); mkzip('one866.zip','cp866',['Лето.txt'])

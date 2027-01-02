@@ -164,11 +164,13 @@ code, lines, _ = extract(work / "links.tar", work / "out/links")
 check("links", code == 1 and tree(work / "out/links") == {"one": b"1", "hard": b"1"} and ["L", "soft"] in lines, str(lines))
 
 # a Shift JIS letter may end in the byte of a backslash: still a file, while an empty "folder\\" is a folder
-class Raw(zipfile.ZipInfo):
-    def _encodeFilenameFlags(self): return self.filename.encode("cp932"), 0
+sjis = {b"@@@@@1": "一覧表".encode("cp932"), b"@@@2": b"dir\\"}
 with zipfile.ZipFile(work / "sjis-end.zip", "w") as z:
-    for name, data in (("一覧表", b"budget"), ("dir\\", b"")):
-        i = Raw("x"); i.filename = name; i.create_system = 0; z.writestr(i, data)
+    for stand_in, data in zip(sjis, (b"budget", b"")):
+        i = zipfile.ZipInfo(stand_in.decode()); i.create_system = 0; z.writestr(i, data)
+sjis_zip = (work / "sjis-end.zip").read_bytes()
+for stand_in, real in sjis.items(): assert sjis_zip.count(stand_in) == 2 and len(stand_in) == len(real); sjis_zip = sjis_zip.replace(stand_in, real)
+(work / "sjis-end.zip").write_bytes(sjis_zip)
 code, entries, _, _ = listing(work / "sjis-end.zip")
 check("a name that ends in a backslash", code == 0 and [e[2] for e in entries] == ["f", "d"], str(entries))
 

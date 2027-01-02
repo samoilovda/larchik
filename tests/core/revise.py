@@ -23,9 +23,9 @@ def check(path):
     subprocess.run([seven, "t", "-bso0", "-p", path], check=True)
 
 
-class Raw(zipfile.ZipInfo):
-    def _encodeFilenameFlags(self):
-        return self.filename.encode("cp866"), self.flag_bits
+# zipfile writes no CP866 itself, and its insides differ between versions: a plain name of the same length is replaced in the bytes.
+PLAIN, CP866 = "@@@@@.txt", "Отчёт.txt".encode("cp866")
+assert len(PLAIN) == len(CP866)
 
 
 class Stream(io.BytesIO):
@@ -50,14 +50,15 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
     with zipfile.ZipFile(stream, "w") as z:
         z.comment = b"APK\0comment"
         z.writestr("drop", "first")
-        info = Raw("Отчёт.txt", (2001, 2, 3, 4, 5, 6))
+        info = zipfile.ZipInfo(PLAIN, (2001, 2, 3, 4, 5, 6))
         info.extra, info.comment = b"\xfe\xca\2\0ok", b"kept"
         z.writestr(info, b"old" * 100, zipfile.ZIP_DEFLATED)
         link = zipfile.ZipInfo("link")
         link.external_attr = (stat.S_IFLNK | 0o777) << 16
         z.writestr(link, "inside")
         z.writestr("AndroidManifest.xml", "<manifest/>")
-    source.write_bytes(stream.getvalue())
+    assert stream.getvalue().count(PLAIN.encode()) == 2
+    source.write_bytes(stream.getvalue().replace(PLAIN.encode(), CP866))
     listing = subprocess.run([core, "list", source], input=b"\n", capture_output=True, check=True).stdout.decode().splitlines()
     version = next(line[2:] for line in listing if line.startswith("V\t"))
     keys = [line[2:] for line in listing if line.startswith("K\t")]
