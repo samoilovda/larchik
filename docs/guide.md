@@ -82,7 +82,7 @@ The button at the top switches between the list, the detailed list and a grid of
 
 **Tray** keeps files from different folders together. They stay where they are. Pick files, choose **To the tray**, then open the tray to send, share, compress them, or make a PDF of pictures and PDFs.
 
-An arrow in the path of a folder shows the folders beside it. Holding a part of the path copies it. Text or a picture from the clipboard can be pasted into a folder as a file.
+Holding a name in the path of a folder offers to copy its path and shows the folders beside it. Text or a picture from the clipboard can be pasted into a folder as a file.
 
 Holding the icon of Larchik offers a scan, devices, downloads and all music. With Bridge, a Quick Settings tile opens the devices.
 
