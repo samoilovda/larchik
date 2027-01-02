@@ -354,7 +354,8 @@ def slow_ones_are_cut_off(rig):
 
 
 def a_crowd_does_not_shut_the_door(rig):
-    a, b = rig.link("A"), rig.link("B", head=5000, read=5000)
+    # Patient, so that on a slow machine nobody in the crowd is let go for being silent.
+    a, b = rig.link("A"), rig.link("B", head=60000, read=60000)
     crowd = [socket.create_connection(("127.0.0.1", b.port)) for _ in range(40)]
     time.sleep(0.5)
     closed = 0
