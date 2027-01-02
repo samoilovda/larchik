@@ -8,7 +8,7 @@
 
 <a href="https://github.com/samoilovda/larchik/releases/download/v0.2.0/larchik-0.2.0.apk"><img src="https://img.shields.io/badge/Download_the_APK-B04524?style=for-the-badge&logo=android&logoColor=white" alt="Download the APK" height="44"></a>
 
-Android 11 or newer, 64-bit ARM · about 8 MB · free, no ads · [all versions](https://github.com/samoilovda/larchik/releases) · [по-русски](README.ru.md)
+Android 11 or newer, 64-bit ARM · about 8 MB · free, no ads · [all versions](https://github.com/samoilovda/larchik/releases) · [for Mac, as source](https://github.com/samoilovda/larchik-mac) · [по-русски](README.ru.md)
 
 </div>
 
