@@ -167,7 +167,7 @@ PDF читается лентой по ширине экрана или по о�
 
 ## Сборка
 
-Нужны Android SDK с NDK 28.2.13676358, JDK 25 и Rust из rustup с целью `aarch64-linux-android`.
+Нужны Android SDK с NDK той версии, что названа в `native/env.sh`, JDK 25 и Rust из rustup с целью `aarch64-linux-android`.
 
 ```bash
 git clone --recurse-submodules https://github.com/samoilovda/larchik && cd larchik
