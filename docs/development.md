@@ -28,4 +28,6 @@ native/build-7zz.sh && native/build-core.sh && native/build-docs.sh && native/bu
 
 The APK is signed with your debug key, so it does not install over the one from the releases.
 
+GitHub repeats these checks on every pull request, apart from those with a phone: `.github/workflows/check.yml`. After a build `python3 tests/gate.py` sees that no test was skipped, that there is no `INTERNET` permission and that the APK is under 10 MB.
+
 Tests: `tests/core/run.sh` checks the Rust core against 7-Zip both ways, with damaged archives among others; `./gradlew testDebugUnitTest` checks the rest, using the Mac’s `zip` and `compress` for desktop ZIP and tar.Z samples. Known limits are listed in the [Russian guide](guide.ru.md#известные-ограничения).

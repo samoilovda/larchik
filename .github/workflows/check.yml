@@ -1,0 +1,55 @@
+name: Check
+# A build from a clean copy with all the tests that need no phone. On a Mac, because 7-Zip for comparing, `compress` and
+# the document tests are there; the Rust parts also run on Linux, where their limits are set as on Android.
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "check-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --locked --manifest-path core/Cargo.toml
+      - run: cargo test --locked --manifest-path core/Cargo.toml --features safe safe::
+      - run: cargo test --locked --manifest-path pdf/Cargo.toml
+      - run: cargo test --locked --manifest-path link/Cargo.toml --features test
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - name: Rust and the NDK named in native/env.sh
+        run: |
+          rustup toolchain install stable-aarch64-apple-darwin --profile minimal --target aarch64-linux-android
+          ndk=$(sed -n 's/^ndk=//p' native/env.sh)
+          [ -d "$ANDROID_HOME/ndk/$ndk" ] || (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null
+      - name: Programs for Android
+        run: native/build-7zz.sh && native/build-core.sh && native/build-docs.sh && native/build-link.sh && native/build-safe.sh
+      - name: The core against 7-Zip
+        run: tests/core/run.sh
+      - name: Sending
+        run: tests/link/run.sh
+      - name: Samples in old encodings
+        run: python3 tests/make/fixtures.py build/fixtures
+      - name: Documents
+        run: tests/docs/run.sh
+      - name: The app
+        run: ./gradlew testDebugUnitTest lintDebug assembleRelease
+      - name: Nothing skipped, no internet permission, under 10 MB
+        run: python3 tests/gate.py
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: |
+            app/build/reports
+            native/build/*/build.log
+            build/7zz-mac/build.log

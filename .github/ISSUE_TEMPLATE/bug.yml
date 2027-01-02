@@ -1,0 +1,30 @@
+name: Something does not work
+description: Что-то не работает · Algo no funciona
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Можно писать по-русски. También en español. Everything here is public: leave private names and files out.
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did and what happened
+      placeholder: |
+        1. Opened…
+        2. Tapped…
+        It should have…, and instead…
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Version of Larchik, placeholder: 0.2.1 }
+    validations: { required: true }
+  - type: input
+    id: device
+    attributes: { label: Device and version of Android, placeholder: "Poco F5, Android 15" }
+    validations: { required: true }
+  - type: dropdown
+    id: lost
+    attributes:
+      label: Were files lost or damaged?
+      options: ["No", "Yes", "Not sure"]
+    validations: { required: true }
